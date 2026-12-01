@@ -2440,6 +2440,10 @@ MainWindow::_StartRip()
 	delete fClock;
 	fClock = new BMessageRunner(BMessenger(this), &tick, 1000000);
 
+	if (again) {
+		fCareful->SetValue(B_CONTROL_ON);
+		fCarefulForNow = true;
+	}
 	_ForgetDone();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 	resume_thread(fRipThread);
@@ -2451,6 +2455,10 @@ void
 MainWindow::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
+	if (fCarefulForNow) {
+		fCareful->SetValue(fSettings.carefulRead);
+		fCarefulForNow = false;
+	}
 
 	delete fClock;
 	fClock = NULL;
@@ -2635,7 +2643,8 @@ MainWindow::_SaveSettings()
 	fSettings.losslessCoverEdge = ChosenEdge(fLosslessCoverSize, fSettings.losslessCoverEdge);
 	fSettings.saveCover = fSaveCover->Value() == B_CONTROL_ON;
 	fSettings.ejectWhenDone = fEject->Value() == B_CONTROL_ON;
-	fSettings.carefulRead = fCareful->Value() == B_CONTROL_ON;
+	if (!fCarefulForNow)
+		fSettings.carefulRead = fCareful->Value() == B_CONTROL_ON;
 	fSettings.columns.MakeEmpty();
 	fTracks->SaveState(&fSettings.columns);
 	fSettings.Save();

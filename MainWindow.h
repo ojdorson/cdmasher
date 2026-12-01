@@ -171,6 +171,8 @@ private:
 			bigtime_t			fStageStart;
 			BCheckBox*			fEject;
 			BCheckBox*			fCareful;
+			// checked just for a careful second pass, not as the saved choice
+			bool				fCarefulForNow = false;
 			BString				fEjectedOutcome;	// kept on screen once the disc is out
 			BButton*			fStop;
 			BFilePanel*			fFolderPanel;
