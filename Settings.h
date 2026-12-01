@@ -1,0 +1,59 @@
+#ifndef SETTINGS_H
+#define SETTINGS_H
+
+
+#include <Message.h>
+#include <Rect.h>
+#include <StringList.h>
+
+#include "Ripper.h"
+
+
+struct FormatSettings {
+	bool	enabled = false;
+	BString	folder;
+	BString	volume;		// name of the volume the folder was chosen on
+};
+
+
+class Settings {
+public:
+								Settings();
+
+			void				Load();
+			void				Save() const;
+
+			BString				ChosenRelease(const BString& discID) const;
+			void				SetChosenRelease(const BString& discID,
+									const BString& releaseID);
+
+			FormatSettings		formats[FORMAT_COUNT];
+			Format				lossyFormat = FORMAT_MP3;	// the one on offer
+			Format				losslessFormat = FORMAT_FLAC;
+			int32				quality[FORMAT_COUNT] = {};	// lossy formats only
+			bool				id3v1 = false;
+			int32				mp3CoverEdge = 600;
+			int32				losslessCoverEdge = 1200;
+			bool				saveCover = false;
+			BMessage			columns;
+			BStringList			skippedDrives;
+			bool				setupShown = false;
+			BMessage			layout;			// Tracker layout for album folders
+			BString				layoutSource;	// folder it was copied from
+			bool				applyLayout = true;
+			bool				ejectWhenDone = true;
+			bool				directRead = true;	// test
+			bool				carefulRead = false;
+			BMessage			driveOffsets;		// read offset in samples, per drive
+			BMessage			offsetSources;		// where each came from
+			BRect				frame;
+
+private:
+			BMessage			fReleases;
+};
+
+
+BString VolumeName(const BString& folder);
+
+
+#endif

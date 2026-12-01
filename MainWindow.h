@@ -1,0 +1,165 @@
+#ifndef MAIN_WINDOW_H
+#define MAIN_WINDOW_H
+
+
+#include <Messenger.h>
+#include <VolumeRoster.h>
+#include <Window.h>
+
+#include <atomic>
+#include <set>
+
+#include "Disc.h"
+#include "Settings.h"
+
+
+class BButton;
+class BCheckBox;
+class BColumnListView;
+class BFilePanel;
+class BMenuField;
+class BMessageRunner;
+class BRow;
+class BStatusBar;
+class BStringView;
+class BTextControl;
+class CoverView;
+
+
+class MainWindow : public BWindow {
+public:
+								MainWindow();
+	virtual	void				Show();
+	virtual						~MainWindow();
+
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	bool				QuitRequested();
+
+private:
+			void				_BuildLayout();
+			void				_Scan();
+			void				_ClearDisc(const char* status);
+			void				_ShowMatch(int32 index);
+			void				_SwitchMatch(int32 step);
+			bool				_ReadFields();
+			void				_FillTracks();
+			void				_UpdateRow(int32 index);
+			int32				_SelectedTrack() const;
+			void				_ShowTrack();
+			void				_SelectCover(const BString& releaseID);
+			void				_StepCover(int32 step);
+			void				_ShowCover(const BString& path);
+			void				_ShowCoverSizes(const BMessage* sizes);
+			void				_LoadCredits();
+			void				_CreditsLoaded(BMessage* message);
+			void				_UpdateFolders();
+			void				_UpdatePreview();
+			void				_UpdateControls();
+			void				_ChooseFolder(int32 format);
+			void				_SetFolder(int32 format, const entry_ref& ref);
+			Format				_RowFormat(int32 row) const;
+			void				_FillQualities();
+			void				_ShowLossyFormat();
+			void				_HandleDrop(BMessage* message);
+			bool				_PrepareFolders(const RipJob& job);
+			bool				_CheckIndexes(const RipJob& job);
+			void				_ShowLibrary();
+			void				_ShowSetup();
+			void				_ShowCalibration();
+			void				_SendSetupFolders();
+			void				_ChooseLayoutFolder(uint32 what, const char* label);
+			void				_CopyLayout(const entry_ref& ref);
+			void				_ApplyLayoutBelow(const entry_ref& ref);
+			bool				_CheckTools(const RipJob& job);
+			void				_StartRip();
+			void				_RipFinished(BMessage* message);
+			void				_ShowStats();
+			void				_ForgetDone();
+			void				_EjectAfterRip(const BString& outcome);
+			void				_SaveSettings();
+
+			Settings			fSettings;
+			BVolumeRoster		fVolumes;		// watches only while it exists
+			Disc				fDisc;
+			std::vector<Album>	fMatches;
+			Album				fAlbum;
+			int32				fMatch;
+			bool				fEdited;
+			int32				fScanGeneration;
+
+			std::vector<BString> fCovers;
+			int32				fCover;
+			BString				fCoverID;
+			BString				fCoverPath;
+			bool				fCoverPinned;
+			bool				fCoverLoading;
+
+			thread_id			fRipThread;
+			std::atomic<bool>	fCancel;
+
+			BTextControl*		fArtist;
+			BTextControl*		fTitle;
+			BTextControl*		fYear;
+			BTextControl*		fReleased;
+			BTextControl*		fGenre;
+			BTextControl*		fDiscNumber;
+			BTextControl*		fDiscCount;
+			BCheckBox*			fCompilation;
+			BStringView*		fMatchLabel;
+			BStringView*		fReleaseLabel;
+			BButton*			fPreviousMatch;
+			BButton*			fNextMatch;
+			CoverView*			fCoverView;
+			BMessenger			fCoverWindow;
+			BMessenger			fLibraryWindow;
+			BMessenger			fSetupWindow;
+			BMessenger			fCalibrationWindow;
+			BStringView*		fCoverInfo;
+			BMenuField*			fMP3CoverSize;
+			BMenuField*			fLosslessCoverSize;
+			BCheckBox*			fSaveCover;
+			std::set<BString>	fCreditsRequested;
+			std::set<BString>	fCreditsPending;
+			BButton*			fPreviousCover;
+			BButton*			fNextCover;
+			BColumnListView*	fTracks;
+			std::vector<BRow*>	fRows;
+			std::vector<BString> fStatuses;
+			BTextControl*		fTrackTitle;
+			BTextControl*		fTrackArtist;
+			BTextControl*		fTrackComposer;
+			// one group for lossy files, one for lossless
+			static const int32	kRows = 2;
+			BCheckBox*			fEnabled[kRows];
+			BStringView*		fFolder[kRows];
+			BButton*			fChoose[kRows];
+			BMenuField*			fFormat[kRows];
+			BMenuField*			fQuality;
+			BMenuField*			fTags;
+			BStringView*		fPreview;
+			BStatusBar*			fProgress;
+			BStringView*		fStatus;
+			BStringView*		fStats;
+			BMessageRunner*		fClock;			// ticks while ripping
+			bool				fRipDone;		// the last rip succeeded as shown
+			bigtime_t			fRipStarted;
+			bigtime_t			fRipTime;
+			double				fReadSpeed;
+			double				fEncodeSpeed;
+			int32				fEncodeFormat;
+			double				fReadingNow;
+			double				fLatestEncode;
+			int32				fLatestFormat;
+			int32				fActiveEncoders;
+			int32				fRipOffset = 0;
+			BButton*			fRip;
+			BCheckBox*			fEject;
+			BCheckBox*			fCareful;
+			BString				fEjectedOutcome;	// kept on screen once the disc is out
+			BButton*			fStop;
+			BFilePanel*			fFolderPanel;
+			BFilePanel*			fLayoutPanel;
+};
+
+
+#endif
