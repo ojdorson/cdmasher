@@ -10,11 +10,18 @@ struct Disc {
 	BString	device;		// the drive's raw device
 	BString	id;			// MusicBrainz disc ID
 	BString	toc;		// "first+last+leadout+offsets", for fuzzy lookups
+	BString	barcode;	// stored on some discs; empty if not read or none
+	uint32	cddbID = 0;	// the older disc ID that gnudb uses
+	BString	cddbQuery;	// "tracks+offsets+seconds", sent with it
 	int32	firstTrack = 1;
 	std::vector<uint32> offsets;	// frame of each track number; 0 is the lead-out
 	Album	info;		// what Haiku itself knows about the disc
 };
 
+
+// Mounts an audio CD that's in a drive but not mounted. At startup Haiku only
+// mounts volumes that were mounted before, which a different disc wasn't.
+bool MountAudioCD();
 
 // Looks for a mounted audio CD.
 status_t FindDisc(Disc& disc);

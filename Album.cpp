@@ -2,6 +2,9 @@
 
 #include <ctype.h>
 
+#include <algorithm>
+#include <tuple>
+
 
 static const int32 kMaxNameBytes = 200;
 
@@ -19,6 +22,55 @@ Album::MatchDescription() const
 		text << *part;
 	}
 	return text;
+}
+
+
+// digits without leading zeros, so 12 and 13 digit forms of a barcode agree
+static BString
+BarcodeDigits(const BString& barcode)
+{
+	BString digits;
+	for (int32 i = 0; i < barcode.Length(); i++) {
+		if (isdigit((unsigned char)barcode[i]) && (barcode[i] != '0' || !digits.IsEmpty()))
+			digits.Append(barcode[i], 1);
+	}
+	return digits;
+}
+
+
+void
+RankReleases(std::vector<Album>& releases, const BString& country, const BString& discBarcode)
+{
+	const BString wanted = BarcodeDigits(discBarcode);
+	for (Album& album : releases)
+		album.barcodeMatch = !wanted.IsEmpty() && BarcodeDigits(album.barcode) == wanted;
+
+	// what sorts higher comes first
+	auto rank = [&](const Album& album) {
+		// "XW" is a release for the whole world
+		int place = !country.IsEmpty() && album.country == country ? 2
+			: album.country == "XW" ? 1 : 0;
+		int details = 0;
+		for (const BString* detail : { &album.label, &album.catalog, &album.barcode,
+				&album.releaseDate })
+			details += detail->IsEmpty() ? 0 : 1;
+		details += album.official ? 1 : 0;
+		return std::make_tuple(place, details);
+	};
+	// dates are "1994-07-26", or less of it; one with none can't be called earliest
+	auto date = [](const Album& album) {
+		return album.releaseDate.IsEmpty() ? BString("9999") : album.releaseDate;
+	};
+	std::stable_sort(releases.begin(), releases.end(),
+		[&](const Album& a, const Album& b) {
+			if (a.barcodeMatch != b.barcodeMatch)
+				return a.barcodeMatch;
+			if (a.exactDisc != b.exactDisc)
+				return a.exactDisc;
+			if (date(a) != date(b))
+				return date(a) < date(b);
+			return rank(a) > rank(b);
+		});
 }
 
 

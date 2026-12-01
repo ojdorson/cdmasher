@@ -57,7 +57,8 @@ struct RipJob {
 // "encode speed" double in times playback with its "encode format" int32. For live
 // display: "reading now", "latest encode" with "latest format", "active encoders".
 const uint32 kMsgRipProgress = 'rPrg';
-// "ok", "failed", "skipped" counts, "uncertain" tracks, "report", the speed records, and "elapsed", "reading" and
+// "ok", "failed", "skipped" counts, "uncertain" tracks, "troubled" (indexes of
+// tracks ordinary reading struggled with), "report", the speed records, and "elapsed", "reading" and
 // "encoding" times in microseconds (encoding is added up across the workers)
 const uint32 kMsgRipFinished = 'rFin';
 

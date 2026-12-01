@@ -28,8 +28,8 @@ enum {
 	kMsgOpenList = 'caLs',
 	kMsgSave = 'caOk',
 	kMsgForget = 'caFg',
+	kMsgCalibrationLookUp = 'caLu',
 	kMsgRefresh = 'caRf',
-	kMsgLookUp = 'caLu',
 	kMsgLookedUp = 'caLd'
 };
 
@@ -56,50 +56,6 @@ ParseOffset(const char* text, int32& offset)
 }
 
 
-struct LookUpRequest {
-	DriveInfo	drive;
-	BMessenger	target;
-};
-
-
-static int32
-LookUpThread(void* data)
-{
-	LookUpRequest* request = static_cast<LookUpRequest*>(data);
-	std::vector<OffsetEntry> matches;
-	status_t status = LookUpOffsets(request->drive, matches);
-
-	BMessage message(kMsgLookedUp);
-	message.AddString("drive", request->drive.Name());
-	message.AddInt32("status", status);
-	bool oneAnswer = !matches.empty();
-	for (const OffsetEntry& entry : matches) {
-		oneAnswer = oneAnswer && entry.offset == matches[0].offset;
-		message.AddString("name", entry.name);
-		message.AddInt32("offset", entry.offset);
-		message.AddInt32("submissions", entry.submissions);
-		message.AddString("agreement", entry.agreement);
-	}
-	// only entries under this drive's own maker are applied without asking
-	BString listed = matches.empty() ? BString() : matches[0].name;
-	bool ownMaker = listed.IFindFirst(request->drive.vendor) == 0
-		|| (request->drive.vendor == "HL-DT-ST" && listed.IFindFirst("LG Electronics") == 0)
-		|| (request->drive.vendor == "MATSHITA" && listed.IFindFirst("Panasonic") == 0);
-	message.AddBool("apply", status == B_OK && oneAnswer && ownMaker);
-
-	if (status == B_OK && oneAnswer && ownMaker) {
-		bool consistent = false, applied = false;
-		status_t check = CheckOffset(request->drive, matches[0].offset, consistent, applied);
-		message.AddInt32("check", check);
-		message.AddBool("consistent", consistent);
-		message.AddBool("applied", applied);
-	}
-	request->target.SendMessage(&message);
-	delete request;
-	return 0;
-}
-
-
 CalibrationWindow::CalibrationWindow(const BMessenger& owner, const BMessage& offsets,
 	const BMessage& sources)
 	:
@@ -122,7 +78,7 @@ CalibrationWindow::CalibrationWindow(const BMessenger& owner, const BMessage& of
 	fSave = new BButton("save", B_TRANSLATE("Save"), new BMessage(kMsgSave));
 	fForget = new BButton("forget", B_TRANSLATE("Remove"), new BMessage(kMsgForget));
 	fLookUp = new BButton("look up", B_TRANSLATE("Look up, apply and check"),
-		new BMessage(kMsgLookUp));
+		new BMessage(kMsgCalibrationLookUp));
 	fCheck = new BStringView("check", "");
 
 	auto note = [](const char* text) {
@@ -157,8 +113,8 @@ CalibrationWindow::CalibrationWindow(const BMessenger& owner, const BMessage& of
 		.Add(fCheck)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.AddGroup(B_VERTICAL, 0)
-			.Add(note(B_TRANSLATE("Used only with direct reading. It doesn't check that a "
-				"rip is accurate.")))
+			.Add(note(B_TRANSLATE("Used with direct and careful reading. It doesn't check that "
+				"a rip is accurate.")))
 			.Add(note(B_TRANSLATE("The few samples that fall outside the disc's audio are "
 				"saved as silence.")))
 			.Add(note(B_TRANSLATE("Offsets: AccurateRip (accuraterip.com). Comparing rips "
@@ -209,7 +165,7 @@ CalibrationWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kMsgLookUp:
+		case kMsgCalibrationLookUp:
 			_LookUp();
 			break;
 
@@ -319,7 +275,13 @@ CalibrationWindow::_Save(bool forget)
 	int32 offset = 0;
 	if (!forget && !ParseOffset(fOffset->Text(), offset))
 		return;
-	_Store(fDrives[fDrive].Name(), forget ? NULL : &offset, "");
+	// saving the value already saved doesn't change where it came from
+	BString name = fDrives[fDrive].Name();
+	BString source;
+	int32 saved;
+	if (!forget && fOffsets.FindInt32(name, &saved) == B_OK && saved == offset)
+		source = fSources.GetString(name, "");
+	_Store(name, forget ? NULL : &offset, source);
 	_ShowDrive();
 }
 
@@ -356,8 +318,7 @@ CalibrationWindow::_LookUp()
 	fBusy = true;
 	fLookUp->SetEnabled(false);
 	fCheck->SetText(B_TRANSLATE("Looking up the drive" B_UTF8_ELLIPSIS));
-	LookUpRequest* request = new LookUpRequest{ fDrives[fDrive], BMessenger(this) };
-	resume_thread(spawn_thread(LookUpThread, "offset lookup", B_NORMAL_PRIORITY, request));
+	StartOffsetLookup(fDrives[fDrive], BMessenger(this), kMsgLookedUp);
 }
 
 
@@ -365,61 +326,15 @@ void
 CalibrationWindow::_LookedUp(BMessage* message)
 {
 	fBusy = false;
-	BString name = message->GetString("drive", "");
-	status_t status = message->GetInt32("status", B_ERROR);
-
-	if (status != B_OK) {
-		_ShowDrive();
-		fCheck->SetText(status == B_BAD_DATA
-			? B_TRANSLATE("The page didn't look like the drive list. Nothing changed.")
-			: B_TRANSLATE("Couldn't fetch the list. Nothing changed."));
-		return;
-	}
-	if (!message->GetBool("apply", false)) {
-		_ShowDrive();
-		BString entries;
-		const char* listed;
-		for (int32 i = 0; message->FindString("name", i, &listed) == B_OK; i++) {
-			BString line;
-			line.SetToFormat(B_TRANSLATE("%s: %+d (%d submissions, %s agree)"), listed,
-				(int)message->GetInt32("offset", i, 0),
-				(int)message->GetInt32("submissions", i, 0),
-				message->GetString("agreement", i, ""));
-			entries << "\n" << line;
-		}
-		if (entries.IsEmpty()) {
-			fCheck->SetText(B_TRANSLATE("This drive isn't in the list. Nothing changed."));
-			return;
-		}
-		fCheck->SetText(B_TRANSLATE("No single answer for this drive. Nothing changed."));
+	LookupOutcome outcome = DescribeLookup(*message);
+	if (outcome.apply)
+		_Store(outcome.drive, &outcome.offset, outcome.source);
+	_ShowDrive();
+	fCheck->SetText(outcome.text);
+	if (!outcome.candidates.IsEmpty()) {
 		BString text(B_TRANSLATE("These entries could be your drive. None was applied; you "
 			"can enter one yourself."));
-		text << "\n" << entries;
+		text << "\n" << outcome.candidates;
 		(new BAlert("entries", text, B_TRANSLATE("OK")))->Go(NULL);
-		return;
 	}
-
-	int32 offset = message->GetInt32("offset", 0, 0);
-	BString source;
-	source.SetToFormat(B_TRANSLATE("from AccurateRip's list (%d submissions, %s agree)"),
-		(int)message->GetInt32("submissions", 0, 0),
-		message->GetString("agreement", 0, ""));
-	_Store(name, &offset, source);
-	_ShowDrive();
-
-	status_t check = message->GetInt32("check", B_ERROR);
-	const char* result;
-	if (check == B_ENTRY_NOT_FOUND)
-		result = B_TRANSLATE("Applied. Drive check skipped: no audio CD in this drive.");
-	else if (check != B_OK)
-		result = B_TRANSLATE("Applied, but the drive check couldn't read the disc.");
-	else if (!message->GetBool("consistent", false))
-		result = B_TRANSLATE("Applied. Warning: two reads of the same audio differed.");
-	else if (!message->GetBool("applied", false))
-		result = B_TRANSLATE("Applied. Warning: the samples didn't move as expected.");
-	else {
-		result = B_TRANSLATE("Drive check passed. This doesn't prove the offset is right.");
-	}
-	fCheck->SetText(result);
 }
-

@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include <AboutWindow.h>
 #include <Alert.h>
 #include <Application.h>
 #include <Bitmap.h>
@@ -49,7 +50,7 @@
 #include "Layout.h"
 #include "LibraryWindow.h"
 #include "Setup.h"
-#include "SetupWindow.h"
+#include "PreferencesWindow.h"
 #include "Lookup.h"
 
 #undef B_TRANSLATION_CONTEXT
@@ -64,8 +65,10 @@ enum {
 	kMsgCredits = 'crdt',
 	kMsgCoverSizes = 'cvSz',
 	kMsgLibrary = 'lbry',
-	kMsgSetup = 'stup',
+	kMsgPreferences = 'stup',
+	kMsgFirstRun = 'frst',
 	kMsgClock = 'tick',
+	kMsgRipAgain = 'ripA',
 	kMsgEjected = 'ejcd',
 	kMsgDirectRead = 'dirR',
 	kMsgCalibrate = 'calb',
@@ -82,8 +85,9 @@ enum {
 	kMsgToggleTrack = 'tTgl',
 	kMsgRipClicked = 'rClk',
 	kMsgOutputChanged = 'outC',
-	kMsgChooseFolder = 'chsF',
 	kMsgFormat = 'fmtC',
+	kMsgSource = 'srcP',
+	kMsgOtherMatches = 'oMat',
 	kMsgFolderChosen = 'fldC',
 	kMsgRip = 'rip!',
 	kMsgStop = 'stop'
@@ -211,7 +215,23 @@ public:
 struct ScanRequest {
 	BMessenger	target;
 	int32		generation;
+	BString		gnudbEmail;		// empty unless gnudb is on
 };
+
+
+// gives the window one source's matches
+static void
+SendMatches(const ScanRequest& request, uint32 what, int32 source, status_t status,
+	std::vector<Album>* matches)
+{
+	BMessage message(what);
+	message.AddInt32("generation", request.generation);
+	message.AddInt32("source", source);
+	message.AddInt32("status", status);
+	message.AddPointer("releases", matches);
+	if (request.target.SendMessage(&message) != B_OK)
+		delete matches;
+}
 
 
 // Reading the disc and asking the network both take a while, so neither runs on
@@ -223,6 +243,9 @@ ScanThread(void* data)
 
 	Disc* disc = new Disc;
 	status_t status = FindDisc(*disc);
+	// only as the app opens, so a disc unmounted on purpose stays that way
+	if (status == B_ENTRY_NOT_FOUND && request->generation == 1 && MountAudioCD())
+		status = FindDisc(*disc);
 	Disc copy = *disc;
 
 	BMessage found(kMsgDiscFound);
@@ -233,15 +256,41 @@ ScanThread(void* data)
 		delete disc;
 
 	if (status == B_OK) {
-		std::vector<Album>* releases = new std::vector<Album>;
-		status = LookUpReleases(copy, *releases);
-		BMessage result(kMsgReleases);
-		result.AddInt32("generation", request->generation);
-		result.AddInt32("status", status);
-		result.AddPointer("releases", releases);
-		if (request->target.SendMessage(&result) != B_OK)
-			delete releases;
+		// a barcode on the disc helps tell its releases apart
+		copy.barcode = ReadDiscBarcode(copy);
+		// the disc's own text first, as it needs no network
+		std::vector<Album>* matches = new std::vector<Album>;
+		status_t result = ReadCDText(copy, *matches);
+		SendMatches(*request, kMsgOtherMatches, SOURCE_CDTEXT, result, matches);
+
+		matches = new std::vector<Album>;
+		result = LookUpReleases(copy, *matches);
+		SendMatches(*request, kMsgReleases, SOURCE_MUSICBRAINZ, result, matches);
+
+		if (!request->gnudbEmail.IsEmpty()) {
+			matches = new std::vector<Album>;
+			result = LookUpGnudb(copy, request->gnudbEmail, *matches);
+			SendMatches(*request, kMsgOtherMatches, SOURCE_GNUDB, result, matches);
+		}
 	}
+	delete request;
+	return 0;
+}
+
+
+struct GnudbRequest {
+	ScanRequest	scan;
+	Disc		disc;
+};
+
+
+static int32
+GnudbThread(void* data)
+{
+	GnudbRequest* request = static_cast<GnudbRequest*>(data);
+	std::vector<Album>* matches = new std::vector<Album>;
+	status_t status = LookUpGnudb(request->disc, request->scan.gnudbEmail, *matches);
+	SendMatches(request->scan, kMsgOtherMatches, SOURCE_GNUDB, status, matches);
 	delete request;
 	return 0;
 }
@@ -349,6 +398,7 @@ RipThread(void* data)
 {
 	RipRequest* request = static_cast<RipRequest*>(data);
 	RunRipJob(request->job, request->target, *request->cancel);
+	ReleaseDrive();
 	delete request;
 	return 0;
 }
@@ -457,7 +507,7 @@ MainWindow::Show()
 	// the checklist introduces itself once; afterwards it's in the App menu
 	if (!fSettings.setupShown) {
 		fSettings.setupShown = true;
-		PostMessage(kMsgSetup);
+		PostMessage(kMsgFirstRun);
 	}
 }
 
@@ -469,13 +519,13 @@ MainWindow::_BuildLayout()
 	BLayoutBuilder::Menu<>(menuBar)
 		.AddMenu(B_TRANSLATE("App"))
 			.AddItem(B_TRANSLATE("About CD Masher"), B_ABOUT_REQUESTED)
-			.AddItem(B_TRANSLATE("Setup" B_UTF8_ELLIPSIS), kMsgSetup)
+			.AddItem(B_TRANSLATE("Preferences" B_UTF8_ELLIPSIS), kMsgPreferences, ',')
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Quit"), B_QUIT_REQUESTED, 'Q')
 		.End()
 		.AddMenu(B_TRANSLATE("Disc"))
 			.AddItem(B_TRANSLATE("Look up again"), kMsgScan, 'R')
-			.AddItem(B_TRANSLATE("Read directly from the drive (test)"), kMsgDirectRead)
+			.AddItem(B_TRANSLATE("Read directly from the drive"), kMsgDirectRead)
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS), kMsgCalibrate)
 		.End();
@@ -497,6 +547,17 @@ MainWindow::_BuildLayout()
 	fTitle->TextView()->SetExplicitMinSize(BSize(be_plain_font->Size() * 32, B_SIZE_UNSET));
 	fCompilation = new BCheckBox("compilation", B_TRANSLATE("Compilation"),
 		new BMessage(kMsgEdited));
+	BPopUpMenu* sources = new BPopUpMenu("source");
+	for (int32 source = 0; source < SOURCE_COUNT; source++) {
+		BMessage* message = new BMessage(kMsgSource);
+		message->AddInt32("source", source);
+		sources->AddItem(new BMenuItem(SourceName(source), message));
+	}
+	fSourceMenu = new BMenuField("source", B_TRANSLATE("Source:"), sources);
+	fSourceMenu->MenuBar()->SetExplicitMinSize(BSize(be_plain_font->Size() * 13,
+		B_SIZE_UNSET));
+	fSourceMenu->MenuBar()->SetExplicitMaxSize(BSize(be_plain_font->Size() * 17,
+		B_SIZE_UNSET));
 	fMatchLabel = Label("match", B_TRUNCATE_END);
 	fReleaseLabel = Label("release", B_TRUNCATE_END);
 	fPreviousMatch = ArrowButton("previous match", "◀", kMsgPreviousMatch);
@@ -583,12 +644,6 @@ MainWindow::_BuildLayout()
 			B_TRANSLATE_NOCOLLECT(kRowTitles[row]), new BMessage(kMsgOutputChanged));
 		fEnabled[row]->SetFont(be_bold_font);
 		fEnabled[row]->SetValue(fSettings.formats[_RowFormat(row)].enabled);
-		fFolder[row] = Label(BString(kRowNames[row]) << " folder", B_TRUNCATE_MIDDLE);
-		fFolder[row]->SetExplicitMinSize(BSize(be_plain_font->Size() * 12, B_SIZE_UNSET));
-		BMessage* choose = new BMessage(kMsgChooseFolder);
-		choose->AddInt32("row", row);
-		fChoose[row] = new BButton(BString(kRowNames[row]) << " choose",
-			B_TRANSLATE("Folder" B_UTF8_ELLIPSIS), choose);
 	}
 
 	BPopUpMenu* tagMenu = new BPopUpMenu("tags");
@@ -600,8 +655,8 @@ MainWindow::_BuildLayout()
 		"ID3v2.3 (recommended) holds everything, including the cover.\n"
 		"Adding ID3v1 helps very old players, but it cuts text at 30 characters."));
 
-	// both groups are laid out alike: format, folder and, below, any options,
-	// all in line with the title's text
+	// both groups are laid out alike: the format and, below, any options, all in
+	// line with the title's text
 	font_height height;
 	be_plain_font->GetHeight(&height);
 	// the last 5 px make up for the menu fields' own margin
@@ -616,8 +671,7 @@ MainWindow::_BuildLayout()
 		grid->SetInsets(indent, B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING,
 			B_USE_DEFAULT_SPACING);
 		grid->AddView(fFormat[row], 0, 0);
-		grid->AddView(fFolder[row], 1, 0);
-		grid->AddView(fChoose[row], 2, 0);
+		grid->AddItem(BSpaceLayoutItem::CreateGlue(), 1, 0);
 		grid->SetColumnWeight(1, 10);
 		// spare height goes below, so the rows of both groups line up
 		grid->AddItem(BSpaceLayoutItem::CreateGlue(), 0, 2);
@@ -629,17 +683,15 @@ MainWindow::_BuildLayout()
 	BGroupView* options = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(options->GroupLayout())
 		.Add(fQuality)
-		.Add(fTags);
-	lossyGrid->AddView(options, 0, 1, 3);
-	// the longest quality label sizes the group, which then stays put whatever
-	// the format; the folder button ends where the menus do
+		.Add(fTags)
+		// the spare width goes here, so the menus keep their sizes
+		.AddGlue(100);
+	lossyGrid->AddView(options, 0, 1, 2);
+	// the longest quality label sizes the menu, which then stays put
 	_FillQualities();
 	fQuality->MenuBar()->SetExplicitMinSize(BSize(
 		fQuality->MenuBar()->StringWidth(kMP3Qualities[3].label)
 			+ be_plain_font->Size() * 3, B_SIZE_UNSET));
-	float width = lossy->MinSize().width;
-	lossy->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
-	lossy->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
 	_ShowLossyFormat();
 	BBox* lossless = formatGroup(1).first;
 
@@ -682,7 +734,10 @@ MainWindow::_BuildLayout()
 						.AddTextControl(fDiscCount, 2, 4, B_ALIGN_RIGHT)
 						.Add(fCompilation, 1, 5, 3)
 					.End()
-					.Add(fMatchLabel)
+					.AddGroup(B_HORIZONTAL)
+						.Add(fMatchLabel, 10)
+						.Add(fSourceMenu, 0)
+					.End()
 					.Add(fReleaseLabel)
 					.AddGlue()
 				.End()
@@ -716,7 +771,7 @@ MainWindow::_BuildLayout()
 				.SetColumnWeight(3, 2)
 			.End()
 			.AddGroup(B_HORIZONTAL)
-				.Add(lossy, 0)
+				.Add(lossy, 1)
 				.Add(lossless, 1)
 			.End()
 			.Add(fPreview)
@@ -782,7 +837,12 @@ MainWindow::MessageReceived(BMessage* message)
 						_ShowStats();
 					}
 					fDisc = *disc;
-					fMatches.assign(1, fDisc.info);
+					for (std::vector<Album>& source : fSources)
+						source.clear();
+					fSources[SOURCE_DISC].assign(1, fDisc.info);
+					fSource = SOURCE_DISC;
+					fSourcePicked = false;
+					fMatches = fSources[SOURCE_DISC];
 					fStatuses.assign(fDisc.info.tracks.size(), "");
 					fCreditsRequested.clear();
 					fCreditsPending.clear();
@@ -797,48 +857,9 @@ MainWindow::MessageReceived(BMessage* message)
 		}
 
 		case kMsgReleases:
-		{
-			std::vector<Album>* releases = NULL;
-			if (message->FindPointer("releases", (void**)&releases) != B_OK)
-				break;
-			if (message->GetInt32("generation", 0) == fScanGeneration && fRipThread < 0) {
-				status_t status = message->GetInt32("status", B_ERROR);
-				if (status == B_OK) {
-					std::vector<Album> matches(*releases);
-					BString chosen = fSettings.ChosenRelease(fDisc.id);
-					for (size_t i = 1; i < matches.size(); i++) {
-						if (matches[i].releaseID == chosen) {
-							std::swap(matches[0], matches[i]);
-							break;
-						}
-					}
-					fCovers.clear();
-					for (const Album& album : matches) {
-						if (album.hasCover)
-							fCovers.push_back(album.releaseID);
-					}
-					// what the disc itself says stays available as the last choice
-					matches.push_back(fDisc.info);
-					bool keepEdits = fEdited;
-					fMatches = matches;
-					if (!keepEdits)
-						_ShowMatch(0);
-					else {
-						fMatch = fMatches.size() - 1;
-						_UpdateControls();
-					}
-					fStatus->SetText(B_TRANSLATE("Ready."));
-				} else if (status == B_ENTRY_NOT_FOUND) {
-					fStatus->SetText(B_TRANSLATE("MusicBrainz has no match. "
-						"Showing what the disc provides."));
-				} else {
-					fStatus->SetText(B_TRANSLATE("Couldn't reach MusicBrainz. "
-						"Showing what the disc provides."));
-				}
-			}
-			delete releases;
+		case kMsgOtherMatches:
+			_SourceArrived(message);
 			break;
-		}
 
 		case kMsgCoverReady:
 		{
@@ -852,7 +873,7 @@ MainWindow::MessageReceived(BMessage* message)
 		}
 
 		case kMsgLibrary:
-		case kMsgSetupIndexes:
+		case kMsgPrefsIndexes:
 			_ShowLibrary();
 			break;
 
@@ -862,15 +883,23 @@ MainWindow::MessageReceived(BMessage* message)
 			_SaveSettings();
 			break;
 
-		case kMsgSetup:
-			_ShowSetup();
+		case kMsgPreferences:
+			_ShowPreferences();
 			break;
 
-		case kMsgSetupChooseModel:
+		case kMsgFirstRun:
+			_ShowPreferences(true);
+			break;
+
+		case kMsgPrefsCalibrate:
+			_ShowCalibration();
+			break;
+
+		case kMsgPrefsChooseModel:
 			_ChooseLayoutFolder(kMsgModelChosen, B_TRANSLATE("Copy layout"));
 			break;
 
-		case kMsgSetupApplyNew:
+		case kMsgPrefsApplyNew:
 			fSettings.applyLayout = message->GetInt32("be:value", 0) != 0;
 			_SaveSettings();
 			break;
@@ -878,11 +907,11 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgApplyLayout:
 			if (fSettings.layout.IsEmpty()) {
 				BAlert* alert = new BAlert("layout", B_TRANSLATE("First copy the layout of a "
-					"folder you've arranged, in setup."), B_TRANSLATE("Cancel"),
-					B_TRANSLATE("Open setup"));
+					"folder you've arranged, in Preferences."), B_TRANSLATE("Cancel"),
+					B_TRANSLATE("Open Preferences"));
 				alert->SetShortcut(0, B_ESCAPE);
 				if (alert->Go() == 1)
-					_ShowSetup();
+					_ShowPreferences();
 			} else
 				_ChooseLayoutFolder(kMsgTargetChosen, B_TRANSLATE("Apply here"));
 			break;
@@ -900,9 +929,11 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kMsgSetupChooseFolder:
-			if (fRipThread < 0)
+		case kMsgPrefsChooseFolder:
+			if (fRipThread < 0) {
+				fRipAfterFolder = false;
 				_ChooseFolder(message->GetInt32("format", 0));
+			}
 			break;
 
 		case kMsgCoverSizes:
@@ -914,6 +945,49 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgCredits:
 			_CreditsLoaded(message);
 			break;
+
+		case kMsgSource:
+		{
+			int32 source = message->GetInt32("source", SOURCE_DISC);
+			if (fRipThread >= 0 || source == fSource || fSources[source].empty()) {
+				_UpdateSources();
+				break;
+			}
+			if (fEdited) {
+				BAlert* alert = new BAlert("edits",
+					B_TRANSLATE("Showing another source discards your edits."),
+					B_TRANSLATE("Cancel"), B_TRANSLATE("Discard edits"));
+				alert->SetShortcut(0, B_ESCAPE);
+				if (alert->Go() == 0) {
+					_UpdateSources();
+					break;
+				}
+			}
+			fSourcePicked = true;
+			_ShowSource(source);
+			break;
+		}
+
+		case kMsgPrefsLookup:
+		{
+			fSettings.preferredSource = message->GetInt32("preferred", SOURCE_MUSICBRAINZ);
+			fSettings.useGnudb = message->GetBool("gnudb", false);
+			fSettings.gnudbEmail = message->GetString("email", "");
+			_SaveSettings();
+			bool disc = !fAlbum.tracks.empty() && fRipThread < 0;
+			if (disc && !fEdited && !fSourcePicked && _BestSource() != fSource)
+				_ShowSource(_BestSource());
+			else
+				_UpdateSources();
+			// only once the address is finished, never while it's being typed
+			if (disc && message->GetBool("ask now", false) && fSettings.useGnudb
+				&& ValidEmail(fSettings.gnudbEmail) && fSources[SOURCE_GNUDB].empty()) {
+				fStatus->SetText(B_TRANSLATE("Asking gnudb" B_UTF8_ELLIPSIS));
+				StartThread(GnudbThread, "gnudb lookup", new GnudbRequest{
+					{ BMessenger(this), fScanGeneration, fSettings.gnudbEmail }, fDisc });
+			}
+			break;
+		}
 
 		case kMsgPreviousMatch:
 			_SwitchMatch(-1);
@@ -1046,10 +1120,6 @@ MainWindow::MessageReceived(BMessage* message)
 			_UpdateControls();
 			break;
 
-		case kMsgChooseFolder:
-			_ChooseFolder(_RowFormat(message->GetInt32("row", 0)));
-			break;
-
 		case kMsgFormat:
 		{
 			Format format = (Format)message->GetInt32("format", FORMAT_MP3);
@@ -1060,6 +1130,7 @@ MainWindow::MessageReceived(BMessage* message)
 			} else
 				fSettings.losslessFormat = format;
 			_UpdateFolders();
+			_SendPreferences();
 			fRipDone = false;
 			_SaveSettings();
 			_UpdatePreview();
@@ -1070,10 +1141,20 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgFolderChosen:
 		{
 			entry_ref ref;
-			if (message->FindRef("refs", &ref) == B_OK)
+			if (message->FindRef("refs", &ref) == B_OK) {
 				_SetFolder(message->GetInt32("format", 0), ref);
+				if (fRipAfterFolder) {
+					fRipAfterFolder = false;
+					PostMessage(kMsgRip);
+				}
+			}
 			break;
 		}
+
+		// the folder panel was closed
+		case B_CANCEL:
+			fRipAfterFolder = false;
+			break;
 
 		case kMsgRip:
 			_StartRip();
@@ -1099,6 +1180,14 @@ MainWindow::MessageReceived(BMessage* message)
 				fLatestEncode = message->GetDouble("latest encode", 0);
 				fLatestFormat = message->GetInt32("latest format", -1);
 				fActiveEncoders = message->GetInt32("active encoders", 0);
+				BString stage = message->GetString("stage", "");
+				if (!stage.IsEmpty()) {
+					if (stage != fStage || index != fStageTrack)
+						fStageStart = system_time();
+					fStage = stage;
+					fStageTrack = index;
+				} else if (index == fStageTrack)
+					fStage = "";
 				_ShowStats();
 			}
 			break;
@@ -1107,6 +1196,7 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgCalibrate:
 			_ShowCalibration();
 			break;
+
 
 		case kMsgCalibrationSaved:
 		{
@@ -1120,6 +1210,10 @@ MainWindow::MessageReceived(BMessage* message)
 			if (message->FindString("source", &source) == B_OK)
 				fSettings.offsetSources.AddString(drive, source);
 			_SaveSettings();
+			_SendPreferences();
+			// an open calibration window would still show the old value
+			if (message->GetBool("from preferences", false) && fCalibrationWindow.IsValid())
+				fCalibrationWindow.SendMessage(B_QUIT_REQUESTED);
 			break;
 		}
 
@@ -1146,6 +1240,12 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case kMsgRipAgain:
+			_StartRip();
+			// whether or not it started, the next Rip is an ordinary one
+			fAgain.clear();
+			break;
+
 		case kMsgClock:
 			if (fRipThread >= 0) {
 				fRipTime = system_time() - fRipStarted;
@@ -1158,15 +1258,8 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case B_ABOUT_REQUESTED:
-		{
-			BAlert* alert = new BAlert("about", B_TRANSLATE("CD Masher\n"
-				"A CD ripper and encoder for Haiku.\n\n"
-				"Disc information comes from MusicBrainz, and covers from the "
-				"Cover Art Archive. Careful reading uses cdparanoia by Monty and "
-				"Xiph.Org (LGPL 2.1)."), B_TRANSLATE("OK"));
-			alert->Go(NULL);
+			_ShowAbout();
 			break;
-		}
 
 		default:
 			BWindow::MessageReceived(message);
@@ -1195,12 +1288,48 @@ MainWindow::QuitRequested()
 
 
 void
+MainWindow::_ShowAbout()
+{
+	BAboutWindow* about = new BAboutWindow(B_TRANSLATE_SYSTEM_NAME("CD Masher"),
+		"application/x-vnd.OJDorson-CDMasher");
+	about->AddDescription(B_TRANSLATE("A CD ripper and encoder for Haiku, inspired by "
+		"Scot Hacker's RipEnc."));
+	about->AddCopyright(2026, "OJ Dorson");
+	about->AddExtraInfo(B_TRANSLATE("Feature requests and feedback: development@thedorsons.com"));
+	const char* services[] = {
+		B_TRANSLATE("Disc details: MusicBrainz, and gnudb if turned on"),
+		B_TRANSLATE("Covers: Cover Art Archive"),
+		B_TRANSLATE("Drive offsets: AccurateRip's list"),
+		NULL
+	};
+	about->AddText(B_TRANSLATE("Thanks to:"), services);
+	const char* software[] = {
+		"cdparanoia, by Monty and Xiph.Org (LGPL 2.1)",
+		"TagLib",
+		"LAME, FLAC, FFmpeg and curl",
+		NULL
+	};
+	about->AddText(B_TRANSLATE("Built with:"), software);
+	// big enough that nothing needs scrolling
+	BView* info = about->FindView("info");
+	if (info != NULL) {
+		float em = be_plain_font->Size();
+		info->SetExplicitMinSize(BSize(em * 34, em * 37));
+	}
+	about->Show();
+}
+
+
+void
 MainWindow::_Scan()
 {
 	if (fEjectedOutcome.IsEmpty())
 		fStatus->SetText(B_TRANSLATE("Reading the disc" B_UTF8_ELLIPSIS));
 	fEdited = false;
-	ScanRequest* request = new ScanRequest{ BMessenger(this), ++fScanGeneration };
+	BString email;
+	if (fSettings.useGnudb && ValidEmail(fSettings.gnudbEmail))
+		email = fSettings.gnudbEmail;
+	ScanRequest* request = new ScanRequest{ BMessenger(this), ++fScanGeneration, email };
 	StartThread(ScanThread, "disc scan", request);
 	_UpdateControls();
 }
@@ -1218,6 +1347,9 @@ MainWindow::_ClearDisc(const char* status)
 		fProgress->SetTo(0);
 		_ShowStats();
 	}
+	for (std::vector<Album>& source : fSources)
+		source.clear();
+	fSource = SOURCE_DISC;
 	fMatches.clear();
 	fCovers.clear();
 	fStatuses.clear();
@@ -1234,6 +1366,7 @@ MainWindow::_ClearDisc(const char* status)
 
 	fMatchLabel->SetText("");
 	fReleaseLabel->SetText("");
+	_UpdateSources();
 	_FillTracks();
 	_ShowCover("");
 	_UpdatePreview();
@@ -1244,6 +1377,124 @@ MainWindow::_ClearDisc(const char* status)
 		fStatus->SetText(text);
 	} else
 		fStatus->SetText(status);
+}
+
+
+// The preferred source if it has anything, or else the first that does.
+int32
+MainWindow::_BestSource() const
+{
+	int32 preferred = fSettings.preferredSource;
+	if (preferred >= 0 && preferred < SOURCE_COUNT && !fSources[preferred].empty())
+		return preferred;
+	for (int32 source = 0; source < SOURCE_COUNT; source++) {
+		if (!fSources[source].empty())
+			return source;
+	}
+	return SOURCE_DISC;
+}
+
+
+void
+MainWindow::_ShowSource(int32 source)
+{
+	fSource = source;
+	fMatches = fSources[source];
+	_ShowMatch(0);
+	_UpdateSources();
+}
+
+
+void
+MainWindow::_UpdateSources()
+{
+	BMenu* menu = fSourceMenu->Menu();
+	for (int32 source = 0; source < menu->CountItems(); source++) {
+		BMenuItem* item = menu->ItemAt(source);
+		BString label(SourceName(source));
+		int32 count = fSources[source].size();
+		if (source == SOURCE_GNUDB && !fSettings.useGnudb && count == 0)
+			label << " " << B_TRANSLATE("(off)");
+		else if (source != SOURCE_DISC)
+			label << " (" << count << ")";
+		item->SetLabel(label);
+		item->SetEnabled(count > 0);
+		item->SetMarked(source == fSource);
+		if (source == fSource)
+			fSourceMenu->MenuBar()->ItemAt(0)->SetLabel(label);
+	}
+}
+
+
+void
+MainWindow::_SourceArrived(BMessage* message)
+{
+	std::vector<Album>* found = NULL;
+	if (message->FindPointer("releases", (void**)&found) != B_OK)
+		return;
+	std::vector<Album> matches(*found);
+	delete found;
+	if (message->GetInt32("generation", 0) != fScanGeneration || fRipThread >= 0)
+		return;
+	int32 source = message->GetInt32("source", SOURCE_MUSICBRAINZ);
+	status_t status = message->GetInt32("status", B_ERROR);
+
+	if (status != B_OK) {
+		if (source == SOURCE_MUSICBRAINZ) {
+			fStatus->SetText(status == B_ENTRY_NOT_FOUND
+				? B_TRANSLATE("MusicBrainz has no match.")
+				: B_TRANSLATE("Couldn't reach MusicBrainz."));
+		} else if (source == SOURCE_GNUDB) {
+			fStatus->SetText(status == B_ENTRY_NOT_FOUND
+				? B_TRANSLATE("gnudb has no match.")
+				: status == B_NOT_ALLOWED
+					? B_TRANSLATE("gnudb turned the request down. Check your email in "
+						"Preferences.")
+					: B_TRANSLATE("Couldn't reach gnudb."));
+		}
+		return;
+	}
+
+	if (source == SOURCE_MUSICBRAINZ) {
+		BString chosen = fSettings.ChosenRelease(fDisc.id);
+		for (size_t i = 1; i < matches.size(); i++) {
+			if (matches[i].releaseID == chosen) {
+				// to the front, leaving the others in their ranked order
+				std::rotate(matches.begin(), matches.begin() + i, matches.begin() + i + 1);
+				break;
+			}
+		}
+		fCovers.clear();
+		for (const Album& album : matches) {
+			if (album.hasCover)
+				fCovers.push_back(album.releaseID);
+		}
+		fStatus->SetText(B_TRANSLATE("Ready."));
+	}
+	fSources[source] = matches;
+
+	// only MusicBrainz knows an album's first release, so the others borrow it
+	if (!fSources[SOURCE_MUSICBRAINZ].empty()) {
+		const BString& year = fSources[SOURCE_MUSICBRAINZ].front().year;
+		for (int32 other : { (int32)SOURCE_GNUDB, (int32)SOURCE_CDTEXT }) {
+			for (Album& album : fSources[other]) {
+				if (album.year.IsEmpty())
+					album.year = year;
+			}
+		}
+	}
+
+	// edits and a source picked by hand are left alone
+	int32 best = _BestSource();
+	if (!fEdited && !fSourcePicked && best != fSource)
+		_ShowSource(best);
+	else
+		_UpdateSources();
+	// covers come from MusicBrainz whichever source is shown
+	if (source == SOURCE_MUSICBRAINZ && !fCoverPinned && fCoverID.IsEmpty()
+		&& !fCovers.empty())
+		_SelectCover(fCovers.front());
+	_UpdateControls();
 }
 
 
@@ -1274,13 +1525,13 @@ MainWindow::_ShowMatch(int32 index)
 	fCompilation->SetValue(fAlbum.compilation);
 
 	BString text;
-	if (fAlbum.releaseID.IsEmpty())
-		text = B_TRANSLATE("Information from the disc");
-	else {
-		text.SetToFormat(B_TRANSLATE("Match %d of %d"), (int)index + 1,
-			(int)fMatches.size() - 1);
+	text.SetToFormat(B_TRANSLATE("Match %d of %d"), (int)index + 1, (int)fMatches.size());
+	if (fSource == SOURCE_CDTEXT)
+		text << "\n" << B_TRANSLATE("Text stored on the disc");
+	else if (fSource == SOURCE_DISC)
+		text << "\n" << B_TRANSLATE("What Haiku shows for the disc");
+	else
 		text << "\n" << fAlbum.MatchDescription();
-	}
 	int32 newline = text.FindFirst('\n');
 	fMatchLabel->SetText(newline < 0 ? text.String() : BString().SetTo(text, newline).String());
 	fReleaseLabel->SetText(newline < 0 ? "" : text.String() + newline + 1);
@@ -1288,7 +1539,8 @@ MainWindow::_ShowMatch(int32 index)
 
 	_FillTracks();
 	_LoadCredits();
-	if (!fCoverPinned)
+	// other sources have no covers, so they leave the one showing
+	if (!fCoverPinned && fSource == SOURCE_MUSICBRAINZ)
 		_SelectCover(fAlbum.hasCover ? fAlbum.releaseID : BString());
 	_UpdatePreview();
 	_UpdateControls();
@@ -1309,11 +1561,13 @@ MainWindow::_SwitchMatch(int32 step)
 		if (alert->Go() == 0)
 			return;
 	}
-	_ShowMatch((fMatch + step + count) % count);
-	if (!fAlbum.releaseID.IsEmpty()) {
-		fSettings.SetChosenRelease(fDisc.id, fAlbum.releaseID);
+	const int32 next = (fMatch + step + count) % count;
+	// saved first, so the label can say it's remembered
+	if (!fMatches[next].releaseID.IsEmpty()) {
+		fSettings.SetChosenRelease(fDisc.id, fMatches[next].releaseID);
 		_SaveSettings();
 	}
+	_ShowMatch(next);
 }
 
 
@@ -1551,6 +1805,8 @@ MainWindow::_CreditsLoaded(BMessage* message)
 	};
 	for (Album& album : fMatches)
 		fill(album);
+	for (Album& album : fSources[SOURCE_MUSICBRAINZ])
+		fill(album);
 	if (fill(fAlbum) && fRows.size() == fAlbum.tracks.size()) {
 		for (size_t i = 0; i < fRows.size(); i++)
 			_UpdateRow(i);
@@ -1604,8 +1860,11 @@ MainWindow::_UpdateFolders()
 {
 	for (int32 row = 0; row < kRows; row++) {
 		const BString& folder = fSettings.formats[_RowFormat(row)].folder;
-		fFolder[row]->SetText(folder);
-		fFolder[row]->SetToolTip(folder.String());
+		BString tip(folder.IsEmpty()
+			? B_TRANSLATE("No folder chosen yet. Set it in Preferences, or when you rip.")
+			: B_TRANSLATE("Saved to: "));
+		tip << folder;
+		fFormat[row]->SetToolTip(tip.String());
 	}
 }
 
@@ -1621,7 +1880,11 @@ MainWindow::_UpdatePreview()
 		Output output;
 		output.format = _RowFormat(row);
 		output.folder = fSettings.formats[output.format].folder;
-		text = OutputPath(fAlbum, fAlbum.tracks[index], output);
+		if (output.folder.IsEmpty()) {
+			text.SetToFormat(B_TRANSLATE("No %s folder yet. You'll be asked for one when "
+				"you rip."), FormatName(output.format));
+		} else
+			text = OutputPath(fAlbum, fAlbum.tracks[index], output);
 		break;
 	}
 	fPreview->SetText(text);
@@ -1641,6 +1904,7 @@ MainWindow::_UpdateControls()
 	for (BCheckBox* box : fEnabled)
 		formats = formats || box->Value() == B_CONTROL_ON;
 
+	fSourceMenu->SetEnabled(!ripping && disc);
 	fPreviousMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	fNextMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	fPreviousCover->SetEnabled(!ripping && !fCovers.empty());
@@ -1654,7 +1918,6 @@ MainWindow::_UpdateControls()
 		bool on = !ripping && fEnabled[row]->Value() == B_CONTROL_ON;
 		fEnabled[row]->SetEnabled(!ripping);
 		fFormat[row]->SetEnabled(on);
-		fChoose[row]->SetEnabled(on);
 	}
 	bool lossyOn = !ripping && fEnabled[0]->Value() == B_CONTROL_ON;
 	fQuality->SetEnabled(lossyOn);
@@ -1694,7 +1957,7 @@ MainWindow::_SetFolder(int32 format, const entry_ref& ref)
 	fSettings.formats[format].folder = path.Path();
 	fSettings.formats[format].volume = VolumeName(path.Path());
 	_UpdateFolders();
-	_SendSetupFolders();
+	_SendPreferences();
 	_UpdatePreview();
 	_SaveSettings();
 }
@@ -1708,8 +1971,7 @@ MainWindow::_HandleDrop(BMessage* message)
 		return;
 	BPoint where = message->DropPoint();
 	for (int32 row = 0; row < kRows; row++) {
-		for (BView* view : { (BView*)fEnabled[row], (BView*)fFormat[row],
-				(BView*)fFolder[row], (BView*)fChoose[row] }) {
+		for (BView* view : { (BView*)fEnabled[row], (BView*)fFormat[row] }) {
 			if (view->Bounds().Contains(view->ConvertFromScreen(where))) {
 				_SetFolder(_RowFormat(row), ref);
 				return;
@@ -1746,7 +2008,10 @@ MainWindow::_PrepareFolders(const RipJob& job)
 		const FormatSettings& format = fSettings.formats[output.format];
 		BString problem;
 		BEntry entry(output.folder.String(), true);
-		if (!entry.Exists()) {
+		if (output.folder.IsEmpty()) {
+			problem.SetToFormat(B_TRANSLATE("No folder is chosen for %s files yet."),
+				FormatName(output.format));
+		} else if (!entry.Exists()) {
 			if (!output.folder.StartsWith("/boot/home/")
 				|| create_directory(output.folder.String(), 0755) != B_OK) {
 				problem.SetToFormat(B_TRANSLATE("The folder \"%s\" doesn't exist. Is its "
@@ -1756,6 +2021,19 @@ MainWindow::_PrepareFolders(const RipJob& job)
 			problem.SetToFormat(B_TRANSLATE("\"%s\" is no longer on the drive \"%s\". "
 				"Mount that drive, or choose the folder again."), output.folder.String(),
 				format.volume.String());
+		}
+		if (!problem.IsEmpty()) {
+			BString label;
+			label.SetToFormat(B_TRANSLATE("Choose %s folder" B_UTF8_ELLIPSIS),
+				FormatName(output.format));
+			BAlert* alert = new BAlert("folder", problem, B_TRANSLATE("Cancel"),
+				label.String(), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetShortcut(0, B_ESCAPE);
+			if (alert->Go() == 1) {
+				_ChooseFolder(output.format);
+				fRipAfterFolder = true;
+			}
+			return false;
 		}
 
 		if (problem.IsEmpty()) {
@@ -1802,15 +2080,15 @@ MainWindow::_ShowLibrary()
 
 
 void
-MainWindow::_ShowSetup()
+MainWindow::_ShowPreferences(bool welcome)
 {
-	if (!fSetupWindow.IsValid()) {
-		SetupWindow* window = new SetupWindow(BMessenger(this));
-		fSetupWindow = BMessenger(window);
+	if (!fPreferencesWindow.IsValid()) {
+		PreferencesWindow* window = new PreferencesWindow(BMessenger(this), welcome);
+		fPreferencesWindow = BMessenger(window);
 		window->Show();
 	}
-	_SendSetupFolders();
-	fSetupWindow.SendMessage(kMsgSetupShow);
+	_SendPreferences();
+	fPreferencesWindow.SendMessage(kMsgPrefsShow);
 }
 
 
@@ -1828,16 +2106,29 @@ MainWindow::_ShowCalibration()
 
 
 void
-MainWindow::_SendSetupFolders()
+MainWindow::_SendPreferences()
 {
-	if (!fSetupWindow.IsValid())
+	if (!fPreferencesWindow.IsValid())
 		return;
-	BMessage message(kMsgSetupFolders);
+	BMessage message(kMsgPrefsUpdate);
 	for (const FormatSettings& format : fSettings.formats)
 		message.AddString("folder", format.folder);
 	message.AddString("layout source", fSettings.layoutSource);
 	message.AddBool("apply layout", fSettings.applyLayout);
-	fSetupWindow.SendMessage(&message);
+	message.AddInt32("preferred", fSettings.preferredSource);
+	message.AddBool("gnudb", fSettings.useGnudb);
+	message.AddString("email", fSettings.gnudbEmail);
+	std::vector<DriveInfo> drives = FindOpticalDrives();
+	if (!drives.empty()) {
+		BString name = drives[0].Name();
+		message.AddString("drive", name);
+		int32 offset;
+		if (fSettings.driveOffsets.FindInt32(name, &offset) == B_OK) {
+			message.AddInt32("offset", offset);
+			message.AddString("offset source", fSettings.offsetSources.GetString(name, ""));
+		}
+	}
+	fPreferencesWindow.SendMessage(&message);
 }
 
 
@@ -1882,7 +2173,7 @@ MainWindow::_CopyLayout(const entry_ref& ref)
 	fSettings.layout = layout;
 	fSettings.layoutSource = path.Path();
 	_SaveSettings();
-	_SendSetupFolders();
+	_SendPreferences();
 }
 
 
@@ -1943,10 +2234,10 @@ MainWindow::_CheckTools(const RipJob& job)
 	BString text(B_TRANSLATE("These tools are needed for this rip but aren't installed:"));
 	text << missing;
 	BAlert* alert = new BAlert("tools", text, B_TRANSLATE("Cancel"),
-		B_TRANSLATE("Open setup"));
+		B_TRANSLATE("Open Preferences"));
 	alert->SetShortcut(0, B_ESCAPE);
 	if (alert->Go() == 1)
-		_ShowSetup();
+		_ShowPreferences();
 	return false;
 }
 
@@ -2030,12 +2321,19 @@ MainWindow::_StartRip()
 		fAlbum.tracks[i].startFrame = current.info.tracks[i].startFrame;
 	}
 
+	// a careful second go reads just the chosen tracks and replaces their files
+	const bool again = !fAgain.empty();
 	RipJob job;
 	job.album = fAlbum;
+	if (again) {
+		for (size_t i = 0; i < job.album.tracks.size(); i++)
+			job.album.tracks[i].selected = fAgain.count(i) > 0;
+	}
 	job.coverPath = fCoverPath;
 	job.device = current.device;
 	job.directRead = fSettings.directRead;
-	job.careful = fSettings.carefulRead;
+	job.careful = fSettings.carefulRead || again;
+	job.replace = again;
 	if (job.directRead || job.careful) {
 		DriveInfo drive;
 		if (IdentifyDrive(current.device, drive) == B_OK)
@@ -2088,7 +2386,7 @@ MainWindow::_StartRip()
 				existing++;
 		}
 	}
-	if (existing > 0) {
+	if (existing > 0 && !again) {
 		BString text;
 		text.SetToFormat(B_TRANSLATE("Files that already exist: %d."), (int)existing);
 		BAlert* alert = new BAlert("exists", text, B_TRANSLATE("Cancel"),
@@ -2106,6 +2404,19 @@ MainWindow::_StartRip()
 		fSettings.formats[output.format].volume = VolumeName(output.folder);
 	_SaveSettings();
 
+	// claimed last, after every question; the rip thread releases it
+	if (!ClaimDrive()) {
+		(new BAlert("busy", B_TRANSLATE("The drive offset check is still reading the disc. "
+			"Try again in a moment."), B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+
+	fRipped.clear();
+	for (size_t i = 0; i < job.album.tracks.size(); i++) {
+		if (job.album.tracks[i].selected)
+			fRipped.push_back(i);
+	}
+
 	fCancel = false;
 	fStatuses.assign(fAlbum.tracks.size(), "");
 	for (size_t i = 0; i < fAlbum.tracks.size(); i++)
@@ -2115,6 +2426,8 @@ MainWindow::_StartRip()
 	RipRequest* request = new RipRequest{ job, BMessenger(this), &fCancel };
 	fRipStarted = system_time();
 	fRipTime = 0;
+	fStage = "";
+	fStageTrack = -1;
 	fReadSpeed = 0;
 	fEncodeSpeed = 0;
 	fEncodeFormat = -1;
@@ -2178,18 +2491,6 @@ MainWindow::_RipFinished(BMessage* message)
 	fRipDone = succeeded;
 	_UpdateControls();
 
-	// only when every file passed, so a disc worth retrying stays in the drive
-	if (succeeded && uncertain == 0 && message->GetInt32("ok", 0) > 0 && fSettings.ejectWhenDone)
-		_EjectAfterRip(summary);
-
-	BString report(message->GetString("report", ""));
-	if (!report.IsEmpty()) {
-		BString text(summary);
-		text << "\n\n" << report;
-		(new BAlert("report", text, B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
-			B_WARNING_ALERT))->Go(NULL);
-	}
-
 	if (!canceled) {
 		BNotification notification(failed > 0 || uncertain > 0
 			? B_ERROR_NOTIFICATION : B_INFORMATION_NOTIFICATION);
@@ -2198,6 +2499,48 @@ MainWindow::_RipFinished(BMessage* message)
 		notification.SetContent(summary);
 		notification.Send();
 	}
+
+	std::set<int32> troubled;
+	int32 index;
+	for (int32 i = 0; message->FindInt32("troubled", i, &index) == B_OK; i++)
+		troubled.insert(index);
+	const bool offer = !canceled && !troubled.empty();
+	// only when every file passed, so a disc worth retrying stays in the drive
+	const bool eject = succeeded && uncertain == 0 && message->GetInt32("ok", 0) > 0
+		&& fSettings.ejectWhenDone;
+	if (eject && !offer)
+		_EjectAfterRip(summary);
+
+	BString report(message->GetString("report", ""));
+	if (report.IsEmpty() && !offer)
+		return;
+	BString text(summary);
+	text << "\n\n" << report;
+	if (!offer) {
+		(new BAlert("report", text, B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+			B_WARNING_ALERT))->Go(NULL);
+		return;
+	}
+
+	text << "\n" << B_TRANSLATE("Reading had trouble. Careful reading checks the audio, but "
+		"takes much longer. It replaces the files of the tracks it reads.");
+	BString those;
+	those.SetToFormat(B_TRANSLATE("Redo problem tracks (%d)"), (int)troubled.size());
+	BAlert* alert = new BAlert("careful", text, B_TRANSLATE("Not now"),
+		B_TRANSLATE("Redo whole rip"), those, B_WIDTH_AS_USUAL, B_OFFSET_SPACING,
+		B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	int32 choice = alert->Go();
+	if (choice == 0) {
+		if (eject)
+			_EjectAfterRip(summary);
+		return;
+	}
+	if (choice == 1)
+		fAgain.insert(fRipped.begin(), fRipped.end());
+	else
+		fAgain = troubled;
+	PostMessage(kMsgRipAgain);
 }
 
 
@@ -2215,6 +2558,14 @@ MainWindow::_ShowStats()
 	BString text;
 	text.SetToFormat(live ? B_TRANSLATE("Elapsed: %d:%02d")
 		: B_TRANSLATE("Total time: %d:%02d"), (int)(seconds / 60), (int)(seconds % 60));
+	if (live && !fStage.IsEmpty()) {
+		// how long this stage has taken, so a slow spot shows
+		int32 spent = (system_time() - fStageStart) / 1000000;
+		BString stage;
+		stage.SetToFormat("%s %d:%02d", fStage.String(), (int)(spent / 60),
+			(int)(spent % 60));
+		text << " · " << stage;
+	}
 
 	// 1x is the speed an audio CD plays at
 	double read = live ? fReadingNow : fReadSpeed;

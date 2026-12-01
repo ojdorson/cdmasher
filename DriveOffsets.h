@@ -2,6 +2,7 @@
 #define DRIVE_OFFSETS_H
 
 
+#include <Messenger.h>
 #include <String.h>
 
 #include <vector>
@@ -27,6 +28,25 @@ void MatchOffsets(const BString& page, const DriveInfo& drive,
 // and that the offset moves the samples as it should. It can't tell whether the
 // offset itself is right. B_ENTRY_NOT_FOUND means the drive has no audio CD.
 status_t CheckOffset(const DriveInfo& drive, int32 offset, bool& consistent, bool& applied);
+
+
+// What a finished lookup means: whether to save an offset, and what to tell the
+// person. candidates lists the entries when none could be taken as the drive's.
+struct LookupOutcome {
+	bool	apply = false;
+	int32	offset = 0;
+	BString	drive;
+	BString	source;
+	BString	text;
+	BString	candidates;
+};
+
+
+// Looks the drive up on a thread of its own and, when there's a single answer,
+// checks the drive. target then gets a message with this what, for
+// DescribeLookup() to read.
+void StartOffsetLookup(const DriveInfo& drive, const BMessenger& target, uint32 what);
+LookupOutcome DescribeLookup(const BMessage& reply);
 
 
 #endif

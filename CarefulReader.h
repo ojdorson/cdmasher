@@ -32,20 +32,33 @@ struct CarefulResult {
 };
 
 
+enum CarefulStage {
+	CAREFUL_READING,
+	CAREFUL_DIFFICULT,		// reading, but nothing new for a while or errors
+	CAREFUL_POSITION,
+	CAREFUL_COMPARING,
+	CAREFUL_REREADING		// settling a difference found by comparing
+};
+
+
+// the share of the whole job done, and what is being done now
+typedef std::function<void(float, CarefulStage)> CarefulProgress;
+
+
 const long kSectorValues = 1176;		// 16 bit values in a sector
 
-// Reads count sectors from first. progress() gets the share read so far. B_OK
+// Reads count sectors from first, telling progress() how far it has come. B_OK
 // means the audio was delivered; result says how far it can be trusted.
 status_t CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first,
 	long count, std::vector<int16>& audio, const std::atomic<bool>& cancel,
-	const std::function<void(float)>& progress, CarefulResult& result);
+	const CarefulProgress& progress, CarefulResult& result);
 
 // The careful counterpart of ReadTrackDirect(), with the same positions and
 // offset. receive() gets the whole track's samples once they are settled.
 // Sectors in result count from the start of the track.
 status_t ReadTrackCareful(const BString& device, int32 startFrame, int32 frameCount,
 	int32 offset, int32 firstFrame, int32 endFrame, const BString& target,
-	const std::atomic<bool>& cancel, const std::function<void(float)>& progress,
+	const std::atomic<bool>& cancel, const CarefulProgress& progress,
 	const std::function<void(const void*, size_t)>& receive, CarefulResult& result);
 
 

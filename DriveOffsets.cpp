@@ -1,5 +1,6 @@
 #include "DriveOffsets.h"
 
+#include <Catalog.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -14,6 +15,10 @@
 #include "Disc.h"
 #include "Process.h"
 #include "Reader.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "DriveOffsets"
 
 
 static const char* kListAddress = "http://www.accuraterip.com/driveoffsets.htm";
@@ -171,6 +176,11 @@ status_t
 CheckOffset(const DriveInfo& drive, int32 offset, bool& consistent, bool& applied)
 {
 	consistent = applied = false;
+	if (!ClaimDrive())
+		return B_BUSY;
+	struct Claim {
+		~Claim() { ReleaseDrive(); }
+	} claim;
 	Disc disc;
 	if (FindDisc(disc) != B_OK || disc.device != drive.device)
 		return B_ENTRY_NOT_FOUND;
@@ -205,4 +215,107 @@ CheckOffset(const DriveInfo& drive, int32 offset, bool& consistent, bool& applie
 			: memcmp(shifted.data() - bytes, first.data(), common) == 0;
 	}
 	return B_OK;
+}
+
+
+struct LookUpRequest {
+	DriveInfo	drive;
+	BMessenger	target;
+	uint32		what;
+};
+
+
+static int32
+LookUpThread(void* data)
+{
+	LookUpRequest* request = static_cast<LookUpRequest*>(data);
+	std::vector<OffsetEntry> matches;
+	status_t status = LookUpOffsets(request->drive, matches);
+
+	BMessage message(request->what);
+	message.AddString("drive", request->drive.Name());
+	message.AddInt32("status", status);
+	bool oneAnswer = !matches.empty();
+	for (const OffsetEntry& entry : matches) {
+		oneAnswer = oneAnswer && entry.offset == matches[0].offset;
+		message.AddString("name", entry.name);
+		message.AddInt32("offset", entry.offset);
+		message.AddInt32("submissions", entry.submissions);
+		message.AddString("agreement", entry.agreement);
+	}
+	// only entries under this drive's own maker are applied without asking
+	bool ownMaker = !matches.empty() && matches[0].name.IFindFirst(
+		ListVendor(request->drive.vendor)) == 0;
+	message.AddBool("apply", status == B_OK && oneAnswer && ownMaker);
+
+	if (status == B_OK && oneAnswer && ownMaker) {
+		bool consistent = false, applied = false;
+		status_t check = CheckOffset(request->drive, matches[0].offset, consistent, applied);
+		message.AddInt32("check", check);
+		message.AddBool("consistent", consistent);
+		message.AddBool("applied", applied);
+	}
+	request->target.SendMessage(&message);
+	delete request;
+	return 0;
+}
+
+
+void
+StartOffsetLookup(const DriveInfo& drive, const BMessenger& target, uint32 what)
+{
+	LookUpRequest* request = new LookUpRequest{ drive, target, what };
+	resume_thread(spawn_thread(LookUpThread, "offset lookup", B_NORMAL_PRIORITY, request));
+}
+
+
+LookupOutcome
+DescribeLookup(const BMessage& reply)
+{
+	LookupOutcome outcome;
+	outcome.drive = reply.GetString("drive", "");
+	status_t status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK) {
+		outcome.text = status == B_BAD_DATA
+			? B_TRANSLATE("The page didn't look like the drive list. Nothing changed.")
+			: B_TRANSLATE("Couldn't fetch the list. Nothing changed.");
+		return outcome;
+	}
+	if (!reply.GetBool("apply", false)) {
+		const char* listed;
+		for (int32 i = 0; reply.FindString("name", i, &listed) == B_OK; i++) {
+			BString line;
+			line.SetToFormat(B_TRANSLATE("%s: %+d (%d submissions, %s agree)"), listed,
+				(int)reply.GetInt32("offset", i, 0), (int)reply.GetInt32("submissions", i, 0),
+				reply.GetString("agreement", i, ""));
+			outcome.candidates << "\n" << line;
+		}
+		outcome.text = outcome.candidates.IsEmpty()
+			? B_TRANSLATE("This drive isn't in the list. Nothing changed.")
+			: B_TRANSLATE("No single answer for this drive. Nothing changed.");
+		return outcome;
+	}
+
+	outcome.apply = true;
+	outcome.offset = reply.GetInt32("offset", 0, 0);
+	outcome.source.SetToFormat(B_TRANSLATE("from AccurateRip's list (%d submissions, "
+		"%s agree)"), (int)reply.GetInt32("submissions", 0, 0),
+		reply.GetString("agreement", 0, ""));
+
+	status_t check = reply.GetInt32("check", B_ERROR);
+	if (check == B_BUSY)
+		outcome.text = B_TRANSLATE("Applied. Drive check skipped: the drive is busy.");
+	else if (check == B_ENTRY_NOT_FOUND)
+		outcome.text = B_TRANSLATE("Applied. Drive check skipped: no audio CD in this drive.");
+	else if (check != B_OK)
+		outcome.text = B_TRANSLATE("Applied, but the drive check couldn't read the disc.");
+	else if (!reply.GetBool("consistent", false))
+		outcome.text = B_TRANSLATE("Applied. Warning: two reads of the same audio differed.");
+	else if (!reply.GetBool("applied", false))
+		outcome.text = B_TRANSLATE("Applied. Warning: the samples didn't move as expected.");
+	else {
+		outcome.text = B_TRANSLATE("Drive check passed. This doesn't prove the offset is "
+			"right.");
+	}
+	return outcome;
 }

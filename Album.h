@@ -37,6 +37,10 @@ struct Album {
 	int32	discCount = 1;
 	bool	compilation = false;
 	bool	hasCover = false;
+	// how a release was matched, for ranking
+	bool	exactDisc = false;		// lists this disc's ID
+	bool	official = false;
+	bool	barcodeMatch = false;	// has the barcode stored on the disc
 	std::vector<Track> tracks;
 
 	BString	MatchDescription() const;
@@ -48,6 +52,13 @@ struct Album {
 bool HasHiddenTrack(const std::vector<Track>& tracks);
 // The frames holding audio, from start up to but not including end.
 void AudioRange(const std::vector<Track>& tracks, int32& start, int32& end);
+
+// Puts the release to offer first: one with the barcode stored on the disc, then
+// an exact disc ID, and then the earliest, as the album first came out. The
+// person's country and the fullest details settle ties; equal ones keep their
+// order. None of this proves which copy someone owns.
+void RankReleases(std::vector<Album>& releases, const BString& country,
+	const BString& discBarcode);
 
 BString SafeName(const BString& name, bool portable);
 BString RelativePath(const Album& album, const Track& track, const char* extension,

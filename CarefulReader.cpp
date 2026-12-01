@@ -75,13 +75,23 @@ private:
 };
 
 
+// nothing new for this long is worth saying
+static const bigtime_t kDifficultAfter = 5000000;
+
 // paranoia's callback carries no pointer of its own
 static thread_local CarefulResult* sResult;
+static thread_local const CarefulProgress* sProgress;
+static thread_local float sShare;
+static thread_local bigtime_t sLastSector;
 
 
 static void
 Watch(long position, int what)
 {
+	// paranoia calls often while it struggles with one place
+	if (what == PARANOIA_CB_SKIP || what == PARANOIA_CB_READERR
+		|| system_time() - sLastSector > kDifficultAfter)
+		(*sProgress)(sShare, CAREFUL_DIFFICULT);
 	if (what == PARANOIA_CB_SKIP)
 		sResult->skipped.insert(position / kSectorValues);
 	else if (what == PARANOIA_CB_READERR)
@@ -220,7 +230,7 @@ ConfirmPosition(AudioSource& source, const AudioLayout& layout, long first, long
 static void
 Compare(AudioSource& source, const AudioLayout& layout, long first, long count,
 	const std::vector<int16>& audio, const std::atomic<bool>& cancel,
-	const std::function<void(float)>& progress, CarefulResult& result)
+	const std::function<void(float, CarefulStage)>& progress, CarefulResult& result)
 {
 	std::vector<int16> again(kCompareSectors * kSectorValues);
 	std::vector<int16> agreed;
@@ -234,6 +244,7 @@ Compare(AudioSource& source, const AudioLayout& layout, long first, long count,
 					again.begin() + (at - done) * kSectorValues))
 				continue;
 			long block = std::max(0L, std::min(at, count - kAnchorSectors));
+			progress((float)done / count, CAREFUL_REREADING);
 			if (!FindAnchor(source, layout, first + block, agreed, cancel)
 				|| !std::equal(agreed.begin(), agreed.end(),
 					audio.begin() + block * kSectorValues)) {
@@ -242,7 +253,7 @@ Compare(AudioSource& source, const AudioLayout& layout, long first, long count,
 					return;
 			}
 		}
-		progress((float)(done + step) / count);
+		progress((float)(done + step) / count, CAREFUL_COMPARING);
 	}
 }
 
@@ -250,10 +261,13 @@ Compare(AudioSource& source, const AudioLayout& layout, long first, long count,
 status_t
 CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, long count,
 	std::vector<int16>& audio, const std::atomic<bool>& cancel,
-	const std::function<void(float)>& progress, CarefulResult& result)
+	const CarefulProgress& progress, CarefulResult& result)
 {
 	result = CarefulResult();
 	sResult = &result;
+	sProgress = &progress;
+	sShare = 0;
+	sLastSector = system_time();
 	const long before = std::min(kMargin, first - layout.trackStarts.front());
 	const long after = std::min(kMargin, layout.end - first - count);
 	if (count <= 0 || before < 0 || after < 0)
@@ -272,7 +286,9 @@ CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, l
 		if (sector == NULL)
 			break;
 		all.insert(all.end(), sector, sector + kSectorValues);
-		progress(kParanoiaShare * (done + 1) / wanted);
+		sShare = kParanoiaShare * (done + 1) / wanted;
+		sLastSector = system_time();
+		progress(sShare, CAREFUL_READING);
 	}
 	paranoia_free(paranoia);
 	CloseParanoiaDrive(drive);
@@ -284,6 +300,7 @@ CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, l
 
 	long shift = 0;
 	long start = before * kSectorValues;
+	progress(kParanoiaShare, CAREFUL_POSITION);
 	result.positionConfirmed = ConfirmPosition(source, layout, first, count, before, all,
 		cancel, shift);
 	if (cancel)
@@ -299,9 +316,11 @@ CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, l
 	audio.assign(all.begin() + start, all.begin() + start + count * kSectorValues);
 	// a track already in doubt isn't worth the time
 	if (result.Certain() && count >= kAnchorSectors) {
-		Compare(source, layout, first, count, audio, cancel, [&](float part) {
-			progress(kParanoiaShare + (1 - kParanoiaShare) * part);
-		}, result);
+		progress(kParanoiaShare, CAREFUL_COMPARING);
+		Compare(source, layout, first, count, audio, cancel,
+			[&](float part, CarefulStage stage) {
+				progress(kParanoiaShare + (1 - kParanoiaShare) * part, stage);
+			}, result);
 	}
 	return cancel ? B_CANCELED : B_OK;
 }
@@ -310,7 +329,7 @@ CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, l
 status_t
 ReadTrackCareful(const BString& devicePath, int32 startFrame, int32 frameCount, int32 offset,
 	int32 firstFrame, int32 endFrame, const BString& targetPath,
-	const std::atomic<bool>& cancel, const std::function<void(float)>& progress,
+	const std::atomic<bool>& cancel, const CarefulProgress& progress,
 	const std::function<void(const void*, size_t)>& receive, CarefulResult& result)
 {
 	if (devicePath.IsEmpty() || startFrame <= 0 || frameCount <= 0 || endFrame <= firstFrame)

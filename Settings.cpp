@@ -35,11 +35,6 @@ static const char* kQualityKeys[FORMAT_COUNT] = { "mp3 quality", "flac quality",
 
 Settings::Settings()
 {
-	BPath music;
-	find_directory(B_USER_DIRECTORY, &music);
-	music.Append("music");
-	for (FormatSettings& format : formats)
-		format.folder = music.Path();
 	formats[FORMAT_MP3].enabled = true;
 }
 
@@ -93,6 +88,9 @@ Settings::Load()
 	ejectWhenDone = message.GetBool("eject when done", true);
 	directRead = message.GetBool("direct read", true);
 	carefulRead = message.GetBool("careful read", false);
+	preferredSource = message.GetInt32("preferred source", 0);
+	useGnudb = message.GetBool("use gnudb", false);
+	gnudbEmail = message.GetString("gnudb email", "");
 	message.FindMessage("drive offsets", &driveOffsets);
 	message.FindMessage("offset sources", &offsetSources);
 	message.FindMessage("releases", &fReleases);
@@ -129,6 +127,9 @@ Settings::Save() const
 	message.AddBool("eject when done", ejectWhenDone);
 	message.AddBool("direct read", directRead);
 	message.AddBool("careful read", carefulRead);
+	message.AddInt32("preferred source", preferredSource);
+	message.AddBool("use gnudb", useGnudb);
+	message.AddString("gnudb email", gnudbEmail);
 	message.AddMessage("drive offsets", &driveOffsets);
 	message.AddMessage("offset sources", &offsetSources);
 	message.AddMessage("releases", &fReleases);

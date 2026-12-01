@@ -2,7 +2,9 @@
 
 A CD ripper and encoder for Haiku. Early development.
 
-- Looks discs up on MusicBrainz, with cover art from the Cover Art Archive
+- Looks discs up on MusicBrainz, with cover art from the Cover Art Archive, and
+  reads CD-Text. gnudb can be turned on with your own email address, which it
+  requires and which is sent only to it.
 - Encodes FLAC, Apple Lossless and one lossy format (MP3, AAC, Ogg Vorbis or Opus)
   from a single read, each format with its own folder setting
 - Saves a rip log in each album folder, with a CRC-32 of every track read
@@ -18,11 +20,13 @@ checking; rips aren't compared with AccurateRip or any other database.
 
 Building also needs `taglib2_devel`.
 
-The setup window, shown on first launch and in the App menu, checks for these.
+Preferences, shown on first launch and in the App menu, checks for these.
 
 ## Building
 
     make
+
+To make a package, run `packaging/make-package.sh` on Haiku.
 
 ## Careful reading
 

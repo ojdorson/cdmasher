@@ -44,6 +44,9 @@ public:
 			bool				ejectWhenDone = true;
 			bool				directRead = true;	// test
 			bool				carefulRead = false;
+			int32				preferredSource = 0;	// a LookupSource
+			bool				useGnudb = false;
+			BString				gnudbEmail;		// sent to gnudb, and nowhere else
 			BMessage			driveOffsets;		// read offset in samples, per drive
 			BMessage			offsetSources;		// where each came from
 			BRect				frame;

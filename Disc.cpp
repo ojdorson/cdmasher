@@ -2,6 +2,10 @@
 
 #include <Catalog.h>
 #include <Directory.h>
+#include <DiskDevice.h>
+#include <DiskDeviceRoster.h>
+#include <DiskDeviceVisitor.h>
+#include <Partition.h>
 #include <Drivers.h>
 #include <Entry.h>
 #include <Node.h>
@@ -133,6 +137,19 @@ ReadTOC(BNode& root, Disc& disc)
 	if (first < 1 || last > 99 || last < first || offsets[0] == 0)
 		return B_BAD_DATA;
 
+	// CDDB counts every track, data included, in whole seconds
+	uint32 sum = 0;
+	disc.cddbQuery = "";
+	disc.cddbQuery << last - first + 1;
+	for (int i = first; i <= last; i++) {
+		for (uint32 seconds = offsets[i] / 75; seconds > 0; seconds /= 10)
+			sum += seconds % 10;
+		disc.cddbQuery << "+" << offsets[i];
+	}
+	disc.cddbID = (sum % 255) << 24 | (offsets[0] / 75 - offsets[first] / 75) << 8
+		| (last - first + 1);
+	disc.cddbQuery << "+" << offsets[0] / 75;
+
 	// MusicBrainz leaves out the data session of an enhanced CD, which starts
 	// 11400 frames after the audio ends
 	const uint32 kSessionGap = 11400;
@@ -251,6 +268,37 @@ AddHiddenTrack(Disc& disc)
 	hidden.frames = tracks.front().startFrame - 150;
 	hidden.length = hidden.frames * 1000000LL / 75;
 	tracks.insert(tracks.begin(), hidden);
+}
+
+
+class AudioCDMounter : public BDiskDeviceVisitor {
+public:
+	virtual bool Visit(BDiskDevice* device)
+	{
+		return Visit(device, 0);
+	}
+
+	virtual bool Visit(BPartition* partition, int32)
+	{
+		const char* type = partition->ContentType();
+		if (type == NULL || strcmp(type, "CDDA File System") != 0 || partition->IsMounted())
+			return false;
+		fMounted = partition->Mount() >= B_OK;
+		return true;
+	}
+
+	bool	fMounted = false;
+};
+
+
+bool
+MountAudioCD()
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice device;
+	AudioCDMounter mounter;
+	roster.VisitEachPartition(&mounter, &device);
+	return mounter.fMounted;
 }
 
 

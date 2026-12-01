@@ -11,6 +11,7 @@
 
 #include "Disc.h"
 #include "Settings.h"
+#include "Sources.h"
 
 
 class BButton;
@@ -37,11 +38,16 @@ public:
 
 private:
 			void				_BuildLayout();
+			void				_ShowAbout();
 			void				_Scan();
 			void				_ClearDisc(const char* status);
 			void				_ShowMatch(int32 index);
 			void				_SwitchMatch(int32 step);
 			bool				_ReadFields();
+			void				_SourceArrived(BMessage* message);
+			void				_ShowSource(int32 source);
+			int32				_BestSource() const;
+			void				_UpdateSources();
 			void				_FillTracks();
 			void				_UpdateRow(int32 index);
 			int32				_SelectedTrack() const;
@@ -64,9 +70,9 @@ private:
 			bool				_PrepareFolders(const RipJob& job);
 			bool				_CheckIndexes(const RipJob& job);
 			void				_ShowLibrary();
-			void				_ShowSetup();
+			void				_ShowPreferences(bool welcome = false);
 			void				_ShowCalibration();
-			void				_SendSetupFolders();
+			void				_SendPreferences();
 			void				_ChooseLayoutFolder(uint32 what, const char* label);
 			void				_CopyLayout(const entry_ref& ref);
 			void				_ApplyLayoutBelow(const entry_ref& ref);
@@ -81,6 +87,10 @@ private:
 			Settings			fSettings;
 			BVolumeRoster		fVolumes;		// watches only while it exists
 			Disc				fDisc;
+			// every source's matches; fMatches are the shown source's
+			std::vector<Album>	fSources[SOURCE_COUNT];
+			int32				fSource = SOURCE_DISC;
+			bool				fSourcePicked = false;	// by hand, for this disc
 			std::vector<Album>	fMatches;
 			Album				fAlbum;
 			int32				fMatch;
@@ -105,6 +115,7 @@ private:
 			BTextControl*		fDiscNumber;
 			BTextControl*		fDiscCount;
 			BCheckBox*			fCompilation;
+			BMenuField*			fSourceMenu;
 			BStringView*		fMatchLabel;
 			BStringView*		fReleaseLabel;
 			BButton*			fPreviousMatch;
@@ -112,7 +123,8 @@ private:
 			CoverView*			fCoverView;
 			BMessenger			fCoverWindow;
 			BMessenger			fLibraryWindow;
-			BMessenger			fSetupWindow;
+			BMessenger			fPreferencesWindow;
+			bool				fRipAfterFolder = false;	// Rip once it is chosen
 			BMessenger			fCalibrationWindow;
 			BStringView*		fCoverInfo;
 			BMenuField*			fMP3CoverSize;
@@ -131,8 +143,6 @@ private:
 			// one group for lossy files, one for lossless
 			static const int32	kRows = 2;
 			BCheckBox*			fEnabled[kRows];
-			BStringView*		fFolder[kRows];
-			BButton*			fChoose[kRows];
 			BMenuField*			fFormat[kRows];
 			BMenuField*			fQuality;
 			BMenuField*			fTags;
@@ -153,6 +163,12 @@ private:
 			int32				fActiveEncoders;
 			int32				fRipOffset = 0;
 			BButton*			fRip;
+			// the last rip's tracks, and what to read carefully when offered again
+			std::vector<int32>	fRipped;
+			std::set<int32>		fAgain;
+			BString				fStage;			// of careful reading, while ripping
+			int32				fStageTrack;
+			bigtime_t			fStageStart;
 			BCheckBox*			fEject;
 			BCheckBox*			fCareful;
 			BString				fEjectedOutcome;	// kept on screen once the disc is out

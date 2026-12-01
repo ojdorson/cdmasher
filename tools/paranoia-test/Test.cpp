@@ -440,7 +440,7 @@ RunCareful(const Disc& disc)
 			long count = test.fault >= FAULT_UNREADABLE && test.fault <= FAULT_SAME_WRONG
 				? 800 : kCount;
 			status_t status = CarefulReadSectors(source, layout, test.first, count, out,
-				cancel, [](float) {}, result);
+				cancel, [](float, CarefulStage) {}, result);
 			if (status != B_OK || !result.Certain())
 				flagged++;
 			else if (Differences(out, *test.audio, test.first * kSectorValues) > 0)
@@ -467,7 +467,7 @@ RunCareful(const Disc& disc)
 		}, "cancel", B_URGENT_DISPLAY_PRIORITY, &cancel);
 	resume_thread(canceller);
 	status_t status = CarefulReadSectors(source, layout, kFirst, 1200, out, cancel,
-		[](float) {}, result);
+		[](float, CarefulStage) {}, result);
 	status_t ignored;
 	wait_for_thread(canceller, &ignored);
 	printf("stop: %s\n", status == B_CANCELED ? "canceled" : strerror(status));

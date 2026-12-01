@@ -23,6 +23,11 @@ struct DriveInfo {
 };
 
 
+// Ripping and the offset check each claim the drive, so they never read it at
+// once. ClaimDrive() returns false if it's already claimed.
+bool ClaimDrive();
+void ReleaseDrive();
+
 status_t IdentifyDrive(const char* device, DriveInfo& info);
 // Every CD or DVD drive, with or without a disc in it.
 std::vector<DriveInfo> FindOpticalDrives();

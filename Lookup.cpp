@@ -2,6 +2,9 @@
 
 #include <Directory.h>
 #include <Entry.h>
+#include <FormattingConventions.h>
+#include <Locale.h>
+#include <LocaleRoster.h>
 #include <FindDirectory.h>
 #include <Message.h>
 #include <OS.h>
@@ -154,6 +157,10 @@ LookUpReleases(const Disc& disc, std::vector<Album>& releases)
 		album.releaseDate = String(release, "date");
 		album.country = String(release, "country");
 		album.barcode = String(release, "barcode");
+		album.official = String(release, "status") == "Official";
+		album.exactDisc = false;
+		for (const BMessage& entry : Array(medium, "discs"))
+			album.exactDisc = album.exactDisc || String(entry, "id") == disc.id;
 
 		BMessage group = Object(release, "release-group");
 		album.releaseGroupID = String(group, "id");
@@ -193,6 +200,11 @@ LookUpReleases(const Disc& disc, std::vector<Album>& releases)
 		}
 		releases.push_back(album);
 	}
+	BFormattingConventions conventions;
+	BString country;
+	if (BLocale::Default()->GetFormattingConventions(&conventions) == B_OK)
+		country = conventions.CountryCode();
+	RankReleases(releases, country, disc.barcode);
 	return releases.empty() ? B_ENTRY_NOT_FOUND : B_OK;
 }
 

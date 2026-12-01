@@ -1,5 +1,7 @@
 #include "DriveInfo.h"
 
+#include <atomic>
+
 #include <Directory.h>
 #include <Drivers.h>
 #include <Entry.h>
@@ -21,6 +23,23 @@ Field(const uint8* data, int length)
 {
 	BString text(reinterpret_cast<const char*>(data), length);
 	return text.Trim();
+}
+
+
+static std::atomic<bool> sDriveClaimed(false);
+
+
+bool
+ClaimDrive()
+{
+	return !sDriveClaimed.exchange(true);
+}
+
+
+void
+ReleaseDrive()
+{
+	sDriveClaimed = false;
 }
 
 

@@ -22,6 +22,7 @@
 #include <fs_info.h>
 
 #include <algorithm>
+#include <set>
 #include <stdlib.h>
 #include <string.h>
 
@@ -568,6 +569,7 @@ struct RipState {
 	std::vector<TrackStage>		stage;
 	std::vector<BString>		reports;		// kept per track, to report in order
 	std::vector<TrackLog>		logs;
+	std::set<int32>				troubled;	// tracks ordinary reading struggled with
 	int32						total = 0;
 	int32						ok = 0;
 	int32						failed = 0;
@@ -671,6 +673,8 @@ struct RipState {
 
 			message.AddInt32("track", index);
 			message.AddString("status", status);
+			if (job.careful && newStage == STAGE_READING)
+				message.AddString("stage", status);
 			message.AddFloat("done", total > 0 ? done / total : 0);
 			message.AddString("summary", summary);
 			AddSpeeds(message);
@@ -983,6 +987,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			BEntry(track.path.String()).GetSize(&trackSize);
 		bigtime_t liveStart = readStart, spanStart = readStart;
 		float livePart = 0, spanPart = 0;
+		BString reading(B_TRANSLATE("Reading"));
+		bool changed = false;
 		auto progress = [&](float part) {
 			bigtime_t now = system_time();
 			if (now - liveStart >= kLiveSpan) {
@@ -997,9 +1003,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				spanStart = now;
 				spanPart = part;
 			}
-			if (now - lastUpdate > 250000) {
+			if (changed || now - lastUpdate > 250000) {
 				lastUpdate = now;
-				state.Progress(i, STAGE_READING, B_TRANSLATE("Reading"), part * 0.6f);
+				changed = false;
+				state.Progress(i, STAGE_READING, reading, part * 0.6f);
 			}
 		};
 
@@ -1018,7 +1025,17 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			AudioRange(job.album.tracks, audioStart, audioEnd);
 			status = ReadTrackCareful(job.device, track.startFrame,
 				(trackSize - kWaveHeader) / kCDFrameSize, job.readOffset, audioStart,
-				audioEnd, pending->wav, cancel, progress, take, result);
+				audioEnd, pending->wav, cancel,
+				[&](float part, CarefulStage stage) {
+					const char* labels[] = { B_TRANSLATE("Reading"),
+						B_TRANSLATE("Difficult spot"), B_TRANSLATE("Checking position"),
+						B_TRANSLATE("Comparing"), B_TRANSLATE("Rereading") };
+					if (reading != labels[stage]) {
+						reading = labels[stage];
+						changed = true;
+					}
+					progress(part);
+				}, take, result);
 			if (status == B_OK) {
 				for (const BString& note : CarefulNotes(result))
 					state.Report(i, note);
@@ -1050,8 +1067,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					"times (longest %.1f s). Worth a listen."), (int)problems.retries,
 					(int)problems.pauses, problems.longestPause / 1e6);
 				state.Report(i, note);
+				BAutolock locker(state.lock);
+				state.troubled.insert(i);
 			}
 			if (status != B_OK && status != B_CANCELED && !hidden) {
+				{
+					BAutolock locker(state.lock);
+					state.troubled.insert(i);
+				}
 				// fall back, but say so: cdda-fs retries without telling anyone
 				state.Report(i, BString(job.readOffset == 0
 					? B_TRANSLATE("direct reading failed, so this track was read through "
@@ -1101,6 +1124,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			if (status != B_CANCELED) {
 				state.Report(i,
 					BString(B_TRANSLATE("couldn't read the track: ")) << strerror(status));
+				if (!job.careful) {
+					BAutolock locker(state.lock);
+					state.troubled.insert(i);
+				}
 				for (const Output* output : wanted) {
 					state.Log(i, *output,
 						BString("FAILED: couldn't read the track: ") << strerror(status));
@@ -1161,6 +1188,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	message.AddInt32("failed", state.failed);
 	message.AddInt32("skipped", state.skipped);
 	message.AddInt32("uncertain", state.uncertain);
+	for (int32 index : state.troubled)
+		message.AddInt32("troubled", index);
 	message.AddBool("canceled", cancel);
 	message.AddString("report", report);
 	message.AddInt64("elapsed", system_time() - started);
