@@ -77,7 +77,7 @@ String(const BMessage& message, const char* name)
 {
 	BString value;
 	message.FindString(name, &value);
-	return value;
+	return PlainPunctuation(value);
 }
 
 

@@ -22,6 +22,11 @@ public:
 
 			void				Load();
 			void				Save() const;
+			// the drive's own choice, or the general one while it has none
+			bool				DirectReadFor(const BString& drive) const;
+			bool				WarmUpFor(const BString& drive) const;
+			void				SetDirectRead(const BString& drive, bool on);
+			void				SetWarmUp(const BString& drive, bool on);
 
 			BString				ChosenRelease(const BString& discID) const;
 			void				SetChosenRelease(const BString& discID,
@@ -45,11 +50,14 @@ public:
 			bool				directRead = true;	// test
 			bool				carefulRead = false;
 			bool				ripWhenInserted = false;
+			bool				warmUp = false;		// read ahead of a rip, to wake the drive
 			int32				preferredSource = 0;	// a LookupSource
 			bool				useGnudb = false;
 			BString				gnudbEmail;		// sent to gnudb, and nowhere else
 			BMessage			driveOffsets;		// read offset in samples, per drive
 			BMessage			offsetSources;		// where each came from
+			BMessage			driveDirectRead;	// per drive; the flags above are for
+			BMessage			driveWarmUp;		// a drive that has no choice saved yet
 			BRect				frame;
 
 private:

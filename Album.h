@@ -60,6 +60,10 @@ void AudioRange(const std::vector<Track>& tracks, int32& start, int32& end);
 void RankReleases(std::vector<Album>& releases, const BString& country,
 	const BString& discBarcode);
 
+// Looked-up names often have typographic punctuation, so typing one wouldn't find
+// it. This swaps in what's on a keyboard. Letters, accented or not, are kept.
+BString PlainPunctuation(BString text);
+
 BString SafeName(const BString& name, bool portable);
 BString RelativePath(const Album& album, const Track& track, const char* extension,
 	bool portable);

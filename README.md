@@ -41,6 +41,10 @@ Choosing where disc details come from:
 
 ![Lookup preferences](docs/screenshots/preferences-lookup.png)
 
+Settings for each drive, including how it reads:
+
+![Drive preferences](docs/screenshots/preferences-drive.png)
+
 ## Building
 
 This is only needed to build from source. Installing the .hpkg doesn't need it.

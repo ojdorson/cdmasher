@@ -39,7 +39,6 @@ static const long kLargestShift = 600;		// samples
 static const long kAwaySectors = 27;
 static const long kCompareSectors = 27;
 static const size_t kMostDisputed = 8;		// enough to know a track is in doubt
-static const float kParanoiaShare = 0.7f;	// of the progress; comparing is quicker
 
 
 class DriveAudio : public AudioSource {

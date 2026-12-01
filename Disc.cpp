@@ -187,7 +187,7 @@ ReadString(BNode& node, const char* name, const char* fallback = NULL)
 	BString value;
 	if (node.ReadAttrString(name, &value) != B_OK && fallback != NULL)
 		node.ReadAttrString(fallback, &value);
-	return value;
+	return PlainPunctuation(value);
 }
 
 

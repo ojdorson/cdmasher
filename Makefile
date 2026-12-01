@@ -3,7 +3,7 @@ TYPE = APP
 APP_MIME_SIG = application/x-vnd.OJDorson-CDMasher
 
 SRCS = Album.cpp App.cpp CarefulReader.cpp CoverView.cpp CoverWindow.cpp CalibrationWindow.cpp Disc.cpp DriveInfo.cpp DriveOffsets.cpp Indexes.cpp Layout.cpp Reader.cpp LibraryWindow.cpp Lookup.cpp MainWindow.cpp ParanoiaDrive.cpp Process.cpp RipLog.cpp Sources.cpp Tags.cpp \
-	Ripper.cpp Settings.cpp Setup.cpp PreferencesWindow.cpp \
+	RipAnimation.cpp Ripper.cpp Settings.cpp Setup.cpp PreferencesWindow.cpp \
 	cdparanoia/paranoia/paranoia.c cdparanoia/paranoia/overlap.c cdparanoia/paranoia/gap.c \
 	cdparanoia/paranoia/isort.c cdparanoia/paranoia/p_block.c
 RDEFS = CDMasher.rdef

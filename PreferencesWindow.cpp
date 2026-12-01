@@ -19,7 +19,6 @@
 
 #include "CalibrationWindow.h"
 #include "DriveInfo.h"
-#include "DriveOffsets.h"
 #include "Indexes.h"
 #include "Process.h"
 #include "Setup.h"
@@ -32,8 +31,6 @@
 enum {
 	kMsgInstall = 'suIn',
 	kMsgInstalled = 'suId',
-	kMsgLookUpOffset = 'prLu',
-	kMsgOffsetFound = 'prLf',
 	kMsgLookupChanged = 'prLc',
 	kMsgEmailTyped = 'prEt'
 };
@@ -100,8 +97,7 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome)
 	BWindow(BRect(0, 0, 100, 100), B_TRANSLATE("CD Masher preferences"), B_TITLED_WINDOW,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_CLOSE_ON_ESCAPE),
 	fOwner(owner),
-	fInstaller(-1),
-	fLookingUp(false)
+	fInstaller(-1)
 {
 	BTabView* tabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
 	tabs->SetBorder(B_NO_BORDER);
@@ -181,16 +177,24 @@ PreferencesWindow::_FoldersPage()
 BView*
 PreferencesWindow::_DrivePage()
 {
-	fDrive = Value("drive");
-	fDrive->SetFont(be_bold_font);
+	fDrive = new BMenuField("drive", B_TRANSLATE("Drive:"), new BPopUpMenu(""));
 	// never cut short: where a value came from matters
 	fOffset = new BStringView("offset", "");
-	fLookUpResult = Value("result");
-	fLookUpButton = new BButton("look up", B_TRANSLATE("Look up offset"),
-		new BMessage(kMsgLookUpOffset));
-	BButton* advanced = new BButton("advanced", B_TRANSLATE("Advanced" B_UTF8_ELLIPSIS),
+	BButton* advanced = new BButton("calibration", B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgPrefsCalibrate));
 	advanced->SetTarget(fOwner);
+	fDirectRead = new BCheckBox("direct read", B_TRANSLATE("Read directly from the drive"),
+		new BMessage(kMsgPrefsDirectRead));
+	fDirectRead->SetTarget(fOwner);
+	fDirectRead->SetToolTip(B_TRANSLATE("Reads the audio from the drive itself, which is "
+		"quicker and reports the pauses and retries that Haiku's CD file system hides.\n"
+		"Off reads through the CD file system."));
+	fWarmUp = new BCheckBox("warm up", B_TRANSLATE("Warm up the drive before ripping"),
+		new BMessage(kMsgPrefsWarmUp));
+	fWarmUp->SetTarget(fOwner);
+	fWarmUp->SetToolTip(B_TRANSLATE("A drive that has been idle can pause for a moment "
+		"as it starts reading.\nThis reads a short stretch from the start of the disc "
+		"first, so those pauses come before the rip."));
 
 	BView* page = new BView(B_TRANSLATE("Drive"), 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
@@ -202,19 +206,28 @@ PreferencesWindow::_DrivePage()
 		.Add(Note(B_TRANSLATE("It doesn't repair read errors. Each drive needs it only "
 			"once.")))
 		.AddStrut(B_USE_DEFAULT_SPACING)
-		.Add(fDrive)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fDrive)
+			.AddGlue()
+		.End()
 		.Add(fOffset)
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-			.Add(fLookUpButton)
 			.Add(advanced)
 			.AddGlue()
 		.End()
-		.Add(fLookUpResult)
 		.AddStrut(B_USE_DEFAULT_SPACING)
-		.Add(Note(B_TRANSLATE("Looking up fetches AccurateRip's public drive list, only "
-			"when you ask.")))
-		.Add(Note(B_TRANSLATE("Advanced lets you type a value yourself.")))
+		.Add(Note(B_TRANSLATE("Drive Calibration looks the offset up in AccurateRip's public "
+			"drive list, only when you ask,")))
+		.Add(Note(B_TRANSLATE("and lets you check it or type your own.")))
+		.AddStrut(B_USE_DEFAULT_SPACING)
+		.Add(fDirectRead)
+		.Add(Note(B_TRANSLATE("Quicker, and shows the pauses and retries that Haiku's CD "
+			"file system keeps to itself.")))
+		.AddStrut(B_USE_SMALL_SPACING)
+		.Add(fWarmUp)
+		.Add(Note(B_TRANSLATE("Some drives pause at the start of a disc after sitting idle. "
+			"Reading a little first gets those pauses out of the way.")))
 		.AddGlue();
 	return page;
 }
@@ -407,14 +420,6 @@ PreferencesWindow::MessageReceived(BMessage* message)
 			_Update(message);
 			break;
 
-		case kMsgLookUpOffset:
-			_LookUp();
-			break;
-
-		case kMsgOffsetFound:
-			_LookedUp(message);
-			break;
-
 		case kMsgInstall:
 			_Install();
 			break;
@@ -470,9 +475,30 @@ PreferencesWindow::_Update(BMessage* message)
 	fLayout->SetToolTip(layout.String());
 	fApplyLayout->SetEnabled(!source.IsEmpty());
 	fApplyLayout->SetValue(!source.IsEmpty() && message->GetBool("apply layout", true));
+	fWarmUp->SetValue(message->GetBool("warm up", false));
+	fDirectRead->SetValue(message->GetBool("direct read", true));
 
 	BString drive = message->GetString("drive", "");
-	fDrive->SetText(drive.IsEmpty() ? B_TRANSLATE("No CD drive found") : drive.String());
+	fSelectedDrive = drive;
+	BMenu* drives = fDrive->Menu();
+	drives->RemoveItems(0, drives->CountItems(), true);
+	BString name;
+	for (int32 i = 0; message->FindString("drives", i, &name) == B_OK; i++) {
+		BMessage* chosen = new BMessage(kMsgPrefsDrive);
+		chosen->AddString("drive", name);
+		BMenuItem* item = new BMenuItem(name, chosen);
+		item->SetMarked(name == drive);
+		drives->AddItem(item);
+	}
+	if (drives->CountItems() == 0) {
+		drives->AddItem(new BMenuItem(B_TRANSLATE("No CD drive found"), NULL));
+		fDrive->SetEnabled(false);
+	} else {
+		drives->SetTargetForItems(fOwner);
+		fDrive->SetEnabled(true);
+	}
+	fWarmUp->SetEnabled(!drive.IsEmpty());
+	fDirectRead->SetEnabled(!drive.IsEmpty());
 	BString state;
 	int32 offset;
 	if (message->FindInt32("offset", &offset) == B_OK) {
@@ -480,51 +506,9 @@ PreferencesWindow::_Update(BMessage* message)
 		state.SetToFormat(B_TRANSLATE("Saved: %+d samples, %s."), (int)offset,
 			from.IsEmpty() ? B_TRANSLATE("entered by you") : from.String());
 	} else if (!drive.IsEmpty())
-		state = B_TRANSLATE("No offset saved yet.");
+		state = B_TRANSLATE("No offset saved yet. Drive Calibration can look it up.");
 	fOffset->SetText(state);
 	fOffset->SetToolTip(state.String());
-	fLookUpButton->SetEnabled(!drive.IsEmpty() && !fLookingUp);
-}
-
-
-void
-PreferencesWindow::_LookUp()
-{
-	std::vector<DriveInfo> drives = FindOpticalDrives();
-	if (fLookingUp || drives.empty())
-		return;
-	if (RipInProgress()) {
-		fLookUpResult->SetText(B_TRANSLATE("Wait for the rip to finish; the check needs the "
-			"drive."));
-		return;
-	}
-	fLookingUp = true;
-	fLookUpButton->SetEnabled(false);
-	fLookUpResult->SetText(B_TRANSLATE("Looking up the drive, then checking it"
-		B_UTF8_ELLIPSIS));
-	StartOffsetLookup(drives[0], BMessenger(this), kMsgOffsetFound);
-}
-
-
-void
-PreferencesWindow::_LookedUp(BMessage* message)
-{
-	fLookingUp = false;
-	fLookUpButton->SetEnabled(true);
-	LookupOutcome outcome = DescribeLookup(*message);
-	BString text(outcome.text);
-	if (!outcome.candidates.IsEmpty())
-		text << " " << B_TRANSLATE("Advanced shows the choices.");
-	fLookUpResult->SetText(text);
-	fLookUpResult->SetToolTip(text.String());
-	if (outcome.apply) {
-		BMessage saved(kMsgCalibrationSaved);
-		saved.AddString("drive", outcome.drive);
-		saved.AddInt32("offset", outcome.offset);
-		saved.AddString("source", outcome.source);
-		saved.AddBool("from preferences", true);
-		fOwner.SendMessage(&saved);
-	}
 }
 
 

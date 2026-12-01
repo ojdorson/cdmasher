@@ -136,8 +136,19 @@ CalibrationWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgCalibrationShow:
+		{
+			BString name;
+			if (message->FindString("drive", &name) == B_OK) {
+				for (size_t i = 0; i < fDrives.size(); i++) {
+					if (fDrives[i].Name() == name && (int32)i != fDrive) {
+						fDrive = i;
+						_FillDrives();
+					}
+				}
+			}
 			Activate();
 			break;
+		}
 
 		case kMsgRefresh:
 			_FillDrives();

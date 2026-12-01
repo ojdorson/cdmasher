@@ -16,9 +16,10 @@ take effect right away.
 
 - **Folders:** where each format's files go. Each album gets its own folders
   inside. If one isn't set, you're asked when you rip.
-- **Drive:** the drive offset corrects where your drive starts reading. "Look up
-  offset" fetches AccurateRip's public drive list. "Advanced" lets you type a
-  value. It doesn't repair read errors.
+- **Drive:** the drive offset corrects where your drive starts reading. "Drive
+  Calibration" fetches AccurateRip's public drive list and lets you check the
+  offset or type your own. It doesn't repair read errors. You can also choose how
+  that drive reads: directly, and with a warm-up read first.
 - **Lookup:** which source to show first, and gnudb. gnudb asks for your email
   address with every lookup; it's sent only to gnudb, and only while gnudb is on.
 - **Library:** search indexes, the attributes Tracker can show as columns, and a
@@ -33,8 +34,14 @@ take effect right away.
    The cover has its own arrows. Click it to see it full size. To use your own,
    drag an image file from Tracker onto the cover.
 3. Edit anything that's wrong. The check column picks which tracks to rip.
+   Looked-up names get ordinary keyboard punctuation, such as straight quotes,
+   so you can type them when searching. Accented letters are kept.
 4. Choose a lossless format, a lossy format, or both. Check each box you want.
-5. Click Rip. If files already exist, you can replace them or skip them.
+5. If your drive pauses at the start of a disc, turn on "Warm up the drive before
+   ripping" in Preferences, on the Drive tab.
+6. Click Rip. If files already exist, you can replace them or skip them. A disc
+   beside the format menus fills as it's read. When the rip succeeds, a small
+   window there lists the saved files; click it to open their folder.
 
 The Eject button, at the bottom left, ejects the disc. So does Disc > Eject
 disc.

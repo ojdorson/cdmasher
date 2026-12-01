@@ -71,6 +71,7 @@ Header(const RipJob& job, time_t started, bool canceled)
 			text << ", " << job.offsetSource;
 		text << "\n";
 	}
+	text << "Warm-up:     " << (job.warmUp ? "on" : "off") << "\n";
 	for (const Output& output : job.outputs) {
 		text << "Output:      " << FormatName(output.format);
 		if (!output.quality.IsEmpty())

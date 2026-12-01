@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <functional>
+#include <vector>
 
 
 // Reads a track's samples straight from the drive. This is quicker than going
@@ -14,10 +15,20 @@
 // check that what the drive returns is correct.
 
 
+struct ReadPause {
+	int32		second;		// of the track, where the slow request starts
+	bigtime_t	after;		// how long the track had been reading
+	bigtime_t	length;
+};
+
+
 struct ReadProblems {
 	int32		retries = 0;		// requests that had to be repeated
 	int32		pauses = 0;			// requests that took unusually long
 	bigtime_t	longestPause = 0;
+	std::vector<ReadPause> where;	// each pause, in order
+	bigtime_t	began = 0;			// when the first request was made
+	bigtime_t	firstRequest = 0;	// how long it took; it isn't counted as a pause
 
 	bool Any() const
 	{
@@ -32,6 +43,13 @@ const int32 kCDFrameSize = 2352;
 bool ReadFrames(int device, int32 frame, int32 count, uint8* buffer);
 // the 44 bytes ahead of CD audio in a WAV file
 void WaveHeader(uint8* header, uint32 dataSize);
+
+// Reads, and throws away, up to seconds of audio from firstFrame. A drive that has
+// been idle stalls for a moment at a few places as it wakes up; this lets it do that
+// here, so the reading that follows isn't held up and isn't taken for trouble. Ends
+// early at a read error, when cancelled, or after maxTime microseconds.
+void WarmUpDrive(const BString& device, int32 firstFrame, int32 endFrame, int32 seconds,
+	bigtime_t maxTime, const std::atomic<bool>& cancel);
 
 // Writes a WAV file holding frameCount frames from startFrame, an absolute
 // position as in the disc's table of contents. A frame that can't be read fails

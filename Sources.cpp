@@ -132,7 +132,7 @@ ParseXmcd(const BString& entry, int32 firstTrack, Album& album)
 		value.ReplaceAll("\\n", " ");
 		value.ReplaceAll("\\t", " ");
 		value.ReplaceAll("\\\\", "\\");
-		return value.Trim();
+		return PlainPunctuation(value.Trim());
 	};
 	auto split = [](const BString& text, BString& left, BString& right) {
 		int32 slash = text.FindFirst(" / ");
@@ -276,7 +276,7 @@ ParseCDText(const uint8* packs, size_t length, Album& album)
 			&& (end = stream.find('\0', start)) != std::string::npos) {
 			std::string piece = stream.substr(start, end - start);
 			// a tab stands for the same as the track before
-			BString value = piece == "\t" ? previous : FromLatin1(piece);
+			BString value = piece == "\t" ? previous : PlainPunctuation(FromLatin1(piece));
 			if (!value.IsEmpty())
 				list[track] = value;
 			previous = value;

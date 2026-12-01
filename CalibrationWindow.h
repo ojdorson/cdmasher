@@ -15,7 +15,7 @@ class BStringView;
 class BTextControl;
 
 
-const uint32 kMsgCalibrationShow = 'caSh';
+const uint32 kMsgCalibrationShow = 'caSh';	// with the "drive" name to show, if any
 // sent to the owner with "drive" name and "offset" int32, or no "offset" to forget it
 const uint32 kMsgCalibrationSaved = 'caSv';
 

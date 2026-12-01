@@ -48,17 +48,21 @@ struct RipJob {
 	BString	driveName;
 	BString	offsetSource;
 	bool	careful = false;	// read through cdparanoia and flag what stays doubtful
+	bool	warmUp = false;		// read ahead of the first track, to wake a drive that was idle
 };
 
 
 // Sent to the job's target while ripping. Several tracks are in progress at once.
 // "track" index, "status" string, "done" float for the whole job, "summary" string,
 // and the speed records so far: "read speed" double in bytes per second, and
-// "encode speed" double in times playback with its "encode format" int32. For live
-// display: "reading now", "latest encode" with "latest format", "active encoders".
+// "encode speed" double in times playback with its "encode format" int32.
+// "reading index" is the track being read, or -1, with "read part" of it done (0 to
+// 1) and "reading done" once the whole disc has been read. For live display: "reading now", "latest encode" with "latest format", "active encoders".
 const uint32 kMsgRipProgress = 'rPrg';
 // "ok", "failed", "skipped" counts, "uncertain" tracks, "troubled" (indexes of
-// tracks ordinary reading struggled with), "report", the speed records, and "elapsed", "reading" and
+// tracks ordinary reading struggled with), "problem" (indexes of tracks that failed
+// or stayed uncertain), "saved" paths of files written and checked, in track order,
+// with each one's "saved format", "report", the speed records, and "elapsed", "reading" and
 // "encoding" times in microseconds (encoding is added up across the workers)
 const uint32 kMsgRipFinished = 'rFin';
 

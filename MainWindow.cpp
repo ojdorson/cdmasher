@@ -44,7 +44,9 @@
 #include <map>
 
 #include "CalibrationWindow.h"
+#include "CarefulReader.h"
 #include "CoverView.h"
+#include "RipAnimation.h"
 #include "DriveInfo.h"
 #include "CoverWindow.h"
 #include "Layout.h"
@@ -71,6 +73,7 @@ enum {
 	kMsgRipAgain = 'ripA',
 	kMsgEjected = 'ejcd',
 	kMsgDirectRead = 'dirR',
+	kMsgWarmUp = 'wrmU',
 	kMsgCalibrate = 'calb',
 	kMsgApplyLayout = 'lyAp',
 	kMsgModelChosen = 'lyMd',
@@ -492,9 +495,7 @@ MainWindow::MainWindow()
 {
 	fSettings.Load();
 	_BuildLayout();
-	BMenuItem* direct = KeyMenuBar()->FindItem(kMsgDirectRead);
-	if (direct != NULL)
-		direct->SetMarked(fSettings.directRead);
+	_MarkDriveItems();
 	_UpdateFolders();
 
 	float em = be_plain_font->Size();
@@ -546,9 +547,10 @@ MainWindow::_BuildLayout()
 			.AddItem(B_TRANSLATE("Quit"), B_QUIT_REQUESTED, 'Q')
 		.End()
 		.AddMenu(B_TRANSLATE("Disc"))
-			.AddItem(B_TRANSLATE("Look up again"), kMsgScan, 'R')
+			.AddItem(B_TRANSLATE("Look up Album again"), kMsgScan, 'R')
 			.AddItem(B_TRANSLATE("Eject disc"), kMsgEjectDisc, 'E')
 			.AddItem(B_TRANSLATE("Read directly from the drive"), kMsgDirectRead)
+			.AddItem(B_TRANSLATE("Warm up the drive before ripping"), kMsgWarmUp)
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS), kMsgCalibrate)
 		.End();
@@ -682,47 +684,43 @@ MainWindow::_BuildLayout()
 		"ID3v2.3 (recommended) holds everything, including the cover.\n"
 		"Adding ID3v1 helps very old players, but it cuts text at 30 characters."));
 
-	// both groups are laid out alike: the format and, below, any options, all in
-	// line with the title's text
-	font_height height;
-	be_plain_font->GetHeight(&height);
-	// the last 5 px make up for the menu fields' own margin
-	float indent = ceilf(height.ascent + height.descent) + be_control_look->DefaultLabelSpacing()
-		+ 5;
-	auto formatGroup = [&](int32 row) {
-		BBox* box = new BBox(fEnabled[row]->Name());
-		box->SetLabel(fEnabled[row]);
-		BGridLayout* grid = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
-		BView* view = new BView(fEnabled[row]->Name(), 0);
-		view->SetLayout(grid);
-		grid->SetInsets(indent, B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING,
-			B_USE_DEFAULT_SPACING);
-		grid->AddView(fFormat[row], 0, 0);
-		grid->AddItem(BSpaceLayoutItem::CreateGlue(), 1, 0);
-		grid->SetColumnWeight(1, 10);
-		// spare height goes below, so the rows of both groups line up
-		grid->AddItem(BSpaceLayoutItem::CreateGlue(), 0, 2);
-		grid->SetRowWeight(2, 10);
-		box->AddChild(view);
-		return std::make_pair(box, grid);
+	// the format menus line up, with MP3's options under them
+	auto leftAligned = [](std::initializer_list<BView*> views) {
+		BGroupView* group = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+		for (BView* view : views)
+			group->GroupLayout()->AddView(view, 0);
+		group->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue(), 1);
+		return group;
 	};
-	auto [lossy, lossyGrid] = formatGroup(0);
-	BGroupView* options = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<>(options->GroupLayout())
-		.Add(fQuality)
-		.Add(fTags)
-		// the spare width goes here, so the menus keep their sizes
-		.AddGlue(100);
-	lossyGrid->AddView(options, 0, 1, 2);
-	// the longest quality label sizes the menu, which then stays put
+	BGroupView* losslessRow = leftAligned({ fFormat[1] });
+	BGroupView* lossyRow = leftAligned({ fFormat[0] });
+	BGroupView* options = leftAligned({ fQuality, fTags });
 	_FillQualities();
+	// the longest quality label sizes the menu, which then stays put
 	fQuality->MenuBar()->SetExplicitMinSize(BSize(
 		fQuality->MenuBar()->StringWidth(kMP3Qualities[3].label)
 			+ be_plain_font->Size() * 3, B_SIZE_UNSET));
 	_ShowLossyFormat();
-	BBox* lossless = formatGroup(1).first;
 
 	fPreview = Label("preview", B_TRUNCATE_MIDDLE);
+	// however long the path, it mustn't widen the columns above it
+	fPreview->SetExplicitPreferredSize(BSize(10, B_SIZE_UNSET));
+
+	fAnimation = new RipAnimation();
+	BGridLayout* rows = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
+	BView* formats = new BView("formats", 0);
+	formats->SetLayout(rows);
+	// each group's checkbox is its title
+	rows->AddView(fEnabled[1], 0, 0);
+	rows->AddView(losslessRow, 1, 0);
+	rows->AddView(fEnabled[0], 0, 1);
+	rows->AddView(lossyRow, 1, 1);
+	rows->AddView(options, 1, 2);
+	rows->AddView(fPreview, 0, 3, 2);
+	// as tall as everything beside it, to sit in the middle of that space
+	rows->AddView(fAnimation, 2, 0, 1, 4);
+	rows->SetColumnWeight(2, 10);
+
 	fProgress = new BStatusBar("progress");
 	fProgress->SetMaxValue(1);
 	fProgress->SetBarHeight(em);
@@ -804,11 +802,7 @@ MainWindow::_BuildLayout()
 				.SetColumnWeight(1, 3)
 				.SetColumnWeight(3, 2)
 			.End()
-			.AddGroup(B_HORIZONTAL)
-				.Add(lossless, 1)
-				.Add(lossy, 1)
-			.End()
-			.Add(fPreview)
+			.Add(formats)
 			.Add(fProgress)
 			.AddGroup(B_HORIZONTAL)
 				.Add(fStatus, 10)
@@ -888,10 +882,18 @@ MainWindow::MessageReceived(BMessage* message)
 					fDiscInserted = false;
 					// stats belong to the disc they were measured on
 					if (disc->id != fDisc.id) {
+						fAnimation->Reset();
 						fRipStarted = 0;
 						_ShowStats();
 					}
 					fDisc = *disc;
+					{
+						DriveInfo holder;
+						fDriveName = IdentifyDrive(fDisc.device, holder) == B_OK
+							? holder.Name() : BString();
+						_MarkDriveItems();
+						_SendPreferences();
+					}
 					// a drive that's already turning reads without stalling early on
 					_SpinUp();
 					for (std::vector<Album>& source : fSources)
@@ -949,11 +951,22 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgPrefsCalibrate:
-			_ShowCalibration();
+			_ShowCalibration(_PrefsDrive());
+			break;
+
+		case kMsgPrefsDrive:
+			fPrefsDrive = message->GetString("drive", "");
+			_SendPreferences();
 			break;
 
 		case kMsgPrefsChooseModel:
 			_ChooseLayoutFolder(kMsgModelChosen, B_TRANSLATE("Copy layout"));
+			break;
+
+		case kMsgPrefsWarmUp:
+			fSettings.SetWarmUp(_PrefsDrive(), message->GetInt32("be:value", 0) != 0);
+			_MarkDriveItems();
+			_SaveSettings();
 			break;
 
 		case kMsgPrefsApplyNew:
@@ -1263,12 +1276,13 @@ MainWindow::MessageReceived(BMessage* message)
 				} else if (index == fStageTrack)
 					fStage = "";
 				_ShowStats();
+				_AnimateRip(message);
 			}
 			break;
 		}
 
 		case kMsgCalibrate:
-			_ShowCalibration();
+			_ShowCalibration(_DriveInUse());
 			break;
 
 
@@ -1285,21 +1299,30 @@ MainWindow::MessageReceived(BMessage* message)
 				fSettings.offsetSources.AddString(drive, source);
 			_SaveSettings();
 			_SendPreferences();
-			// an open calibration window would still show the old value
-			if (message->GetBool("from preferences", false) && fCalibrationWindow.IsValid())
-				fCalibrationWindow.SendMessage(B_QUIT_REQUESTED);
 			break;
 		}
 
+		// the menu and Preferences both change these, and show each other's choice
 		case kMsgDirectRead:
-		{
-			fSettings.directRead = !fSettings.directRead;
-			BMenuItem* item = KeyMenuBar()->FindItem(kMsgDirectRead);
-			if (item != NULL)
-				item->SetMarked(fSettings.directRead);
+			fSettings.SetDirectRead(_DriveInUse(),
+				!fSettings.DirectReadFor(_DriveInUse()));
+			_MarkDriveItems();
+			_SaveSettings();
+			_SendPreferences();
+			break;
+
+		case kMsgPrefsDirectRead:
+			fSettings.SetDirectRead(_PrefsDrive(), message->GetInt32("be:value", 0) != 0);
+			_MarkDriveItems();
 			_SaveSettings();
 			break;
-		}
+
+		case kMsgWarmUp:
+			fSettings.SetWarmUp(_DriveInUse(), !fSettings.WarmUpFor(_DriveInUse()));
+			_MarkDriveItems();
+			_SaveSettings();
+			_SendPreferences();
+			break;
 
 		case kMsgEjected:
 		{
@@ -1517,12 +1540,14 @@ void
 MainWindow::_ClearDisc(const char* status)
 {
 	fDisc = Disc();
+	fDriveName = "";
 	bool ejected = !fEjectedOutcome.IsEmpty();
 	if (!ejected) {
 		fRipDone = false;
 		fStatus->SetFont(be_plain_font);
 		fRipStarted = 0;
 		fProgress->SetTo(0);
+		fAnimation->Reset();
 		_ShowStats();
 	}
 	for (std::vector<Album>& source : fSources)
@@ -2299,7 +2324,7 @@ MainWindow::_ShowPreferences(bool welcome)
 
 
 void
-MainWindow::_ShowCalibration()
+MainWindow::_ShowCalibration(const BString& drive)
 {
 	if (!fCalibrationWindow.IsValid()) {
 		CalibrationWindow* window = new CalibrationWindow(BMessenger(this),
@@ -2307,7 +2332,10 @@ MainWindow::_ShowCalibration()
 		fCalibrationWindow = BMessenger(window);
 		window->Show();
 	}
-	fCalibrationWindow.SendMessage(kMsgCalibrationShow);
+	BMessage show(kMsgCalibrationShow);
+	if (!drive.IsEmpty())
+		show.AddString("drive", drive);
+	fCalibrationWindow.SendMessage(&show);
 }
 
 
@@ -2326,8 +2354,12 @@ MainWindow::_SendPreferences()
 	message.AddString("email", fSettings.gnudbEmail);
 	std::vector<DriveInfo> drives = FindOpticalDrives();
 	if (!drives.empty()) {
-		BString name = drives[0].Name();
+		const BString name = _PrefsDrive();
+		for (const DriveInfo& drive : drives)
+			message.AddString("drives", drive.Name());
 		message.AddString("drive", name);
+		message.AddBool("warm up", fSettings.WarmUpFor(name));
+		message.AddBool("direct read", fSettings.DirectReadFor(name));
 		int32 offset;
 		if (fSettings.driveOffsets.FindInt32(name, &offset) == B_OK) {
 			message.AddInt32("offset", offset);
@@ -2537,14 +2569,15 @@ MainWindow::_StartRip()
 	}
 	job.coverPath = fCoverPath;
 	job.device = current.device;
-	job.directRead = fSettings.directRead;
+	DriveInfo ripDrive;
+	const bool knownDrive = IdentifyDrive(current.device, ripDrive) == B_OK;
+	const BString driveName = knownDrive ? ripDrive.Name() : BString();
+	job.directRead = fSettings.DirectReadFor(driveName);
 	job.careful = fSettings.carefulRead || again;
+	job.warmUp = fSettings.WarmUpFor(driveName);
 	job.replace = again;
-	if (job.directRead || job.careful) {
-		DriveInfo drive;
-		if (IdentifyDrive(current.device, drive) == B_OK)
-			job.readOffset = fSettings.driveOffsets.GetInt32(drive.Name(), 0);
-	}
+	if ((job.directRead || job.careful) && knownDrive)
+		job.readOffset = fSettings.driveOffsets.GetInt32(ripDrive.Name(), 0);
 	fRipOffset = job.readOffset;
 	job.mp3CoverEdge = fSettings.mp3CoverEdge;
 	job.losslessCoverEdge = fSettings.losslessCoverEdge;
@@ -2553,8 +2586,7 @@ MainWindow::_StartRip()
 		job.layout = fSettings.layout;
 	job.id3v1 = fSettings.id3v1;
 	job.discID = fDisc.id;
-	DriveInfo ripDrive;
-	if (IdentifyDrive(current.device, ripDrive) == B_OK) {
+	if (knownDrive) {
 		job.driveName = BString(ripDrive.Name()) << ", firmware " << ripDrive.firmware;
 		if (job.readOffset != 0)
 			job.offsetSource = fSettings.offsetSources.GetString(ripDrive.Name(), "");
@@ -2651,6 +2683,10 @@ MainWindow::_StartRip()
 		fCarefulForNow = true;
 	}
 	_ForgetDone();
+	fRipCareful = job.careful;
+	fReadShare.assign(job.album.tracks.size(), 0);
+	fCheckShare.assign(job.album.tracks.size(), 0);
+	fAnimation->Start();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 	resume_thread(fRipThread);
 	_UpdateControls();
@@ -2704,6 +2740,7 @@ MainWindow::_RipFinished(BMessage* message)
 		fProgress->SetTo(1);
 	fRipDone = succeeded;
 	_UpdateControls();
+	_AnimateEnd(message, canceled);
 
 	if (!canceled) {
 		BNotification notification(failed > 0 || uncertain > 0
@@ -2827,10 +2864,160 @@ MainWindow::_EjectAfterRip(const BString& outcome)
 
 
 // Something changed, so the finished rip no longer describes what Rip would do.
+// The chosen tracks' audio up to each one, as a share of all of it; the last
+// entry is the whole. weights says how much of each track counts.
+static float
+ShareOfRip(const std::vector<Track>& tracks, const std::vector<int32>& ripped,
+	const std::vector<float>& weights)
+{
+	double done = 0;
+	double total = 0;
+	for (int32 index : ripped) {
+		total += tracks[index].frames;
+		done += tracks[index].frames * weights[index];
+	}
+	return total > 0 ? done / total : 0;
+}
+
+
+void
+MainWindow::_AnimateRip(const BMessage* message)
+{
+	if (fRipThread < 0 || fReadShare.size() != fAlbum.tracks.size())
+		return;
+	const int32 reading = message->GetInt32("reading index", -1);
+	const bool allRead = message->GetBool("reading done", false);
+	bool checking = false;
+	// tracks are read in order, so any before this one are finished with
+	for (int32 index : fRipped) {
+		if (allRead || (reading >= 0 && index < reading)) {
+			fReadShare[index] = 1;
+			fCheckShare[index] = fRipCareful ? 1 : 0;
+		}
+	}
+	if (reading >= 0 && reading < (int32)fReadShare.size()) {
+		const float part = message->GetFloat("read part", 0);
+		float read = part;
+		if (fRipCareful) {
+			// paranoia's pass fills the track, then comparing follows over it
+			read = std::min(1.0f, part / kParanoiaShare);
+			const float checked = std::max(0.0f,
+				(part - kParanoiaShare) / (1 - kParanoiaShare));
+			checking = part >= kParanoiaShare - 0.001f;
+			fCheckShare[reading] = std::max(fCheckShare[reading], checked);
+		}
+		fReadShare[reading] = std::max(fReadShare[reading], read);
+	}
+	const float read = ShareOfRip(fAlbum.tracks, fRipped, fReadShare);
+	const float checked = ShareOfRip(fAlbum.tracks, fRipped, fCheckShare);
+	if (reading < 0) {
+		fAnimation->SetEncoding(read, checked);
+		return;
+	}
+	// checking the position takes a while without moving on
+	fAnimation->SetReading(read, checked, checking,
+		fStage != B_TRANSLATE_CONTEXT("Checking position", "Ripper"));
+}
+
+
+void
+MainWindow::_AnimateEnd(const BMessage* message, bool canceled)
+{
+	if (canceled) {
+		fAnimation->Reset();
+		return;
+	}
+	std::set<int32> problems;
+	int32 index;
+	for (int32 i = 0; message->FindInt32("problem", i, &index) == B_OK; i++)
+		problems.insert(index);
+	if (message->GetInt32("failed", 0) > 0 || !problems.empty()) {
+		std::vector<float> places;
+		double total = 0;
+		for (int32 ripped : fRipped)
+			total += fAlbum.tracks[ripped].frames;
+		double before = 0;
+		for (int32 ripped : fRipped) {
+			if (problems.count(ripped) > 0 && total > 0)
+				places.push_back((before + fAlbum.tracks[ripped].frames / 2.0) / total);
+			before += fAlbum.tracks[ripped].frames;
+		}
+		fAnimation->Fail(places);
+		return;
+	}
+
+	// one format's files are listed: the lossless one's, if any were saved
+	std::vector<BString> paths;
+	for (bool lossy : { false, true }) {
+		BString path;
+		for (int32 i = 0; message->FindString("saved", i, &path) == B_OK; i++) {
+			if (IsLossy((Format)message->GetInt32("saved format", i, 0)) == lossy)
+				paths.push_back(path);
+		}
+		if (!paths.empty())
+			break;
+	}
+	entry_ref folder;
+	std::vector<BString> names;
+	if (!paths.empty()) {
+		BPath parent;
+		BPath(paths[0].String()).GetParent(&parent);
+		if (get_ref_for_path(parent.Path(), &folder) == B_OK) {
+			for (const BString& path : paths)
+				names.push_back(BPath(path.String()).Leaf());
+		}
+	}
+	if (names.empty())
+		fAnimation->Reset();	// every file was already there
+	else
+		fAnimation->Finish(folder, names);
+}
+
+
+void
+MainWindow::_MarkDriveItems()
+{
+	const BString drive = _DriveInUse();
+	BMenuItem* direct = KeyMenuBar()->FindItem(kMsgDirectRead);
+	if (direct != NULL)
+		direct->SetMarked(fSettings.DirectReadFor(drive));
+	BMenuItem* warmUp = KeyMenuBar()->FindItem(kMsgWarmUp);
+	if (warmUp != NULL)
+		warmUp->SetMarked(fSettings.WarmUpFor(drive));
+}
+
+
+// the drive holding the disc, or while there's no disc, the first one found
+BString
+MainWindow::_DriveInUse()
+{
+	if (!fDriveName.IsEmpty())
+		return fDriveName;
+	std::vector<DriveInfo> drives = FindOpticalDrives();
+	return drives.empty() ? BString() : drives[0].Name();
+}
+
+
+// the drive Preferences is showing, if it's still there
+BString
+MainWindow::_PrefsDrive()
+{
+	if (!fPrefsDrive.IsEmpty()) {
+		for (const DriveInfo& drive : FindOpticalDrives()) {
+			if (drive.Name() == fPrefsDrive)
+				return fPrefsDrive;
+		}
+	}
+	return _DriveInUse();
+}
+
+
 void
 MainWindow::_ForgetDone()
 {
 	fRipDone = false;
+	if (fRipThread < 0)
+		fAnimation->Reset();
 	fStatus->SetFont(be_plain_font);
 	_UpdateControls();
 }

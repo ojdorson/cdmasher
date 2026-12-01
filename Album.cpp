@@ -75,6 +75,45 @@ RankReleases(std::vector<Album>& releases, const BString& country, const BString
 
 
 BString
+PlainPunctuation(BString text)
+{
+	// each string lists the characters, a space apart, that become the first one
+	static const struct {
+		const char* plain;
+		const char* fancy;
+	} kPunctuation[] = {
+		{ "-", "‐ ‑ ‒ – — ― −" },
+		{ "'", "‘ ’ ‚ ‛ ′ ʼ ´ ‹ ›" },
+		{ "\"", "“ ” „ ‟ ″ « »" },
+		{ "...", "…" },
+		{ "/", "⁄ ∕" },
+	};
+	for (const auto& group : kPunctuation) {
+		BString list(group.fancy);
+		int32 start = 0;
+		while (start < list.Length()) {
+			int32 end = list.FindFirst(' ', start);
+			if (end < 0)
+				end = list.Length();
+			BString fancy;
+			list.CopyInto(fancy, start, end - start);
+			text.ReplaceAll(fancy.String(), group.plain);
+			start = end + 1;
+		}
+	}
+	// no-break, typographic and ideographic spaces
+	for (const char* space : { "\xc2\xa0", "\xe2\x80\x82", "\xe2\x80\x83", "\xe2\x80\x84",
+			"\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89",
+			"\xe2\x80\x8a", "\xe2\x80\xaf", "\xe3\x80\x80" })
+		text.ReplaceAll(space, " ");
+	// invisible ones that would still stop a match
+	for (const char* invisible : { "\xe2\x80\x8b", "\xef\xbb\xbf", "\xc2\xad" })
+		text.RemoveAll(invisible);
+	return text;
+}
+
+
+BString
 SafeName(const BString& name, bool portable)
 {
 	BString safe(name);

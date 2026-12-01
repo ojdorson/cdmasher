@@ -23,6 +23,7 @@
 #include <fs_info.h>
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <stdlib.h>
 #include <string.h>
@@ -522,6 +523,36 @@ CarefulNotes(const CarefulResult& result)
 }
 
 
+// when and where reading paused, to tell what the drive was doing
+static BString
+PauseDetails(const ReadProblems& problems, bigtime_t jobStarted, bool firstRead)
+{
+	BString details;
+	const size_t most = 6;
+	for (size_t i = 0; i < problems.where.size() && i < most; i++) {
+		const ReadPause& pause = problems.where[i];
+		BString one;
+		one.SetToFormat(B_TRANSLATE("paused %.1f s at %d:%02d in the track, %.1f s after "
+			"its reading began"), pause.length / 1e6, (int)(pause.second / 60),
+			(int)(pause.second % 60), pause.after / 1e6);
+		details << (details.IsEmpty() ? "" : "; ") << one;
+	}
+	if (details.IsEmpty())
+		return details;
+	if (problems.where.size() > most)
+		details << "; " << B_TRANSLATE("and more");
+	if (firstRead) {
+		BString start;
+		start.SetToFormat(B_TRANSLATE(". The first request came %.1f s after the drive was "
+			"told to start and took %.1f s"), (problems.began - jobStarted) / 1e6,
+			problems.firstRequest / 1e6);
+		details << start;
+	}
+	details << ".";
+	return details;
+}
+
+
 struct TrackWork {
 	int32		index;
 	BString		wav;
@@ -571,6 +602,8 @@ struct RipState {
 	std::vector<BString>		reports;		// kept per track, to report in order
 	std::vector<TrackLog>		logs;
 	std::set<int32>				troubled;	// tracks ordinary reading struggled with
+	std::set<int32>				problems;	// tracks that failed or stayed uncertain
+	std::map<std::pair<int32, int32>, BString> saved;	// by track and format
 	int32						total = 0;
 	int32						ok = 0;
 	int32						failed = 0;
@@ -648,11 +681,13 @@ struct RipState {
 
 			float done = 0;
 			int32 reading = -1, waiting = 0, encoding = 0, finished = 0;
+			int32 readingIndex = -1;
 			for (size_t i = 0; i < stage.size(); i++) {
 				done += fraction[i];
-				if (stage[i] == STAGE_READING)
+				if (stage[i] == STAGE_READING) {
 					reading = job.album.tracks[i].number;
-				else if (stage[i] == STAGE_WAITING)
+					readingIndex = i;
+				} else if (stage[i] == STAGE_WAITING)
 					waiting++;
 				else if (stage[i] == STAGE_ENCODING)
 					encoding++;
@@ -673,6 +708,11 @@ struct RipState {
 			summary << counts;
 
 			message.AddInt32("track", index);
+			message.AddInt32("reading index", readingIndex);
+			// reading is the first 60% of a track's share of the job
+			message.AddFloat("read part",
+				readingIndex >= 0 ? fraction[readingIndex] / 0.6f : 0);
+			message.AddBool("reading done", readingDone);
 			message.AddString("status", status);
 			if (job.careful && newStage == STAGE_READING)
 				message.AddString("stage", status);
@@ -796,6 +836,7 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 		{
 			BAutolock locker(state.lock);
 			state.ok++;
+			state.saved[{ work.index, output.format }] = path;
 		}
 		if (!attributes) {
 			state.Report(work.index, BString(extension) << ": "
@@ -823,6 +864,7 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 				<< (errors.IsEmpty() ? strerror(status) : errors.String()));
 			BAutolock locker(state.lock);
 			state.failed++;
+			state.problems.insert(work.index);
 			work.failed = true;
 		}
 	}
@@ -916,7 +958,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		~Running() { sRunningJobs--; }
 	} running;
 
-	// just before reading, however long the disc has been sitting
+	// told to start now, then warmed up just before the first track is read
 	if (!job.device.IsEmpty())
 		StartDriveMotor(job.device.String());
 
@@ -959,6 +1001,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	}
 
 	bigtime_t readingTime = 0;
+	bool firstRead = true;	// the drive has only just been told to start
+	bool warmedUp = false;
 	for (size_t i = 0; i < job.album.tracks.size() && !cancel && !workers.empty(); i++) {
 		const Track& track = job.album.tracks[i];
 		if (!track.selected)
@@ -995,6 +1039,15 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		pending->wav << work.Path() << "/track-" << (int32)i << ".wav";
 		pending->outputs = pending->remaining = wanted.size();
 
+		if (job.warmUp && !warmedUp && !job.device.IsEmpty() && track.startFrame > 0) {
+			// right before the first track, so the drive doesn't go idle again
+			warmedUp = true;
+			state.Progress(i, STAGE_READING, B_TRANSLATE("Starting the drive"), 0);
+			int32 audioStart, audioEnd;
+			AudioRange(job.album.tracks, audioStart, audioEnd);
+			WarmUpDrive(job.device, std::max(track.startFrame, audioStart), audioEnd, 40,
+				30000000, cancel);
+		}
 		state.Progress(i, STAGE_READING, B_TRANSLATE("Reading"), 0);
 		bigtime_t readStart = system_time();
 		bigtime_t lastUpdate = 0;
@@ -1062,6 +1115,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					BAutolock locker(state.lock);
 					pending->uncertain = true;
 					state.uncertain++;
+					state.problems.insert(i);
 				}
 			}
 		}
@@ -1086,9 +1140,13 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					"times (longest %.1f s). Worth a listen."), (int)problems.retries,
 					(int)problems.pauses, problems.longestPause / 1e6);
 				state.Report(i, note);
+				const BString details = PauseDetails(problems, started, firstRead);
+				if (!details.IsEmpty())
+					state.Report(i, details);
 				BAutolock locker(state.lock);
 				state.troubled.insert(i);
 			}
+			firstRead = false;
 			if (status != B_OK && status != B_CANCELED && !hidden) {
 				{
 					BAutolock locker(state.lock);
@@ -1154,6 +1212,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				{
 					BAutolock locker(state.lock);
 					state.failed += wanted.size();
+					state.problems.insert(i);
 				}
 				state.Progress(i, STAGE_FINISHED, B_TRANSLATE("Failed"), 1);
 			}
@@ -1167,6 +1226,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				{
 					BAutolock locker(state.lock);
 					state.failed++;
+					state.problems.insert(i);
 					pending->failed = true;
 				}
 				FinishOutput(state, pending);
@@ -1213,6 +1273,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	message.AddInt32("uncertain", state.uncertain);
 	for (int32 index : state.troubled)
 		message.AddInt32("troubled", index);
+	for (int32 index : state.problems)
+		message.AddInt32("problem", index);
+	for (const auto& file : state.saved) {
+		message.AddString("saved", file.second);
+		message.AddInt32("saved format", file.first.second);
+	}
 	message.AddBool("canceled", cancel);
 	message.AddString("report", report);
 	message.AddInt64("elapsed", system_time() - started);

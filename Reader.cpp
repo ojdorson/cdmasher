@@ -90,6 +90,25 @@ WaveHeader(uint8* header, uint32 dataSize)
 }
 
 
+void
+WarmUpDrive(const BString& device, int32 firstFrame, int32 endFrame, int32 seconds,
+	bigtime_t maxTime, const std::atomic<bool>& cancel)
+{
+	int fd = open(device.String(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	std::vector<uint8> buffer(kFramesPerRequest * kCDFrameSize);
+	const bigtime_t start = system_time();
+	const int32 last = std::min(firstFrame + seconds * 75, endFrame);
+	for (int32 frame = firstFrame; frame < last && !cancel
+			&& system_time() - start < maxTime; frame += kFramesPerRequest) {
+		if (!ReadFrames(fd, frame, std::min(kFramesPerRequest, last - frame), buffer.data()))
+			break;
+	}
+	close(fd);
+}
+
+
 status_t
 ReadTrackDirect(const BString& devicePath, int32 startFrame, int32 frameCount, int32 offset,
 	int32 firstFrame, int32 endFrame, const BString& targetPath,
@@ -141,9 +160,13 @@ ReadTrackDirect(const BString& devicePath, int32 startFrame, int32 frameCount, i
 			bigtime_t took = system_time() - start;
 			if (status != B_OK)
 				break;
-			if (!first && took >= kPause) {
+			if (first) {
+				problems.began = start;
+				problems.firstRequest = took;
+			} else if (took >= kPause) {
 				problems.pauses++;
 				problems.longestPause = std::max(problems.longestPause, took);
+				problems.where.push_back({ done / 75, start - problems.began, took });
 			}
 			first = false;
 		}

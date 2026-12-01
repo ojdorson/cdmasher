@@ -25,6 +25,7 @@ class BStatusBar;
 class BStringView;
 class BTextControl;
 class CoverView;
+class RipAnimation;
 
 
 class MainWindow : public BWindow {
@@ -78,7 +79,9 @@ private:
 			bool				_CheckIndexes(const RipJob& job);
 			void				_ShowLibrary();
 			void				_ShowPreferences(bool welcome = false);
-			void				_ShowCalibration();
+			void				_ShowCalibration(const BString& drive);
+			BString				_DriveInUse();
+			BString				_PrefsDrive();
 			void				_SendPreferences();
 			void				_ChooseLayoutFolder(uint32 what, const char* label);
 			void				_CopyLayout(const entry_ref& ref);
@@ -88,6 +91,9 @@ private:
 			void				_RipFinished(BMessage* message);
 			void				_ShowStats();
 			void				_ForgetDone();
+			void				_MarkDriveItems();
+			void				_AnimateRip(const BMessage* message);
+			void				_AnimateEnd(const BMessage* message, bool canceled);
 			void				_EjectAfterRip(const BString& outcome);
 			void				_SaveSettings();
 
@@ -128,6 +134,7 @@ private:
 			BButton*			fPreviousMatch;
 			BButton*			fNextMatch;
 			CoverView*			fCoverView;
+			RipAnimation*		fAnimation;
 			BMessenger			fCoverWindow;
 			BMessenger			fLibraryWindow;
 			BMessenger			fPreferencesWindow;
@@ -174,6 +181,8 @@ private:
 			std::vector<int32>	fRipped;
 			std::set<int32>		fAgain;
 			BString				fStage;			// of careful reading, while ripping
+			BString				fDriveName;		// the drive the disc is in
+			BString				fPrefsDrive;	// the one Preferences is showing
 			int32				fStageTrack;
 			bigtime_t			fStageStart;
 			BCheckBox*			fEject;
@@ -188,6 +197,10 @@ private:
 			BMessageRunner*		fCountdownClock = NULL;
 			// checked just for a careful second pass, not as the saved choice
 			bool				fCarefulForNow = false;
+			bool				fRipCareful = false;
+			// how much of each track has been read, and checked, in this rip
+			std::vector<float>	fReadShare;
+			std::vector<float>	fCheckShare;
 			BString				fEjectedOutcome;	// kept on screen once the disc is out
 			BButton*			fStop;
 			BFilePanel*			fFolderPanel;

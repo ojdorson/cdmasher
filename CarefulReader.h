@@ -41,6 +41,9 @@ enum CarefulStage {
 };
 
 
+// the part of that share which paranoia's pass takes; comparing takes the rest
+const float kParanoiaShare = 0.7f;
+
 // the share of the whole job done, and what is being done now
 typedef std::function<void(float, CarefulStage)> CarefulProgress;
 
