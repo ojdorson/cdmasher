@@ -15,6 +15,7 @@
 #include "Disc.h"
 #include "Process.h"
 #include "Reader.h"
+#include "Version.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -140,7 +141,7 @@ LookUpOffsets(const DriveInfo& drive, std::vector<OffsetEntry>& matches)
 	BString page;
 	BString errors;
 	status_t status = RunProcess({ "curl", "--silent", "--show-error", "--fail", "--location",
-		"--max-time", "60", "--user-agent", "CDMasher/0.1", kListAddress },
+		"--max-time", "60", "--user-agent", CDMASHER_AGENT, kListAddress },
 		[&](const void* data, size_t size) {
 			page.Append(static_cast<const char*>(data), size);
 		}, &errors, NULL);

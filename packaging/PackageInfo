@@ -1,5 +1,5 @@
 name			cdmasher
-version			0.1.0~dev-2
+version			0.9.0~beta1-10
 architecture	x86_64
 summary			"CD ripper and encoder"
 description		"CD Masher rips audio CDs to MP3, AAC, Ogg Vorbis or Opus and to FLAC or Apple Lossless, with disc details from MusicBrainz, tags, Haiku file attributes and rip logs."
@@ -10,12 +10,12 @@ copyrights {
 	"cdparanoia: Monty and Xiph.Org"
 }
 licenses {
-	"CD Masher"
+	"MIT"
 	"GNU LGPL v2.1"
 }
 provides {
-	cdmasher = 0.1.0~dev
-	app:CDMasher = 0.1.0~dev
+	cdmasher = 0.9.0~beta1
+	app:CDMasher = 0.9.0~beta1
 }
 requires {
 	haiku >= r1~beta6

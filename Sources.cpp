@@ -16,6 +16,7 @@
 #include <string>
 
 #include "Process.h"
+#include "Version.h"
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Sources"
@@ -76,11 +77,11 @@ Ask(const BString& command, const BString& email, int& code, std::vector<BString
 	int32 at = email.FindFirst('@');
 	BString url(kGnudb);
 	url << "?cmd=" << command << "&hello=" << Escaped(BString().SetTo(email, at)) << "+"
-		<< Escaped(email.String() + at + 1) << "+CDMasher+0.1&proto=6";
+		<< Escaped(email.String() + at + 1) << "+CDMasher+" << CDMASHER_VERSION << "&proto=6";
 
 	BString body;
 	status_t status = RunProcess({ "curl", "--silent", "--fail", "--location", "--max-time",
-			"30", "--user-agent", "CDMasher/0.1", url },
+			"30", "--user-agent", CDMASHER_AGENT, url },
 		[&](const void* data, size_t size) {
 			body.Append(static_cast<const char*>(data), size);
 		}, NULL, NULL);

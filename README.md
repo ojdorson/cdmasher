@@ -1,6 +1,12 @@
 # CD Masher
 
-A CD ripper and encoder for Haiku. Early development.
+A CD ripper and encoder for Haiku. In beta, for 64-bit x86.
+
+Download the .hpkg from the
+[releases page](https://github.com/ojdorson/cdmasher/releases).
+
+See the [user guide](docs/user-guide.md) and the
+[release notes](docs/release-notes.md), which list what's still missing.
 
 - Looks discs up on MusicBrainz, with cover art from the Cover Art Archive, and
   reads CD-Text. gnudb can be turned on with your own email address, which it
@@ -34,3 +40,13 @@ Uses the paranoia library from cdparanoia III 10.2 by Monty and Xiph.Org, in
 `cdparanoia/`, unmodified and under the LGPL 2.1 (`cdparanoia/COPYING-LGPL`).
 `ParanoiaDrive.cpp` takes the place of its drive interface. Its tests are in
 `tools/paranoia-test/`.
+
+## License and credit
+
+CD Masher is released under the MIT License (see `LICENSE`). The cdparanoia
+library in `cdparanoia/` keeps its own license, the LGPL 2.1.
+
+If you build on CD Masher, I'd appreciate a credit line in your About window with
+a link to <https://github.com/ojdorson/cdmasher>. This is a request, not a
+condition of the license.
+

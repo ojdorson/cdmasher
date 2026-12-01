@@ -88,6 +88,7 @@ Settings::Load()
 	ejectWhenDone = message.GetBool("eject when done", true);
 	directRead = message.GetBool("direct read", true);
 	carefulRead = message.GetBool("careful read", false);
+	ripWhenInserted = message.GetBool("rip when inserted", false);
 	preferredSource = message.GetInt32("preferred source", 0);
 	useGnudb = message.GetBool("use gnudb", false);
 	gnudbEmail = message.GetString("gnudb email", "");
@@ -127,6 +128,7 @@ Settings::Save() const
 	message.AddBool("eject when done", ejectWhenDone);
 	message.AddBool("direct read", directRead);
 	message.AddBool("careful read", carefulRead);
+	message.AddBool("rip when inserted", ripWhenInserted);
 	message.AddInt32("preferred source", preferredSource);
 	message.AddBool("use gnudb", useGnudb);
 	message.AddString("gnudb email", gnudbEmail);

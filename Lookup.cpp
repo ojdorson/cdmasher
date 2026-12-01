@@ -1,9 +1,11 @@
 #include "Lookup.h"
 
+#include <Autolock.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FormattingConventions.h>
 #include <Locale.h>
+#include <Locker.h>
 #include <LocaleRoster.h>
 #include <FindDirectory.h>
 #include <Message.h>
@@ -13,10 +15,29 @@
 #include <private/shared/Json.h>
 
 #include "Process.h"
+#include "Version.h"
 
 
-static const char* kUserAgent = "CDMasher/0.1";
+// MusicBrainz asks apps to say who to contact; the cover archive is theirs too
+static const char* kUserAgent = CDMASHER_AGENT " ( development@thedorsons.com )";
+// and asks for no more than one request a second
+static const bigtime_t kMusicBrainzGap = 1100000;
 static const int kAttempts = 6;
+
+
+// Holds a MusicBrainz request back until it's been long enough since the last,
+// whichever thread made it.
+static void
+WaitForMusicBrainz()
+{
+	static BLocker sLock("musicbrainz");
+	static bigtime_t sNext = 0;
+	BAutolock locker(sLock);
+	bigtime_t now = system_time();
+	if (now < sNext)
+		snooze(sNext - now);
+	sNext = system_time() + kMusicBrainzGap;
+}
 
 
 static status_t
@@ -30,6 +51,8 @@ Fetch(const BString& url, const char* output, BString& body, const char* timeout
 	}
 
 	for (int attempt = 0; attempt < kAttempts; attempt++) {
+		if (url.StartsWith("https://musicbrainz.org/"))
+			WaitForMusicBrainz();
 		body = "";
 		BString code;
 		status_t status = RunProcess(arguments, [&](const void* data, size_t size) {

@@ -44,6 +44,7 @@ public:
 			bool				ejectWhenDone = true;
 			bool				directRead = true;	// test
 			bool				carefulRead = false;
+			bool				ripWhenInserted = false;
 			int32				preferredSource = 0;	// a LookupSource
 			bool				useGnudb = false;
 			BString				gnudbEmail;		// sent to gnudb, and nowhere else

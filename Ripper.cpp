@@ -1,6 +1,7 @@
 #include "Ripper.h"
 
 #include "CarefulReader.h"
+#include "DriveInfo.h"
 #include "RipLog.h"
 #include "Tags.h"
 
@@ -685,6 +686,16 @@ struct RipState {
 };
 
 
+// hidden, and in the output folder so a finished file only has to be renamed
+static BString
+WorkingFolder(const Output& output)
+{
+	BString folder(output.folder);
+	folder << "/.cdmasher-work";
+	return folder;
+}
+
+
 static void
 EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 {
@@ -704,10 +715,12 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 	BString path = OutputPath(job.album, track, output);
 	BString folder(path);
 	folder.Truncate(folder.FindLast('/'));
-	// hidden, unique to this track and thread, and with the extension the tools expect
-	BString partial(folder);
-	partial << "/.cdmasher-partial-" << work.index << "-" << find_thread(NULL) << "."
-		<< extension;
+	// Each file is finished outside its album folder and then moved in. Made inside
+	// it, a file replacing another leaves an open Tracker window calling it generic.
+	BString working = WorkingFolder(output);
+	// unique to this track and thread, and with the extension the tools expect
+	BString partial(working);
+	partial << "/" << work.index << "-" << find_thread(NULL) << "." << extension;
 
 	BString errors;
 	status_t status;
@@ -715,6 +728,8 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 		// create_directory() fails if another thread makes the same folder meanwhile
 		BAutolock folderLocker(state.folderLock);
 		status = create_directory(folder.String(), 0755);
+		if (status == B_OK)
+			status = create_directory(working.String(), 0755);
 	}
 	if (status == B_OK) {
 		// MP3, Vorbis and Opus get their covers after encoding
@@ -900,6 +915,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		Running() { sRunningJobs++; }
 		~Running() { sRunningJobs--; }
 	} running;
+
+	// just before reading, however long the disc has been sitting
+	if (!job.device.IsEmpty())
+		StartDriveMotor(job.device.String());
 
 	BPath work;
 	find_directory(B_USER_CACHE_DIRECTORY, &work);
@@ -1167,6 +1186,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	}
 	delete_port(state.tasks);
 	delete_sem(state.slots);
+
+	// only if it's empty
+	for (const Output& output : job.outputs)
+		BEntry(WorkingFolder(output).String()).Remove();
 
 	for (const BString& file : { state.cover, state.mp3Cover, state.losslessCover }) {
 		if (!file.IsEmpty())

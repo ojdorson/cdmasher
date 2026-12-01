@@ -87,6 +87,9 @@ enum {
 	kMsgOutputChanged = 'outC',
 	kMsgFormat = 'fmtC',
 	kMsgSource = 'srcP',
+	kMsgLookupDone = 'lkDn',
+	kMsgCountdown = 'cntD',
+	kMsgEjectDisc = 'ejDs',
 	kMsgOtherMatches = 'oMat',
 	kMsgFolderChosen = 'fldC',
 	kMsgRip = 'rip!',
@@ -156,6 +159,11 @@ Qualities(Format format, int32& count)
 
 // rough output rates in bytes per second, for the free space check
 static const off_t kRates[FORMAT_COUNT] = { 40000, 125000, 125000, 34000, 34000, 26000 };
+
+// the pause before a newly inserted disc rips itself
+static const int32 kAutoRipSeconds = 10;
+// and how much longer it may wait for composers or a cover
+static const int32 kAutoRipPatience = 60;
 
 static const Format kLossyFormats[] = { FORMAT_MP3, FORMAT_AAC, FORMAT_VORBIS, FORMAT_OPUS };
 static const Format kLosslessFormats[] = { FORMAT_FLAC, FORMAT_ALAC };
@@ -272,6 +280,9 @@ ScanThread(void* data)
 			result = LookUpGnudb(copy, request->gnudbEmail, *matches);
 			SendMatches(*request, kMsgOtherMatches, SOURCE_GNUDB, result, matches);
 		}
+		BMessage lookedUp(kMsgLookupDone);
+		lookedUp.AddInt32("generation", request->generation);
+		request->target.SendMessage(&lookedUp);
 	}
 	delete request;
 	return 0;
@@ -382,6 +393,17 @@ EjectThread(void* data)
 	message.AddInt32("status", EjectDisc(request->disc));
 	request->target.SendMessage(&message);
 	delete request;
+	return 0;
+}
+
+
+// even a command that answers at once can wait on a busy drive
+static int32
+SpinUpThread(void* data)
+{
+	BString* device = static_cast<BString*>(data);
+	StartDriveMotor(device->String());
+	delete device;
 	return 0;
 }
 
@@ -525,6 +547,7 @@ MainWindow::_BuildLayout()
 		.End()
 		.AddMenu(B_TRANSLATE("Disc"))
 			.AddItem(B_TRANSLATE("Look up again"), kMsgScan, 'R')
+			.AddItem(B_TRANSLATE("Eject disc"), kMsgEjectDisc, 'E')
 			.AddItem(B_TRANSLATE("Read directly from the drive"), kMsgDirectRead)
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS), kMsgCalibrate)
@@ -560,6 +583,9 @@ MainWindow::_BuildLayout()
 		B_SIZE_UNSET));
 	fMatchLabel = Label("match", B_TRUNCATE_END);
 	fReleaseLabel = Label("release", B_TRUNCATE_END);
+	fEjectButton = new BButton("eject disc", B_TRANSLATE("⏏ Eject"),
+		new BMessage(kMsgEjectDisc));
+	fEjectButton->SetToolTip(B_TRANSLATE("Eject the disc"));
 	fPreviousMatch = ArrowButton("previous match", "◀", kMsgPreviousMatch);
 	fNextMatch = ArrowButton("next match", "▶", kMsgNextMatch);
 
@@ -707,6 +733,13 @@ MainWindow::_BuildLayout()
 	fCareful = new BCheckBox("careful", B_TRANSLATE("Careful reading"),
 		new BMessage(kMsgOutputChanged));
 	fCareful->SetValue(fSettings.carefulRead);
+	fAutoRip = new BCheckBox("auto rip", B_TRANSLATE("Rip when inserted"),
+		new BMessage(kMsgOutputChanged));
+	fAutoRip->SetValue(fSettings.ripWhenInserted);
+	BString autoTip;
+	autoTip.SetToFormat(B_TRANSLATE("Rips a newly inserted disc %d seconds after it's "
+		"looked up.\nA click or key press pauses it."), (int)kAutoRipSeconds);
+	fAutoRip->SetToolTip(autoTip.String());
 	fCareful->SetToolTip(B_TRANSLATE("Reads through cdparanoia, compares each track with a "
 		"separate read and flags what it can't vouch for.\nMuch slower. It can't catch a "
 		"drive that returns the same wrong audio every time."));
@@ -778,15 +811,28 @@ MainWindow::_BuildLayout()
 			.Add(fProgress)
 			.AddGroup(B_HORIZONTAL)
 				.Add(fStatus, 10)
+				.Add(fAutoRip)
 				.Add(fCareful)
 				.Add(fEject)
+			.End()
+			// the speed line takes the room between the buttons
+			.AddGroup(B_HORIZONTAL)
+				.Add(fEjectButton)
+				.Add(fStats, 10)
 				.Add(fStop)
 				.Add(fRip)
 			.End()
-			.Add(fStats)
 		.End();
 
 	SetDefaultButton(fRip);
+	// as wide as Rip at its widest, with Eject to match at the other end
+	float width = 0;
+	for (const char* label : { B_TRANSLATE("Rip again"), B_TRANSLATE("Ripping" B_UTF8_ELLIPSIS),
+			B_TRANSLATE("⏏ Eject") }) {
+		width = std::max(width, fRip->StringWidth(label) + be_plain_font->Size() * 3);
+	}
+	for (BButton* button : { fRip, fEjectButton })
+		button->SetExplicitSize(BSize(width, B_SIZE_UNSET));
 }
 
 
@@ -804,6 +850,7 @@ MainWindow::MessageReceived(BMessage* message)
 			int32 opcode = message->GetInt32("opcode", 0);
 			if ((opcode == B_DEVICE_MOUNTED || opcode == B_DEVICE_UNMOUNTED)
 				&& fRipThread < 0) {
+				fDiscInserted = fDiscInserted || opcode == B_DEVICE_MOUNTED;
 				// give Haiku a moment to name the tracks
 				BMessage scan(kMsgScan);
 				BMessageRunner::StartSending(this, &scan, 3000000, 1);
@@ -831,12 +878,21 @@ MainWindow::MessageReceived(BMessage* message)
 						fProgress->SetTo(0);
 						_ForgetDone();
 					}
+					// a disc that has just arrived, not one looked at again
+					if (fDiscInserted && disc->id != fDisc.id) {
+						_PauseAutoRip();
+						fAutoGeneration = fSettings.ripWhenInserted ? fScanGeneration : 0;
+						fPreferredAnswered = false;
+					}
+					fDiscInserted = false;
 					// stats belong to the disc they were measured on
 					if (disc->id != fDisc.id) {
 						fRipStarted = 0;
 						_ShowStats();
 					}
 					fDisc = *disc;
+					// a drive that's already turning reads without stalling early on
+					_SpinUp();
 					for (std::vector<Album>& source : fSources)
 						source.clear();
 					fSources[SOURCE_DISC].assign(1, fDisc.info);
@@ -1157,7 +1213,24 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgRip:
+			_PauseAutoRip();
 			_StartRip();
+			break;
+
+		case kMsgLookupDone:
+			if (fAutoGeneration != 0
+				&& message->GetInt32("generation", 0) == fAutoGeneration) {
+				fAutoGeneration = 0;
+				_StartCountdown();
+			}
+			break;
+
+		case kMsgCountdown:
+			_CountDown();
+			break;
+
+		case kMsgEjectDisc:
+			_Eject();
 			break;
 
 		case kMsgStop:
@@ -1232,6 +1305,7 @@ MainWindow::MessageReceived(BMessage* message)
 			if (message->GetInt32("status", B_ERROR) != B_OK) {
 				BString text(fEjectedOutcome);
 				text << " " << B_TRANSLATE("Couldn't eject, so please eject the disc yourself.");
+				text.Trim();
 				fEjectedOutcome = "";
 				fStatus->SetText(text);
 				// the disc may have been unmounted before ejecting failed
@@ -1294,7 +1368,11 @@ MainWindow::_ShowAbout()
 		"application/x-vnd.OJDorson-CDMasher");
 	about->AddDescription(B_TRANSLATE("A CD ripper and encoder for Haiku, inspired by "
 		"Scot Hacker's RipEnc."));
-	about->AddCopyright(2026, "OJ Dorson");
+	// not AddCopyright(), which adds "All Rights Reserved"
+	about->AddExtraInfo(B_TRANSLATE(B_UTF8_COPYRIGHT " 2026 OJ Dorson. MIT License.\n"
+		"https://github.com/ojdorson/cdmasher\n"
+		"If you build on CD Masher, please credit it in your About window with that "
+		"link."));
 	about->AddExtraInfo(B_TRANSLATE("Feature requests and feedback: development@thedorsons.com"));
 	const char* services[] = {
 		B_TRANSLATE("Disc details: MusicBrainz, and gnudb if turned on"),
@@ -1317,6 +1395,105 @@ MainWindow::_ShowAbout()
 		info->SetExplicitMinSize(BSize(em * 34, em * 37));
 	}
 	about->Show();
+}
+
+
+// Any click or key press in the window means someone is looking, so the disc
+// waits for them.
+void
+MainWindow::DispatchMessage(BMessage* message, BHandler* target)
+{
+	if ((message->what == B_MOUSE_DOWN || message->what == B_KEY_DOWN)
+		&& (fAutoGeneration != 0 || fCountdownClock != NULL)) {
+		bool counting = fCountdownClock != NULL;
+		_PauseAutoRip();
+		if (counting)
+			fStatus->SetText(B_TRANSLATE("Automatic rip paused. Click Rip when you're ready."));
+	}
+	BWindow::DispatchMessage(message, target);
+}
+
+
+void
+MainWindow::_StartCountdown()
+{
+	if (!fSettings.ripWhenInserted || fRipThread >= 0 || fAlbum.tracks.empty() || fEdited
+		|| fSourcePicked)
+		return;
+	// without a match the files would be badly named
+	if (fSource == SOURCE_DISC) {
+		fStatus->SetText(B_TRANSLATE("No match found, so this disc won't rip by itself. "
+			"Check the details, then click Rip."));
+		return;
+	}
+	fCountdown = kAutoRipSeconds + 1;
+	fHeldSeconds = 0;
+	BMessage tick(kMsgCountdown);
+	delete fCountdownClock;
+	fCountdownClock = new BMessageRunner(BMessenger(this), &tick, 1000000);
+	_CountDown();
+}
+
+
+void
+MainWindow::_CountDown()
+{
+	if (fCountdownClock == NULL)
+		return;
+	if (fCountdown > 0)
+		fCountdown--;
+	if (fCountdown > 0) {
+		BString text;
+		text.SetToFormat(B_TRANSLATE("Ripping in %d s. Click or press a key to pause."),
+			(int)fCountdown);
+		fStatus->SetText(text);
+		return;
+	}
+	// composers and the cover go into the files, so give them a while
+	if ((fCoverLoading || fCreditsPending.count(fAlbum.releaseID) > 0)
+		&& ++fHeldSeconds <= kAutoRipPatience) {
+		fStatus->SetText(B_TRANSLATE("Waiting for the cover and credits before ripping"
+			B_UTF8_ELLIPSIS));
+		return;
+	}
+	_PauseAutoRip();
+	if (fCoverLoading) {
+		fStatus->SetText(B_TRANSLATE("The cover is still loading. Click Rip when it's here."));
+		return;
+	}
+	fStatus->SetText(B_TRANSLATE("Ready."));
+	_StartRip();
+}
+
+
+void
+MainWindow::_PauseAutoRip()
+{
+	fAutoGeneration = 0;
+	delete fCountdownClock;
+	fCountdownClock = NULL;
+}
+
+
+void
+MainWindow::_SpinUp()
+{
+	if (fRipThread < 0 && !fDisc.device.IsEmpty())
+		StartThread(SpinUpThread, "spin up", new BString(fDisc.device));
+}
+
+
+void
+MainWindow::_Eject()
+{
+	if (fRipThread >= 0 || fDisc.id.IsEmpty())
+		return;
+	_PauseAutoRip();
+	fEjectedOutcome = "";
+	fStatus->SetFont(be_plain_font);
+	fStatus->SetText(B_TRANSLATE("Ejecting" B_UTF8_ELLIPSIS));
+	EjectRequest* request = new EjectRequest{ fDisc, BMessenger(this) };
+	StartThread(EjectThread, "eject disc", request);
 }
 
 
@@ -1438,6 +1615,8 @@ MainWindow::_SourceArrived(BMessage* message)
 		return;
 	int32 source = message->GetInt32("source", SOURCE_MUSICBRAINZ);
 	status_t status = message->GetInt32("status", B_ERROR);
+	if (source == fSettings.preferredSource)
+		fPreferredAnswered = true;
 
 	if (status != B_OK) {
 		if (source == SOURCE_MUSICBRAINZ) {
@@ -1452,6 +1631,7 @@ MainWindow::_SourceArrived(BMessage* message)
 						"Preferences.")
 					: B_TRANSLATE("Couldn't reach gnudb."));
 		}
+		_StartCountdownIfSettled();
 		return;
 	}
 
@@ -1495,6 +1675,26 @@ MainWindow::_SourceArrived(BMessage* message)
 		&& !fCovers.empty())
 		_SelectCover(fCovers.front());
 	_UpdateControls();
+	_StartCountdownIfSettled();
+}
+
+
+// Starts the countdown once no later answer could change what's shown: the
+// preferred source has found something, or it has found nothing and another
+// source has. Slower sources carry on without holding it up.
+void
+MainWindow::_StartCountdownIfSettled()
+{
+	if (fAutoGeneration != fScanGeneration || !fPreferredAnswered)
+		return;
+	int32 preferred = fSettings.preferredSource;
+	bool settled = preferred >= 0 && preferred < SOURCE_DISC && !fSources[preferred].empty();
+	// MusicBrainz stands in for a preferred source with nothing
+	settled = settled || !fSources[SOURCE_MUSICBRAINZ].empty();
+	if (settled) {
+		fAutoGeneration = 0;
+		_StartCountdown();
+	}
 }
 
 
@@ -1905,6 +2105,10 @@ MainWindow::_UpdateControls()
 		formats = formats || box->Value() == B_CONTROL_ON;
 
 	fSourceMenu->SetEnabled(!ripping && disc);
+	fEjectButton->SetEnabled(!ripping && disc);
+	BMenuItem* eject = KeyMenuBar()->FindItem(kMsgEjectDisc);
+	if (eject != NULL)
+		eject->SetEnabled(!ripping && disc);
 	fPreviousMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	fNextMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	fPreviousCover->SetEnabled(!ripping && !fCovers.empty());
@@ -2512,7 +2716,8 @@ MainWindow::_RipFinished(BMessage* message)
 	int32 index;
 	for (int32 i = 0; message->FindInt32("troubled", i, &index) == B_OK; i++)
 		troubled.insert(index);
-	const bool offer = !canceled && !troubled.empty();
+	// stopping doesn't undo the trouble already met
+	const bool offer = !troubled.empty();
 	// only when every file passed, so a disc worth retrying stays in the drive
 	const bool eject = succeeded && uncertain == 0 && message->GetInt32("ok", 0) > 0
 		&& fSettings.ejectWhenDone;
@@ -2534,9 +2739,13 @@ MainWindow::_RipFinished(BMessage* message)
 		"takes much longer. It replaces the files of the tracks it reads.");
 	BString those;
 	those.SetToFormat(B_TRANSLATE("Redo problem tracks (%d)"), (int)troubled.size());
-	BAlert* alert = new BAlert("careful", text, B_TRANSLATE("Not now"),
-		B_TRANSLATE("Redo whole rip"), those, B_WIDTH_AS_USUAL, B_OFFSET_SPACING,
-		B_WARNING_ALERT);
+	// after Stop, redoing the whole rip would carry on with what was stopped
+	BAlert* alert = canceled
+		? new BAlert("careful", text, B_TRANSLATE("Not now"), those.String(), NULL,
+			B_WIDTH_AS_USUAL, B_WARNING_ALERT)
+		: new BAlert("careful", text, B_TRANSLATE("Not now"),
+			B_TRANSLATE("Redo whole rip"), those.String(), B_WIDTH_AS_USUAL,
+			B_OFFSET_SPACING, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	int32 choice = alert->Go();
 	if (choice == 0) {
@@ -2544,7 +2753,7 @@ MainWindow::_RipFinished(BMessage* message)
 			_EjectAfterRip(summary);
 		return;
 	}
-	if (choice == 1)
+	if (!canceled && choice == 1)
 		fAgain.insert(fRipped.begin(), fRipped.end());
 	else
 		fAgain = troubled;
@@ -2643,6 +2852,7 @@ MainWindow::_SaveSettings()
 	fSettings.losslessCoverEdge = ChosenEdge(fLosslessCoverSize, fSettings.losslessCoverEdge);
 	fSettings.saveCover = fSaveCover->Value() == B_CONTROL_ON;
 	fSettings.ejectWhenDone = fEject->Value() == B_CONTROL_ON;
+	fSettings.ripWhenInserted = fAutoRip->Value() == B_CONTROL_ON;
 	if (!fCarefulForNow)
 		fSettings.carefulRead = fCareful->Value() == B_CONTROL_ON;
 	fSettings.columns.MakeEmpty();

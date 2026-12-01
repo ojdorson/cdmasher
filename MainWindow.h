@@ -35,10 +35,17 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				DispatchMessage(BMessage* message, BHandler* target);
 
 private:
 			void				_BuildLayout();
 			void				_ShowAbout();
+			void				_StartCountdown();
+			void				_StartCountdownIfSettled();
+			void				_CountDown();
+			void				_PauseAutoRip();
+			void				_Eject();
+			void				_SpinUp();
 			void				_Scan();
 			void				_ClearDisc(const char* status);
 			void				_ShowMatch(int32 index);
@@ -171,6 +178,14 @@ private:
 			bigtime_t			fStageStart;
 			BCheckBox*			fEject;
 			BCheckBox*			fCareful;
+			BCheckBox*			fAutoRip;
+			BButton*			fEjectButton;
+			bool				fDiscInserted = false;	// a volume appeared; not yet scanned
+			int32				fAutoGeneration = 0;	// scan of a disc that may rip itself
+			bool				fPreferredAnswered = false;	// found anything or not
+			int32				fCountdown = 0;
+			int32				fHeldSeconds = 0;		// waiting at zero for details
+			BMessageRunner*		fCountdownClock = NULL;
 			// checked just for a careful second pass, not as the saved choice
 			bool				fCarefulForNow = false;
 			BString				fEjectedOutcome;	// kept on screen once the disc is out

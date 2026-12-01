@@ -44,6 +44,30 @@ ReleaseDrive()
 
 
 status_t
+StartDriveMotor(const char* path)
+{
+	int device = open(path, O_RDONLY | O_CLOEXEC);
+	if (device < 0)
+		return errno;
+
+	uint8 sense[64];
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command[0] = 0x1b;		// START STOP UNIT
+	command.command[1] = 1;			// answer without waiting for the motor
+	command.command[4] = 1;			// start; the eject bit stays clear
+	command.command_length = 6;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 10000000;
+	status_t status = ioctl(device, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) == 0
+		&& command.scsi_status == 0 ? B_OK : B_IO_ERROR;
+	close(device);
+	return status;
+}
+
+
+status_t
 IdentifyDrive(const char* path, DriveInfo& info)
 {
 	int device = open(path, O_RDONLY | O_CLOEXEC);
