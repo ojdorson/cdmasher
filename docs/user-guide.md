@@ -30,9 +30,10 @@ take effect right away.
 1. Insert an audio CD. CD Masher looks it up.
 2. Use the arrows beside the disc details to step through matches, and the Source
    menu to switch between MusicBrainz, gnudb, CD-Text and Haiku's own details.
-   The cover has its own arrows. Click it to see it full size.
+   The cover has its own arrows. Click it to see it full size. To use your own,
+   drag an image file from Tracker onto the cover.
 3. Edit anything that's wrong. The check column picks which tracks to rip.
-4. Choose a lossy format, a lossless format, or both. Check each box you want.
+4. Choose a lossless format, a lossy format, or both. Check each box you want.
 5. Click Rip. If files already exist, you can replace them or skip them.
 
 The Eject button, at the bottom left, ejects the disc. So does Disc > Eject

@@ -590,7 +590,8 @@ MainWindow::_BuildLayout()
 	fNextMatch = ArrowButton("next match", "▶", kMsgNextMatch);
 
 	fCoverView = new CoverView();
-	fCoverView->SetToolTip(B_TRANSLATE("Click to view the cover at full size"));
+	fCoverView->SetToolTip(B_TRANSLATE("Click to view the cover at full size, or drop an "
+		"image file here to use it"));
 	fCoverInfo = Label("cover info", B_TRUNCATE_END);
 	fCoverInfo->SetAlignment(B_ALIGN_CENTER);
 	fCoverInfo->SetExplicitMinSize(BSize(be_plain_font->Size() * 23, B_SIZE_UNSET));
@@ -788,8 +789,8 @@ MainWindow::_BuildLayout()
 					.End()
 					.Add(fCoverInfo)
 					.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
-						.AddMenuField(fMP3CoverSize, 0, 0, B_ALIGN_RIGHT)
-						.AddMenuField(fLosslessCoverSize, 0, 1, B_ALIGN_RIGHT)
+						.AddMenuField(fLosslessCoverSize, 0, 0, B_ALIGN_RIGHT)
+						.AddMenuField(fMP3CoverSize, 0, 1, B_ALIGN_RIGHT)
 					.End()
 					.Add(fSaveCover)
 					.AddGlue()
@@ -804,8 +805,8 @@ MainWindow::_BuildLayout()
 				.SetColumnWeight(3, 2)
 			.End()
 			.AddGroup(B_HORIZONTAL)
-				.Add(lossy, 1)
 				.Add(lossless, 1)
+				.Add(lossy, 1)
 			.End()
 			.Add(fPreview)
 			.Add(fProgress)
@@ -2074,7 +2075,8 @@ MainWindow::_UpdatePreview()
 {
 	BString text;
 	int32 index = std::max((int32)0, _SelectedTrack());
-	for (int32 row = 0; row < kRows && index < (int32)fAlbum.tracks.size(); row++) {
+	// lossless first, as in the window
+	for (int32 row = kRows - 1; row >= 0 && index < (int32)fAlbum.tracks.size(); row--) {
 		if (fEnabled[row]->Value() != B_CONTROL_ON)
 			continue;
 		Output output;

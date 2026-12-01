@@ -9,8 +9,8 @@ lose.
 
 - Disc details from MusicBrainz, gnudb and CD-Text, with covers from the Cover
   Art Archive
-- One lossy format (MP3, AAC, Ogg Vorbis or Opus) and one lossless format (FLAC
-  or Apple Lossless) from a single read
+- One lossless format (FLAC or Apple Lossless) and one lossy format (MP3, AAC,
+  Ogg Vorbis or Opus) from a single read
 - Tags, covers and Haiku file attributes, with each file checked after encoding
 - Careful reading with cdparanoia, rip logs and drive offset correction
 - Search index and attribute setup, and Tracker layouts for album folders
@@ -27,8 +27,8 @@ lose.
   slower than ordinary reading.
 - Tested mostly on one internal drive, an HL-DT-ST DVDRAM GUD0N. A USB drive I
   tried never mounted an audio CD in Haiku.
-- Not yet tried with real discs: compilations, multiple-disc sets, a hidden track
-  before track 1, discs that also carry computer data, and discs with CD-Text.
+- Not yet tried with real discs: compilations, multiple-disc sets, discs that
+  also carry computer data, and discs with CD-Text.
 - 64-bit x86 only. It has been tested on development builds newer than R1 beta 6,
   not yet on the beta 6 release itself.
 - English only.

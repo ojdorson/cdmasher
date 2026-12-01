@@ -147,17 +147,20 @@ PreferencesWindow::_FoldersPage()
 	BGridLayout* grid = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
 	BView* folders = new BView("folders", 0);
 	folders->SetLayout(grid);
-	for (int32 i = 0; i < FORMAT_COUNT; i++) {
-		fFolders[i] = Value(NULL);
+	static const Format kOrder[FORMAT_COUNT] = { FORMAT_FLAC, FORMAT_ALAC, FORMAT_MP3,
+		FORMAT_AAC, FORMAT_VORBIS, FORMAT_OPUS };
+	for (int32 row = 0; row < FORMAT_COUNT; row++) {
+		Format format = kOrder[row];
+		fFolders[format] = Value(NULL);
 		BMessage* message = new BMessage(kMsgPrefsChooseFolder);
-		message->AddInt32("format", i);
-		BButton* button = new BButton(FormatName((Format)i),
+		message->AddInt32("format", format);
+		BButton* button = new BButton(FormatName(format),
 			B_TRANSLATE("Folder" B_UTF8_ELLIPSIS), message);
 		button->SetTarget(fOwner);
-		grid->AddView(new BStringView(NULL, i == FORMAT_ALAC
-			? B_TRANSLATE("Apple Lossless (ALAC)") : FormatName((Format)i)), 0, i);
-		grid->AddView(fFolders[i], 1, i);
-		grid->AddView(button, 2, i);
+		grid->AddView(new BStringView(NULL, format == FORMAT_ALAC
+			? B_TRANSLATE("Apple Lossless (ALAC)") : FormatName(format)), 0, row);
+		grid->AddView(fFolders[format], 1, row);
+		grid->AddView(button, 2, row);
 	}
 	grid->SetColumnWeight(1, 10);
 

@@ -2,8 +2,19 @@
 
 A CD ripper and encoder for Haiku. In beta, for 64-bit x86.
 
+![CD Masher's main window](docs/screenshots/main-window.png)
+
+## Install
+
 Download the .hpkg from the
-[releases page](https://github.com/ojdorson/cdmasher/releases).
+[releases page](https://github.com/ojdorson/cdmasher/releases), then in Terminal:
+
+    pkgman install /path/to/the-downloaded.hpkg
+
+pkgman installs everything CD Masher needs along with it: LAME, the FLAC and
+FFmpeg tools, curl and TagLib. There's nothing to set up first.
+
+## Features
 
 See the [user guide](docs/user-guide.md) and the
 [release notes](docs/release-notes.md), which list what's still missing.
@@ -20,16 +31,21 @@ See the [user guide](docs/user-guide.md) and the
 Rips are read straight from the drive by default. Careful reading adds error
 checking; rips aren't compared with AccurateRip or any other database.
 
-## Requirements
+## Screenshots
 
-    pkgman install lame flac_tools ffmpeg8_tools curl taglib2
+Each format has its own folder:
 
-Building also needs `taglib2_devel`.
+![Folder preferences](docs/screenshots/preferences-folders.png)
 
-Preferences, shown on first launch and in the App menu, checks for these.
+Choosing where disc details come from:
+
+![Lookup preferences](docs/screenshots/preferences-lookup.png)
 
 ## Building
 
+This is only needed to build from source. Installing the .hpkg doesn't need it.
+
+    pkgman install lame flac_tools ffmpeg8_tools curl taglib2 taglib2_devel
     make
 
 To make a package, run `packaging/make-package.sh` on Haiku.

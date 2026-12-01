@@ -61,9 +61,12 @@ CoverView::Draw(BRect updateRect)
 void
 CoverView::MessageReceived(BMessage* message)
 {
-	if (message->WasDropped() && message->HasRef("refs")) {
-		BMessage dropped(*message);
-		dropped.what = kMsgCoverDropped;
+	entry_ref ref;
+	if (message->WasDropped() && message->FindRef("refs", &ref) == B_OK) {
+		// a copy would still count as dropped, and the window would take it
+		// for a folder dropped on a format
+		BMessage dropped(kMsgCoverDropped);
+		dropped.AddRef("refs", &ref);
 		Window()->PostMessage(&dropped);
 		return;
 	}
