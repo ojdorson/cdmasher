@@ -49,6 +49,8 @@ struct RipJob {
 	BString	offsetSource;
 	bool	careful = false;	// read through cdparanoia and flag what stays doubtful
 	bool	warmUp = false;		// read ahead of the first track, to wake a drive that was idle
+	bool	cueSheet = false;	// write a cue sheet in each album folder
+	bool	albumLog = false;	// and a short rip log
 };
 
 

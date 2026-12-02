@@ -19,6 +19,9 @@ struct TrackLog {
 	BString					method;		// how the audio was read
 	bool					hasCRC = false;
 	uint32					crc = 0;	// CRC-32 of the samples as read
+	double					waited = 0;		// seconds spent waiting for an encoder
+	double					gap = -1;		// since the previous track's read ended
+	double					readTime = 0;	// seconds reading this track
 	std::vector<LogFile>	files;
 };
 
@@ -26,9 +29,15 @@ struct TrackLog {
 // The CRC-32 (as zip and most rippers use it) of a WAV file's samples.
 bool SamplesCRC(const BString& wav, uint32& crc);
 
-// Writes a text log into every album folder this rip tried to write to, listing
-// the files there. notes holds the report lines for each track. An earlier log
-// is never replaced. Returns false if any log couldn't be written.
+// Where the full log of each rip is kept, in the user's cache.
+BString RipLogFolder();
+// Clears logs from the cache: 30 days for a rip without trouble, a year for one with.
+void PruneRipLogs();
+
+// Writes the full log of the rip to the cache and, if the job asks for them, a short
+// log and a cue sheet in every album folder it wrote to. notes holds the report
+// lines for each track. A short log is never replaced; a cue sheet is. Returns
+// false if anything couldn't be written.
 bool WriteRipLogs(const RipJob& job, const std::vector<TrackLog>& tracks,
 	const std::vector<BString>& notes, time_t started, bool canceled);
 

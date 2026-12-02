@@ -29,15 +29,27 @@ struct Attribute {
 	const char*	label;
 	type_code	type;
 	int32		width;
+	bool		viewable;	// offered by Tracker as a column, and by Find
+	bool		editable;
 };
 
 
 static const Attribute kAttributes[] = {
-	{ "Audio:AlbumArtist", B_TRANSLATE_MARK("Album artist"), B_STRING_TYPE, 120 },
-	{ "Audio:Composer", B_TRANSLATE_MARK("Composer"), B_STRING_TYPE, 120 },
-	{ "Audio:Disc", B_TRANSLATE_MARK("Disc"), B_INT32_TYPE, 40 },
-	{ "Audio:ReleaseDate", B_TRANSLATE_MARK("Release date"), B_STRING_TYPE, 80 },
-	{ "Audio:ISRC", "ISRC", B_STRING_TYPE, 100 }
+	{ "Audio:AlbumArtist", B_TRANSLATE_MARK("Album artist"), B_STRING_TYPE, 120, true, true },
+	{ "Audio:Composer", B_TRANSLATE_MARK("Composer"), B_STRING_TYPE, 120, true, true },
+	{ "Audio:Disc", B_TRANSLATE_MARK("Disc"), B_INT32_TYPE, 40, true, true },
+	{ "Audio:ReleaseDate", B_TRANSLATE_MARK("Release date"), B_STRING_TYPE, 80, true, true },
+	{ "Audio:ISRC", "ISRC", B_STRING_TYPE, 100, true, true },
+	// how a file was ripped, not what it is; only the first three are offered as
+	// columns and in Find, and none is meant to be edited
+	{ "Rip:Check", B_TRANSLATE_MARK("Rip check"), B_STRING_TYPE, 120, true, false },
+	{ "Rip:Date", B_TRANSLATE_MARK("Rip date"), B_TIME_TYPE, 130, true, false },
+	{ "Rip:Drive", B_TRANSLATE_MARK("Rip drive"), B_STRING_TYPE, 150, true, false },
+	{ "Rip:Offset", B_TRANSLATE_MARK("Rip offset"), B_INT32_TYPE, 60, false, false },
+	{ "Rip:Method", B_TRANSLATE_MARK("Rip method"), B_STRING_TYPE, 100, false, false },
+	{ "Rip:CRC", B_TRANSLATE_MARK("Rip CRC-32"), B_STRING_TYPE, 80, false, false },
+	{ "Rip:Disc", B_TRANSLATE_MARK("Rip disc ID"), B_STRING_TYPE, 160, false, false },
+	{ "Rip:Tool", B_TRANSLATE_MARK("Ripped with"), B_STRING_TYPE, 120, false, false }
 };
 
 
@@ -99,8 +111,8 @@ UpdateAttributeList(BMessage& info)
 		info.AddString("attr:name", attribute.name);
 		info.AddString("attr:public_name", label);
 		info.AddInt32("attr:type", attribute.type);
-		info.AddBool("attr:viewable", true);
-		info.AddBool("attr:editable", true);
+		info.AddBool("attr:viewable", attribute.viewable);
+		info.AddBool("attr:editable", attribute.editable);
 		info.AddInt32("attr:width", attribute.width);
 		info.AddInt32("attr:alignment", B_ALIGN_LEFT);
 		info.AddString("attr:display_as", "");

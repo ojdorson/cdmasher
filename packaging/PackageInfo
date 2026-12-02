@@ -1,5 +1,5 @@
 name			cdmasher
-version			0.9.0~beta1-22
+version			0.9.0~beta1-35
 architecture	x86_64
 summary			"CD ripper and encoder"
 description		"CD Masher rips audio CDs to MP3, AAC, Ogg Vorbis or Opus and to FLAC or Apple Lossless, with disc details from MusicBrainz, tags, Haiku file attributes and rip logs."
@@ -7,11 +7,12 @@ packager		"OJ Dorson <development@thedorsons.com>"
 vendor			"OJ Dorson"
 copyrights {
 	"2026 OJ Dorson"
+	"libcdio-paranoia: Rocky Bernstein and others"
 	"cdparanoia: Monty and Xiph.Org"
 }
 licenses {
 	"MIT"
-	"GNU LGPL v2.1"
+	"GNU GPL v3"
 }
 provides {
 	cdmasher = 0.9.0~beta1
@@ -24,4 +25,7 @@ requires {
 	ffmpeg8_tools
 	curl
 	lib:libtag >= 2
+	lib:libcdio_paranoia >= 2
+	lib:libcdio_cdda >= 2
+	lib:libcdio >= 19
 }

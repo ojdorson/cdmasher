@@ -43,10 +43,14 @@
 #include <math.h>
 #include <map>
 
-#include "CalibrationWindow.h"
+#include "DrivePage.h"
 #include "CarefulReader.h"
 #include "CoverView.h"
+#include "QueryFile.h"
 #include "RipAnimation.h"
+#include "RipLog.h"
+#include "TagCheck.h"
+#include "TagSyncWindow.h"
 #include "DriveInfo.h"
 #include "CoverWindow.h"
 #include "Layout.h"
@@ -72,9 +76,8 @@ enum {
 	kMsgClock = 'tick',
 	kMsgRipAgain = 'ripA',
 	kMsgEjected = 'ejcd',
-	kMsgDirectRead = 'dirR',
-	kMsgWarmUp = 'wrmU',
-	kMsgCalibrate = 'calb',
+	kMsgShowLogs = 'shLg',
+	kMsgQuery = 'qury',
 	kMsgApplyLayout = 'lyAp',
 	kMsgModelChosen = 'lyMd',
 	kMsgTargetChosen = 'lyTg',
@@ -479,6 +482,8 @@ MainWindow::MainWindow()
 	fCoverLoading(false),
 	fRipThread(-1),
 	fCancel(false),
+	fTagCheckThread(-1),
+	fTagCheckCancel(false),
 	fClock(NULL),
 	fRipDone(false),
 	fRipStarted(0),
@@ -494,8 +499,8 @@ MainWindow::MainWindow()
 	fLayoutPanel(NULL)
 {
 	fSettings.Load();
+	PruneRipLogs();
 	_BuildLayout();
-	_MarkDriveItems();
 	_UpdateFolders();
 
 	float em = be_plain_font->Size();
@@ -512,6 +517,8 @@ MainWindow::MainWindow()
 	GetLayout()->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 	fVolumes.StartWatching(this);
 	_Scan();
+
+	_StartTagCheck();
 }
 
 
@@ -549,10 +556,7 @@ MainWindow::_BuildLayout()
 		.AddMenu(B_TRANSLATE("Disc"))
 			.AddItem(B_TRANSLATE("Look up Album again"), kMsgScan, 'R')
 			.AddItem(B_TRANSLATE("Eject disc"), kMsgEjectDisc, 'E')
-			.AddItem(B_TRANSLATE("Read directly from the drive"), kMsgDirectRead)
-			.AddItem(B_TRANSLATE("Warm up the drive before ripping"), kMsgWarmUp)
-			.AddSeparator()
-			.AddItem(B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS), kMsgCalibrate)
+			.AddItem(B_TRANSLATE("Show Rip Logs"), kMsgShowLogs)
 		.End();
 
 	BLayoutBuilder::Menu<>(menuBar)
@@ -560,7 +564,11 @@ MainWindow::_BuildLayout()
 			.AddItem(B_TRANSLATE("Indexes and attributes" B_UTF8_ELLIPSIS), kMsgLibrary)
 			.AddItem(B_TRANSLATE("Apply music column layout" B_UTF8_ELLIPSIS),
 				kMsgApplyLayout)
+			.AddItem(B_TRANSLATE("Update tags from attributes" B_UTF8_ELLIPSIS),
+				kMsgOpenTagSync)
 		.End();
+
+	_BuildQueriesMenu(menuBar);
 
 	fArtist = Field("album artist", B_TRANSLATE("Album artist:"), kMsgEdited);
 	fTitle = Field("album", B_TRANSLATE("Album:"), kMsgEdited);
@@ -739,7 +747,7 @@ MainWindow::_BuildLayout()
 	autoTip.SetToFormat(B_TRANSLATE("Rips a newly inserted disc %d seconds after it's "
 		"looked up.\nA click or key press pauses it."), (int)kAutoRipSeconds);
 	fAutoRip->SetToolTip(autoTip.String());
-	fCareful->SetToolTip(B_TRANSLATE("Reads through cdparanoia, compares each track with a "
+	fCareful->SetToolTip(B_TRANSLATE("Reads through paranoia, compares each track with a "
 		"separate read and flags what it can't vouch for.\nMuch slower. It can't catch a "
 		"drive that returns the same wrong audio every time."));
 	fRip = new BButton("rip", B_TRANSLATE("Rip"), new BMessage(kMsgRip));
@@ -891,7 +899,6 @@ MainWindow::MessageReceived(BMessage* message)
 						DriveInfo holder;
 						fDriveName = IdentifyDrive(fDisc.device, holder) == B_OK
 							? holder.Name() : BString();
-						_MarkDriveItems();
 						_SendPreferences();
 					}
 					// a drive that's already turning reads without stalling early on
@@ -950,23 +957,8 @@ MainWindow::MessageReceived(BMessage* message)
 			_ShowPreferences(true);
 			break;
 
-		case kMsgPrefsCalibrate:
-			_ShowCalibration(_PrefsDrive());
-			break;
-
-		case kMsgPrefsDrive:
-			fPrefsDrive = message->GetString("drive", "");
-			_SendPreferences();
-			break;
-
 		case kMsgPrefsChooseModel:
 			_ChooseLayoutFolder(kMsgModelChosen, B_TRANSLATE("Copy layout"));
-			break;
-
-		case kMsgPrefsWarmUp:
-			fSettings.SetWarmUp(_PrefsDrive(), message->GetInt32("be:value", 0) != 0);
-			_MarkDriveItems();
-			_SaveSettings();
 			break;
 
 		case kMsgPrefsApplyNew:
@@ -1281,12 +1273,7 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kMsgCalibrate:
-			_ShowCalibration(_DriveInUse());
-			break;
-
-
-		case kMsgCalibrationSaved:
+		case kMsgDriveOffset:
 		{
 			BString drive = message->GetString("drive", "");
 			fSettings.driveOffsets.RemoveName(drive);
@@ -1302,26 +1289,82 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
-		// the menu and Preferences both change these, and show each other's choice
-		case kMsgDirectRead:
-			fSettings.SetDirectRead(_DriveInUse(),
-				!fSettings.DirectReadFor(_DriveInUse()));
-			_MarkDriveItems();
-			_SaveSettings();
-			_SendPreferences();
-			break;
-
-		case kMsgPrefsDirectRead:
-			fSettings.SetDirectRead(_PrefsDrive(), message->GetInt32("be:value", 0) != 0);
-			_MarkDriveItems();
+		case kMsgDriveOptions:
+		{
+			BString drive = message->GetString("drive", "");
+			if (!drive.IsEmpty()) {
+				fSettings.SetWarmUp(drive, message->GetBool("warm up", false));
+			}
+			bool careful = message->GetBool("careful", false);
+			fCareful->SetValue(careful ? B_CONTROL_ON : B_CONTROL_OFF);
+			fCarefulForNow = false;
+			fSettings.carefulRead = careful;
 			_SaveSettings();
 			break;
+		}
 
-		case kMsgWarmUp:
-			fSettings.SetWarmUp(_DriveInUse(), !fSettings.WarmUpFor(_DriveInUse()));
-			_MarkDriveItems();
+		case kMsgOpenTagSync:
+			_ShowTagSync();
+			break;
+
+		case kMsgTagCheckDone:
+			_TagCheckDone(message);
+			break;
+
+		case kMsgPrefsTagSync:
+			fSettings.tagSync = message->GetInt32("mode", 0);
 			_SaveSettings();
-			_SendPreferences();
+			break;
+
+		case kMsgQuery:
+		{
+			BString predicate = message->GetString("predicate", "");
+			int32 days = message->GetInt32("days", 0);
+			if (days > 0) {
+				// a time is a number to BFS, so the cut-off is worked out now
+				predicate.SetToFormat("Rip:Date>%" B_PRId64,
+					(int64)(time(NULL) - (time_t)days * 86400));
+			}
+			if (predicate.IsEmpty())
+				break;
+			if (!AnyDriveIndexes(predicate)) {
+				// otherwise Tracker opens an empty window with no hint why
+				BAlert* alert = new BAlert("no index", B_TRANSLATE("This search needs the "
+					"indexes for how files were ripped, and no drive has them yet."),
+					B_TRANSLATE("Cancel"), B_TRANSLATE("Indexes and attributes"
+					B_UTF8_ELLIPSIS), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+				alert->SetShortcut(0, B_ESCAPE);
+				if (alert->Go() == 1)
+					_ShowLibrary();
+				break;
+			}
+			entry_ref ref;
+			if (WriteQueryFile(message->GetString("label", "Query"), predicate, ref) == B_OK)
+				OpenInTracker(ref);
+			break;
+		}
+
+		case kMsgShowLogs:
+		{
+			BString folder = RipLogFolder();
+			create_directory(folder.String(), 0755);
+			entry_ref ref;
+			if (get_ref_for_path(folder.String(), &ref) == B_OK) {
+				BMessage open(B_REFS_RECEIVED);
+				open.AddRef("refs", &ref);
+				BMessenger("application/x-vnd.Be-TRAK").SendMessage(&open);
+			}
+			break;
+		}
+
+		case kMsgPrefsCueSheet:
+			fSettings.cueSheet = message->GetInt32("be:value", 0) != 0;
+			_SaveSettings();
+			break;
+
+		case kMsgPrefsAlbumLog:
+			fSettings.albumLog = message->GetInt32("be:value", 0) != 0;
+			_SaveSettings();
 			break;
 
 		case kMsgEjected:
@@ -1379,6 +1422,11 @@ MainWindow::QuitRequested()
 		status_t result;
 		wait_for_thread(fRipThread, &result);
 	}
+	if (fTagCheckThread >= 0) {
+		fTagCheckCancel = true;
+		status_t result;
+		wait_for_thread(fTagCheckThread, &result);
+	}
 	fSettings.frame = Frame();
 	_SaveSettings();
 	return true;
@@ -1406,7 +1454,7 @@ MainWindow::_ShowAbout()
 	};
 	about->AddText(B_TRANSLATE("Thanks to:"), services);
 	const char* software[] = {
-		"cdparanoia, by Monty and Xiph.Org (LGPL 2.1)",
+		"libcdio-paranoia, from cdparanoia by Monty and Xiph.Org (GPL 3)",
 		"TagLib",
 		"LAME, FLAC, FFmpeg and curl",
 		NULL
@@ -2314,28 +2362,15 @@ void
 MainWindow::_ShowPreferences(bool welcome)
 {
 	if (!fPreferencesWindow.IsValid()) {
-		PreferencesWindow* window = new PreferencesWindow(BMessenger(this), welcome);
+		PreferencesWindow* window = new PreferencesWindow(BMessenger(this), welcome,
+			fSettings.driveOffsets, fSettings.offsetSources, fSettings.driveWarmUp,
+			fSettings.warmUp,
+			fSettings.carefulRead);
 		fPreferencesWindow = BMessenger(window);
 		window->Show();
 	}
 	_SendPreferences();
 	fPreferencesWindow.SendMessage(kMsgPrefsShow);
-}
-
-
-void
-MainWindow::_ShowCalibration(const BString& drive)
-{
-	if (!fCalibrationWindow.IsValid()) {
-		CalibrationWindow* window = new CalibrationWindow(BMessenger(this),
-			fSettings.driveOffsets, fSettings.offsetSources);
-		fCalibrationWindow = BMessenger(window);
-		window->Show();
-	}
-	BMessage show(kMsgCalibrationShow);
-	if (!drive.IsEmpty())
-		show.AddString("drive", drive);
-	fCalibrationWindow.SendMessage(&show);
 }
 
 
@@ -2349,23 +2384,13 @@ MainWindow::_SendPreferences()
 		message.AddString("folder", format.folder);
 	message.AddString("layout source", fSettings.layoutSource);
 	message.AddBool("apply layout", fSettings.applyLayout);
+	message.AddBool("cue sheet", fSettings.cueSheet);
+	message.AddInt32("tag sync", fSettings.tagSync);
+	message.AddBool("album log", fSettings.albumLog);
 	message.AddInt32("preferred", fSettings.preferredSource);
 	message.AddBool("gnudb", fSettings.useGnudb);
 	message.AddString("email", fSettings.gnudbEmail);
-	std::vector<DriveInfo> drives = FindOpticalDrives();
-	if (!drives.empty()) {
-		const BString name = _PrefsDrive();
-		for (const DriveInfo& drive : drives)
-			message.AddString("drives", drive.Name());
-		message.AddString("drive", name);
-		message.AddBool("warm up", fSettings.WarmUpFor(name));
-		message.AddBool("direct read", fSettings.DirectReadFor(name));
-		int32 offset;
-		if (fSettings.driveOffsets.FindInt32(name, &offset) == B_OK) {
-			message.AddInt32("offset", offset);
-			message.AddString("offset source", fSettings.offsetSources.GetString(name, ""));
-		}
-	}
+	message.AddBool("careful", fSettings.carefulRead);
 	fPreferencesWindow.SendMessage(&message);
 }
 
@@ -2572,9 +2597,11 @@ MainWindow::_StartRip()
 	DriveInfo ripDrive;
 	const bool knownDrive = IdentifyDrive(current.device, ripDrive) == B_OK;
 	const BString driveName = knownDrive ? ripDrive.Name() : BString();
-	job.directRead = fSettings.DirectReadFor(driveName);
+	job.directRead = true;
 	job.careful = fSettings.carefulRead || again;
 	job.warmUp = fSettings.WarmUpFor(driveName);
+	job.cueSheet = fSettings.cueSheet;
+	job.albumLog = fSettings.albumLog;
 	job.replace = again;
 	if ((job.directRead || job.careful) && knownDrive)
 		job.readOffset = fSettings.driveOffsets.GetInt32(ripDrive.Name(), 0);
@@ -2974,41 +3001,155 @@ MainWindow::_AnimateEnd(const BMessage* message, bool canceled)
 }
 
 
+// Saved Tracker queries about how the music was ripped. Each only finds files on
+// volumes that have the index, and only files ripped by a version that writes it.
 void
-MainWindow::_MarkDriveItems()
+MainWindow::_BuildQueriesMenu(BMenuBar* menuBar)
 {
-	const BString drive = _DriveInUse();
-	BMenuItem* direct = KeyMenuBar()->FindItem(kMsgDirectRead);
-	if (direct != NULL)
-		direct->SetMarked(fSettings.DirectReadFor(drive));
-	BMenuItem* warmUp = KeyMenuBar()->FindItem(kMsgWarmUp);
-	if (warmUp != NULL)
-		warmUp->SetMarked(fSettings.WarmUpFor(drive));
-}
+	BMenu* queries = new BMenu(B_TRANSLATE("Queries"));
+	auto add = [&](BMenu* menu, const char* label, const BString& predicate, int32 days = 0) {
+		BMessage* message = new BMessage(kMsgQuery);
+		message->AddString("label", label);
+		message->AddString("predicate", predicate);
+		if (days > 0)
+			message->AddInt32("days", days);
+		menu->AddItem(new BMenuItem(label, message));
+	};
+	add(queries, B_TRANSLATE("Uncertain rips"), "Rip:Check==\"Uncertain\"");
+	add(queries, B_TRANSLATE("Tracks read only once"), "Rip:Check==\"Single read\"");
+	add(queries, B_TRANSLATE("Tracks where a second read agreed"),
+		"Rip:Check==\"Second read agreed\"");
+	queries->AddSeparatorItem();
+	add(queries, B_TRANSLATE("Read carefully"), "Rip:Method==\"Careful\"");
+	add(queries, B_TRANSLATE("Read directly from the drive"), "Rip:Method==\"Direct\"");
+	add(queries, B_TRANSLATE("Read without offset correction"),
+		"Rip:Method==\"CD file system\"");
+	queries->AddSeparatorItem();
+	add(queries, B_TRANSLATE("Ripped in the last 7 days"), "x", 7);
+	add(queries, B_TRANSLATE("Ripped in the last 30 days"), "x", 30);
 
-
-// the drive holding the disc, or while there's no disc, the first one found
-BString
-MainWindow::_DriveInUse()
-{
-	if (!fDriveName.IsEmpty())
-		return fDriveName;
-	std::vector<DriveInfo> drives = FindOpticalDrives();
-	return drives.empty() ? BString() : drives[0].Name();
-}
-
-
-// the drive Preferences is showing, if it's still there
-BString
-MainWindow::_PrefsDrive()
-{
-	if (!fPrefsDrive.IsEmpty()) {
-		for (const DriveInfo& drive : FindOpticalDrives()) {
-			if (drive.Name() == fPrefsDrive)
-				return fPrefsDrive;
+	// every drive attached now, and every one with an offset saved
+	std::set<BString> drives;
+	for (const DriveInfo& drive : FindOpticalDrives())
+		drives.insert(drive.Name());
+	char* name;
+	type_code type;
+	for (int32 i = 0; fSettings.driveOffsets.GetInfo(B_INT32_TYPE, i, &name, &type) == B_OK; i++)
+		drives.insert(BString(name));
+	if (!drives.empty()) {
+		queries->AddSeparatorItem();
+		BMenu* with = new BMenu(B_TRANSLATE("Ripped with"));
+		for (const BString& drive : drives) {
+			BString quoted(drive);
+			quoted.RemoveAll("\"");
+			BString predicate("Rip:Drive==\"");
+			predicate << quoted << "\"";
+			add(with, drive.String(), predicate);
 		}
+		queries->AddItem(with);
 	}
-	return _DriveInUse();
+
+	BMenuItem* library = menuBar->FindItem(B_TRANSLATE("Library"));
+	if (library != NULL && library->Submenu() != NULL) {
+		library->Submenu()->AddSeparatorItem();
+		library->Submenu()->AddItem(queries);
+	}
+}
+
+
+void
+MainWindow::_ShowTagSync()
+{
+	if (!fTagSyncWindow.IsValid()) {
+		TagSyncWindow* window = new TagSyncWindow(_MusicFolders());
+		fTagSyncWindow = BMessenger(window);
+		window->Show();
+	}
+	fTagSyncWindow.SendMessage(kMsgTagSyncShow);
+}
+
+
+// every format's folder, whether or not that format is being saved just now
+std::vector<BString>
+MainWindow::_MusicFolders() const
+{
+	std::vector<BString> folders;
+	std::set<BString> seen;
+	for (const FormatSettings& format : fSettings.formats) {
+		if (!format.folder.IsEmpty() && BEntry(format.folder.String()).Exists()
+			&& seen.insert(format.folder).second)
+			folders.push_back(format.folder);
+	}
+	return folders;
+}
+
+
+// Once per launch: files whose attributes were edited since the last time, and
+// whether their tags still match. Only ever looks at the folders music is saved in.
+void
+MainWindow::_StartTagCheck()
+{
+	if (fSettings.tagSync == 2) {
+		// never means changes made meanwhile aren't news when it's turned back on
+		fSettings.tagCheckedAt = time(NULL);
+		_SaveSettings();
+		return;
+	}
+	// the first time there's no past to look back on; the window checks everything
+	if (fSettings.tagCheckedAt == 0) {
+		fSettings.tagCheckedAt = time(NULL);
+		_SaveSettings();
+		return;
+	}
+	TagCheckRequest* request = new TagCheckRequest;
+	request->folders = _MusicFolders();
+	if (request->folders.empty()) {
+		delete request;
+		return;
+	}
+	request->since = fSettings.tagCheckedAt;
+	request->apply = fSettings.tagSync == 1;
+	request->minAge = kTagCheckMinAge;
+	request->target = BMessenger(this);
+	request->cancel = &fTagCheckCancel;
+	fTagCheckCancel = false;
+	fTagCheckThread = spawn_thread(TagCheckThread, "tag check", B_LOW_PRIORITY, request);
+	resume_thread(fTagCheckThread);
+}
+
+
+void
+MainWindow::_TagCheckDone(BMessage* message)
+{
+	fTagCheckThread = -1;
+	// a check that was cut short starts from the same time next launch
+	if (!message->GetBool("canceled", false)) {
+		fSettings.tagCheckedAt = (time_t)message->GetInt64("started", time(NULL));
+		_SaveSettings();
+	}
+
+	int32 differing = message->GetInt32("differing", 0);
+	int32 updated = message->GetInt32("updated", 0);
+	if (differing == 0 && updated == 0)
+		return;
+	BString text;
+	if (updated > 0) {
+		text.SetToFormat(B_TRANSLATE("Updated the tags in %d files to match their "
+			"attributes."), (int)updated);
+	} else {
+		text.SetToFormat(B_TRANSLATE("%d files have attributes that differ from their "
+			"tags. Click to update the tags."), (int)differing);
+	}
+	BNotification notification(B_INFORMATION_NOTIFICATION);
+	notification.SetGroup("CD Masher");
+	notification.SetMessageID("tag check");
+	notification.SetTitle(B_TRANSLATE("Tags and attributes"));
+	notification.SetContent(text);
+	if (updated == 0) {
+		notification.SetOnClickApp("application/x-vnd.OJDorson-CDMasher");
+		notification.AddOnClickArg("--update-tags");
+	}
+	notification.Send();
 }
 
 
@@ -3044,6 +3185,7 @@ MainWindow::_SaveSettings()
 	fSettings.ripWhenInserted = fAutoRip->Value() == B_CONTROL_ON;
 	if (!fCarefulForNow)
 		fSettings.carefulRead = fCareful->Value() == B_CONTROL_ON;
+	_SendPreferences();
 	fSettings.columns.MakeEmpty();
 	fTracks->SaveState(&fSettings.columns);
 	fSettings.Save();

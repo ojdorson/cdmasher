@@ -25,17 +25,7 @@
 
 #include "Disc.h"
 
-extern "C" {
-// the C header has a member named "private"
-#define private privateData
-#include "../../cdparanoia/interface/cdda_interface.h"
-#undef private
-typedef void cdrom_paranoia_t;
-#define cdrom_paranoia cdrom_paranoia_t
-#define CDP_COMPILE
-#include "../../cdparanoia/paranoia/cdda_paranoia.h"
-#undef cdrom_paranoia
-}
+#include <cdio/paranoia/paranoia.h>
 
 
 static const int kRetries = 20;
@@ -204,7 +194,7 @@ static std::set<long> sSkipped;		// sectors, counted from the start of the audio
 
 
 static void
-Watch(long position, int what)
+Watch(long position, paranoia_cb_mode_t what)
 {
 	if (what == PARANOIA_CB_SKIP)
 		sSkipped.insert(position / 1176);
@@ -222,7 +212,7 @@ ParanoiaRead(AudioSource& source, const AudioLayout& layout, long first, long co
 {
 	memset(sCallbacks, 0, sizeof(sCallbacks));
 	sDeadline = system_time() + limit;
-	cdrom_drive* drive = OpenParanoiaDrive(source, layout, sCancel);
+	cdrom_drive_t* drive = OpenParanoiaDrive(source, layout, sCancel);
 	cdrom_paranoia_t* paranoia = paranoia_init(drive);
 	// NEVERSKIP would retry a bad sector for ever; skips are counted and failed
 	paranoia_modeset(paranoia, PARANOIA_MODE_FULL ^ PARANOIA_MODE_NEVERSKIP);

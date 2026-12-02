@@ -17,12 +17,13 @@
 #include <Volume.h>
 #include <VolumeRoster.h>
 
-#include "CalibrationWindow.h"
+#include "DrivePage.h"
 #include "DriveInfo.h"
 #include "Indexes.h"
 #include "Process.h"
 #include "Setup.h"
 #include "Sources.h"
+#include "WrappedText.h"
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "PreferencesWindow"
@@ -73,10 +74,10 @@ Heading(const char* text)
 
 
 // a line of explanation
-static BStringView*
+static WrappedText*
 Note(const char* text)
 {
-	return new BStringView(NULL, text);
+	return new WrappedText(text);
 }
 
 
@@ -92,7 +93,9 @@ Value(const char* name)
 }
 
 
-PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome)
+PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
+	const BMessage& offsets, const BMessage& sources, const BMessage& warmUpChoices,
+	bool warmUpDefault, bool careful)
 	:
 	BWindow(BRect(0, 0, 100, 100), B_TRANSLATE("CD Masher preferences"), B_TITLED_WINDOW,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_CLOSE_ON_ESCAPE),
@@ -102,12 +105,13 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome)
 	BTabView* tabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
 	tabs->SetBorder(B_NO_BORDER);
 	tabs->AddTab(_FoldersPage());
-	tabs->AddTab(_DrivePage());
+	fDrivePage = new DrivePage(owner, offsets, sources, warmUpChoices, warmUpDefault, careful);
+	tabs->AddTab(fDrivePage);
 	tabs->AddTab(_LookupPage());
 	tabs->AddTab(_LibraryPage());
 	tabs->AddTab(_ToolsPage());
 
-	BStringView* greeting = Note(B_TRANSLATE("Welcome to CD Masher. Look through these "
+	WrappedText* greeting = Note(B_TRANSLATE("Welcome to CD Masher. Look through these "
 		"tabs before your first rip."));
 	greeting->SetFont(be_bold_font);
 
@@ -133,6 +137,7 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome)
 		if (!IsInstalled(kTools[i].command))
 			tabs->Select(4);
 	}
+	FitWindowToText(this);
 	CenterOnScreen();
 }
 
@@ -160,74 +165,30 @@ PreferencesWindow::_FoldersPage()
 	}
 	grid->SetColumnWeight(1, 10);
 
+	fCueSheet = new BCheckBox("cue sheet", B_TRANSLATE("A cue sheet"),
+		new BMessage(kMsgPrefsCueSheet));
+	fCueSheet->SetTarget(fOwner);
+	fCueSheet->SetToolTip(B_TRANSLATE("Lists the album's tracks in the standard .cue format, "
+		"for players and tools that read one."));
+	fAlbumLog = new BCheckBox("album log", B_TRANSLATE("A short rip log"),
+		new BMessage(kMsgPrefsAlbumLog));
+	fAlbumLog->SetTarget(fOwner);
+	fAlbumLog->SetToolTip(B_TRANSLATE("The drive, the offset and a checksum for each track."));
+
 	BView* page = new BView(B_TRANSLATE("Folders"), 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(Note(B_TRANSLATE("Where each format's files are saved. Albums get their own "
-			"folders inside.")))
-		.Add(Note(B_TRANSLATE("If a folder is missing when you rip, you'll be asked for "
+			"folders inside. If a folder is missing when you rip, you'll be asked for "
 			"one.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(folders)
-		.AddGlue();
-	return page;
-}
-
-
-BView*
-PreferencesWindow::_DrivePage()
-{
-	fDrive = new BMenuField("drive", B_TRANSLATE("Drive:"), new BPopUpMenu(""));
-	// never cut short: where a value came from matters
-	fOffset = new BStringView("offset", "");
-	BButton* advanced = new BButton("calibration", B_TRANSLATE("Drive Calibration" B_UTF8_ELLIPSIS),
-		new BMessage(kMsgPrefsCalibrate));
-	advanced->SetTarget(fOwner);
-	fDirectRead = new BCheckBox("direct read", B_TRANSLATE("Read directly from the drive"),
-		new BMessage(kMsgPrefsDirectRead));
-	fDirectRead->SetTarget(fOwner);
-	fDirectRead->SetToolTip(B_TRANSLATE("Reads the audio from the drive itself, which is "
-		"quicker and reports the pauses and retries that Haiku's CD file system hides.\n"
-		"Off reads through the CD file system."));
-	fWarmUp = new BCheckBox("warm up", B_TRANSLATE("Warm up the drive before ripping"),
-		new BMessage(kMsgPrefsWarmUp));
-	fWarmUp->SetTarget(fOwner);
-	fWarmUp->SetToolTip(B_TRANSLATE("A drive that has been idle can pause for a moment "
-		"as it starts reading.\nThis reads a short stretch from the start of the disc "
-		"first, so those pauses come before the rip."));
-
-	BView* page = new BView(B_TRANSLATE("Drive"), 0);
-	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
-		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(Note(B_TRANSLATE("Each CD drive model starts reading audio a little early or "
-			"late.")))
-		.Add(Note(B_TRANSLATE("The drive offset corrects that, so tracks begin where they "
-			"should.")))
-		.Add(Note(B_TRANSLATE("It doesn't repair read errors. Each drive needs it only "
-			"once.")))
 		.AddStrut(B_USE_DEFAULT_SPACING)
-		.AddGroup(B_HORIZONTAL)
-			.Add(fDrive)
-			.AddGlue()
-		.End()
-		.Add(fOffset)
-		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-			.Add(advanced)
-			.AddGlue()
-		.End()
-		.AddStrut(B_USE_DEFAULT_SPACING)
-		.Add(Note(B_TRANSLATE("Drive Calibration looks the offset up in AccurateRip's public "
-			"drive list, only when you ask,")))
-		.Add(Note(B_TRANSLATE("and lets you check it or type your own.")))
-		.AddStrut(B_USE_DEFAULT_SPACING)
-		.Add(fDirectRead)
-		.Add(Note(B_TRANSLATE("Quicker, and shows the pauses and retries that Haiku's CD "
-			"file system keeps to itself.")))
-		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(fWarmUp)
-		.Add(Note(B_TRANSLATE("Some drives pause at the start of a disc after sitting idle. "
-			"Reading a little first gets those pauses out of the way.")))
+		.Add(Note(B_TRANSLATE("Also save, in each album folder:")))
+		.Add(fCueSheet)
+		.Add(fAlbumLog)
+		.Add(Note(B_TRANSLATE("The full log of every rip is kept in the cache. Disc > Show Rip "
+			"Logs opens it.")))
 		.AddGlue();
 	return page;
 }
@@ -254,8 +215,8 @@ PreferencesWindow::_LookupPage()
 	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(Note(B_TRANSLATE("Where disc details come from. The preferred one is shown "
-			"first when it has a match;")))
-		.Add(Note(B_TRANSLATE("the Source menu in the main window switches between them.")))
+			"first when it has a match; "
+			"the Source menu in the main window switches between them.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fPreferred)
@@ -269,9 +230,9 @@ PreferencesWindow::_LookupPage()
 		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("gnudb")))
 		.Add(Note(B_TRANSLATE("gnudb asks for its user's email with every lookup. Yours is "
-			"sent only to gnudb,")))
-		.Add(Note(B_TRANSLATE("and only while this is checked.")))
-		.Add(Note(B_TRANSLATE("This doesn't change Haiku's own lookup when a disc mounts.")))
+			"sent only to gnudb, "
+			"and only while this is checked. This doesn't change Haiku's own lookup when a "
+			"disc mounts.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(fUseGnudb)
 		.Add(fEmail)
@@ -330,13 +291,25 @@ PreferencesWindow::_LibraryPage()
 		new BMessage(kMsgPrefsApplyNew));
 	fApplyLayout->SetTarget(fOwner);
 
+	BPopUpMenu* tagMenu = new BPopUpMenu("tag sync");
+	const char* tagChoices[] = { B_TRANSLATE("Ask me"), B_TRANSLATE("Update them myself"),
+		B_TRANSLATE("Never") };
+	for (int32 mode = 0; mode < 3; mode++) {
+		BMessage* message = new BMessage(kMsgPrefsTagSync);
+		message->AddInt32("mode", mode);
+		tagMenu->AddItem(new BMenuItem(tagChoices[mode], message));
+	}
+	tagMenu->SetTargetForItems(fOwner);
+	tagMenu->ItemAt(0)->SetMarked(true);
+	fTagSync = new BMenuField("tag sync", B_TRANSLATE("When attributes differ from tags:"),
+		tagMenu);
+
 	BView* page = new BView(B_TRANSLATE("Library"), 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(Heading(B_TRANSLATE("Searching")))
 		.Add(Note(B_TRANSLATE("Indexes let Haiku find your music by artist, album and "
-			"more.")))
-		.Add(Note(B_TRANSLATE("Attributes let Tracker show those details as columns.")))
+			"more. Attributes let Tracker show those details as columns.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(fIndexes)
 		.Add(fAttributes)
@@ -346,10 +319,20 @@ PreferencesWindow::_LibraryPage()
 			.AddGlue()
 		.End()
 		.AddStrut(B_USE_DEFAULT_SPACING)
+		.Add(Heading(B_TRANSLATE("Tags")))
+		.Add(Note(B_TRANSLATE("Attributes you edit in Tracker don't reach the tags inside "
+			"the files. A quiet check after launch finds files where they differ. "
+			"Library > Update tags from attributes does it by hand.")))
+		.AddStrut(B_USE_SMALL_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fTagSync)
+			.AddGlue()
+		.End()
+		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("Tracker layout")))
 		.Add(Note(B_TRANSLATE("Arrange an album folder in Tracker, close its window, then "
-			"copy its layout.")))
-		.Add(Note(B_TRANSLATE("Only folders that hold audio files get it.")))
+			"copy its layout. "
+			"Only folders that hold audio files get it.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fLayout, 10)
@@ -475,40 +458,15 @@ PreferencesWindow::_Update(BMessage* message)
 	fLayout->SetToolTip(layout.String());
 	fApplyLayout->SetEnabled(!source.IsEmpty());
 	fApplyLayout->SetValue(!source.IsEmpty() && message->GetBool("apply layout", true));
-	fWarmUp->SetValue(message->GetBool("warm up", false));
-	fDirectRead->SetValue(message->GetBool("direct read", true));
+	fCueSheet->SetValue(message->GetBool("cue sheet", false));
+	{
+		BMenuItem* mode = fTagSync->Menu()->ItemAt(message->GetInt32("tag sync", 0));
+		if (mode != NULL)
+			mode->SetMarked(true);
+	}
+	fAlbumLog->SetValue(message->GetBool("album log", false));
 
-	BString drive = message->GetString("drive", "");
-	fSelectedDrive = drive;
-	BMenu* drives = fDrive->Menu();
-	drives->RemoveItems(0, drives->CountItems(), true);
-	BString name;
-	for (int32 i = 0; message->FindString("drives", i, &name) == B_OK; i++) {
-		BMessage* chosen = new BMessage(kMsgPrefsDrive);
-		chosen->AddString("drive", name);
-		BMenuItem* item = new BMenuItem(name, chosen);
-		item->SetMarked(name == drive);
-		drives->AddItem(item);
-	}
-	if (drives->CountItems() == 0) {
-		drives->AddItem(new BMenuItem(B_TRANSLATE("No CD drive found"), NULL));
-		fDrive->SetEnabled(false);
-	} else {
-		drives->SetTargetForItems(fOwner);
-		fDrive->SetEnabled(true);
-	}
-	fWarmUp->SetEnabled(!drive.IsEmpty());
-	fDirectRead->SetEnabled(!drive.IsEmpty());
-	BString state;
-	int32 offset;
-	if (message->FindInt32("offset", &offset) == B_OK) {
-		BString from = message->GetString("offset source", "");
-		state.SetToFormat(B_TRANSLATE("Saved: %+d samples, %s."), (int)offset,
-			from.IsEmpty() ? B_TRANSLATE("entered by you") : from.String());
-	} else if (!drive.IsEmpty())
-		state = B_TRANSLATE("No offset saved yet. Drive Calibration can look it up.");
-	fOffset->SetText(state);
-	fOffset->SetToolTip(state.String());
+	fDrivePage->SetCareful(message->GetBool("careful", false));
 }
 
 
@@ -518,6 +476,8 @@ PreferencesWindow::WindowActivated(bool active)
 	// indexes may have changed in another window
 	if (active)
 		_Refresh();
+	else
+		fDrivePage->Commit();
 }
 
 
@@ -529,6 +489,7 @@ PreferencesWindow::QuitRequested()
 			B_TRANSLATE("OK")))->Go(NULL);
 		return false;
 	}
+	fDrivePage->Commit();
 	return true;
 }
 

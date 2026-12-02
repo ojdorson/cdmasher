@@ -86,25 +86,20 @@ Settings::Load()
 	message.FindString("layout source", &layoutSource);
 	applyLayout = message.GetBool("apply layout", true);
 	ejectWhenDone = message.GetBool("eject when done", true);
-	directRead = message.GetBool("direct read", true);
 	carefulRead = message.GetBool("careful read", false);
 	ripWhenInserted = message.GetBool("rip when inserted", false);
 	warmUp = message.GetBool("warm up", false);
+	cueSheet = message.GetBool("cue sheet", false);
+	albumLog = message.GetBool("album log", false);
+	tagSync = message.GetInt32("tag sync", 0);
+	tagCheckedAt = (time_t)message.GetInt64("tag checked at", 0);
 	preferredSource = message.GetInt32("preferred source", 0);
 	useGnudb = message.GetBool("use gnudb", false);
 	gnudbEmail = message.GetString("gnudb email", "");
 	message.FindMessage("drive offsets", &driveOffsets);
 	message.FindMessage("offset sources", &offsetSources);
-	message.FindMessage("drive direct read", &driveDirectRead);
 	message.FindMessage("drive warm up", &driveWarmUp);
 	message.FindMessage("releases", &fReleases);
-}
-
-
-bool
-Settings::DirectReadFor(const BString& drive) const
-{
-	return drive.IsEmpty() ? directRead : driveDirectRead.GetBool(drive.String(), directRead);
 }
 
 
@@ -112,18 +107,6 @@ bool
 Settings::WarmUpFor(const BString& drive) const
 {
 	return drive.IsEmpty() ? warmUp : driveWarmUp.GetBool(drive.String(), warmUp);
-}
-
-
-void
-Settings::SetDirectRead(const BString& drive, bool on)
-{
-	if (drive.IsEmpty()) {
-		directRead = on;
-		return;
-	}
-	driveDirectRead.RemoveName(drive.String());
-	driveDirectRead.AddBool(drive.String(), on);
 }
 
 
@@ -167,16 +150,18 @@ Settings::Save() const
 	message.AddString("layout source", layoutSource);
 	message.AddBool("apply layout", applyLayout);
 	message.AddBool("eject when done", ejectWhenDone);
-	message.AddBool("direct read", directRead);
 	message.AddBool("careful read", carefulRead);
 	message.AddBool("rip when inserted", ripWhenInserted);
 	message.AddBool("warm up", warmUp);
+	message.AddBool("cue sheet", cueSheet);
+	message.AddBool("album log", albumLog);
+	message.AddInt32("tag sync", tagSync);
+	message.AddInt64("tag checked at", tagCheckedAt);
 	message.AddInt32("preferred source", preferredSource);
 	message.AddBool("use gnudb", useGnudb);
 	message.AddString("gnudb email", gnudbEmail);
 	message.AddMessage("drive offsets", &driveOffsets);
 	message.AddMessage("offset sources", &offsetSources);
-	message.AddMessage("drive direct read", &driveDirectRead);
 	message.AddMessage("drive warm up", &driveWarmUp);
 	message.AddMessage("releases", &fReleases);
 

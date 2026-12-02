@@ -19,6 +19,8 @@ struct MusicIndex {
 
 extern const MusicIndex kMusicIndexes[];
 extern const int32 kMusicIndexCount;
+// the most a window needs room for; Indexes.cpp checks the list stays within it
+const int32 kMaxMusicIndexes = 32;
 
 
 enum IndexState {

@@ -14,8 +14,9 @@ mkdir -p "$stage/apps" "$stage/data/deskbar/menu/Applications" \
 cp -a objects.*/CDMasher "$stage/apps/"
 mimeset -f "$stage/apps/CDMasher"
 ln -s ../../../../apps/CDMasher "$stage/data/deskbar/menu/Applications/CD Masher"
-cp README.md LICENSE docs/user-guide.md docs/release-notes.md cdparanoia/COPYING-LGPL \
+cp README.md LICENSE docs/user-guide.md docs/release-notes.md \
 	"$stage/documentation/packages/cdmasher/"
+cp "/boot/system/data/licenses/GNU GPL v3" "$stage/documentation/packages/cdmasher/COPYING-GPL"
 cp packaging/PackageInfo "$stage/.PackageInfo"
 
 version=$(awk '$1 == "version" { print $2; exit }' packaging/PackageInfo)

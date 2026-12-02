@@ -26,9 +26,20 @@ const MusicIndex kMusicIndexes[] = {
 	{ "Audio:AlbumArtist", B_STRING_TYPE, false, true },
 	{ "Audio:Composer", B_STRING_TYPE, false, true },
 	{ "Audio:Track", B_INT32_TYPE, false, true },
-	{ "Audio:Disc", B_INT32_TYPE, false, true }
+	{ "Audio:Disc", B_INT32_TYPE, false, true },
+	// how files were ripped, for the queries in the Library menu. BFS indexes a
+	// time as a 64 bit number, and refuses one typed as a time.
+	{ "Rip:Check", B_STRING_TYPE, false, true },
+	{ "Rip:Method", B_STRING_TYPE, false, true },
+	{ "Rip:Drive", B_STRING_TYPE, false, true },
+	{ "Rip:Offset", B_INT32_TYPE, false, true },
+	{ "Rip:Date", B_INT64_TYPE, false, false },
+	{ "Rip:CRC", B_STRING_TYPE, false, true },
+	{ "Rip:Disc", B_STRING_TYPE, false, true }
 };
 const int32 kMusicIndexCount = sizeof(kMusicIndexes) / sizeof(kMusicIndexes[0]);
+static_assert(sizeof(kMusicIndexes) / sizeof(kMusicIndexes[0]) <= kMaxMusicIndexes,
+	"too many music indexes for the Library window");
 
 
 bool

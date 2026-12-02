@@ -10,7 +10,7 @@
 #include "ParanoiaDrive.h"
 
 
-// Reading through cdparanoia, which rereads and compares overlapping pieces. As
+// Reading through libcdio-paranoia, which rereads and compares overlapping pieces. As
 // it only knows how pieces fit each other, the start and end are then compared
 // with separate reads to confirm where the whole lies. It can also lose its
 // place in silence, so the track is then read once more, plainly, and compared

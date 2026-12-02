@@ -13,21 +13,7 @@
 
 #include "Reader.h"
 
-extern "C" {
-// the C header has a member named "private"
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wwrite-strings"
-#pragma GCC diagnostic ignored "-Wunused-variable"
-#define private privateData
-#include "cdparanoia/interface/cdda_interface.h"
-#undef private
-#pragma GCC diagnostic pop
-typedef void cdrom_paranoia_t;
-#define cdrom_paranoia cdrom_paranoia_t
-#define CDP_COMPILE
-#include "cdparanoia/paranoia/cdda_paranoia.h"
-#undef cdrom_paranoia
-}
+#include <cdio/paranoia/paranoia.h>
 
 
 static const int kParanoiaRetries = 20;
@@ -59,7 +45,7 @@ public:
 		fLast = (system_time() - start) / 1000;
 		if (read)
 			return count;
-		errno = error == B_DEV_NO_MEDIA || error == B_DEV_MEDIA_CHANGED ? ENOMEDIUM : EIO;
+		errno = error == B_DEV_NO_MEDIA || error == B_DEV_MEDIA_CHANGED ? ENODEV : EIO;
 		return -1;
 	}
 
@@ -85,7 +71,7 @@ static thread_local bigtime_t sLastSector;
 
 
 static void
-Watch(long position, int what)
+Watch(long position, paranoia_cb_mode_t what)
 {
 	// paranoia calls often while it struggles with one place
 	if (what == PARANOIA_CB_SKIP || what == PARANOIA_CB_READERR
@@ -273,7 +259,9 @@ CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long first, l
 		return B_BAD_VALUE;
 	const long wanted = before + count + after;
 
-	cdrom_drive* drive = OpenParanoiaDrive(source, layout, cancel);
+	cdrom_drive_t* drive = OpenParanoiaDrive(source, layout, cancel);
+	if (drive == NULL)
+		return B_ERROR;
 	cdrom_paranoia_t* paranoia = paranoia_init(drive);
 	// "never skip" would retry a bad sector for ever; skips are reported instead
 	paranoia_modeset(paranoia, PARANOIA_MODE_FULL ^ PARANOIA_MODE_NEVERSKIP);

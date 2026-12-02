@@ -59,8 +59,8 @@ private:
 			std::atomic<bool>	fCancel;
 
 			BGroupView*			fDriveList;
-			BCheckBox*			fOptional[16];
-			bool				fPresent[16];	// checked only because it exists
+			BCheckBox*			fOptional[kMaxMusicIndexes];
+			bool				fPresent[kMaxMusicIndexes];	// checked only because it exists
 			BStringView*		fAttributeState;
 			BButton*			fAttributeButton;
 			BButton*			fReindex;

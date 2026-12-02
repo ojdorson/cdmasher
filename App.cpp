@@ -1,6 +1,7 @@
 #include <Application.h>
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "MainWindow.h"
 
@@ -15,8 +16,19 @@ public:
 
 	virtual void ReadyToRun()
 	{
-		(new MainWindow())->Show();
+		fWindow = new MainWindow();
+		fWindow->Show();
 	}
+
+	// the notification about tags that differ launches the app with this
+	virtual void ArgvReceived(int32 argc, char** argv)
+	{
+		if (argc > 1 && strcmp(argv[1], "--update-tags") == 0 && fWindow != NULL)
+			fWindow->PostMessage(kMsgOpenTagSync);
+	}
+
+private:
+	MainWindow*	fWindow = NULL;
 };
 
 

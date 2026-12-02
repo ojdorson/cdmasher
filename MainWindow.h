@@ -26,6 +26,11 @@ class BStringView;
 class BTextControl;
 class CoverView;
 class RipAnimation;
+class BMessageRunner;
+
+
+// the notification about tags that differ asks the app to open the window
+const uint32 kMsgOpenTagSync = 'tgSy';
 
 
 class MainWindow : public BWindow {
@@ -79,9 +84,6 @@ private:
 			bool				_CheckIndexes(const RipJob& job);
 			void				_ShowLibrary();
 			void				_ShowPreferences(bool welcome = false);
-			void				_ShowCalibration(const BString& drive);
-			BString				_DriveInUse();
-			BString				_PrefsDrive();
 			void				_SendPreferences();
 			void				_ChooseLayoutFolder(uint32 what, const char* label);
 			void				_CopyLayout(const entry_ref& ref);
@@ -91,7 +93,11 @@ private:
 			void				_RipFinished(BMessage* message);
 			void				_ShowStats();
 			void				_ForgetDone();
-			void				_MarkDriveItems();
+			void				_BuildQueriesMenu(BMenuBar* menuBar);
+			void				_StartTagCheck();
+			void				_TagCheckDone(BMessage* message);
+			void				_ShowTagSync();
+			std::vector<BString> _MusicFolders() const;
 			void				_AnimateRip(const BMessage* message);
 			void				_AnimateEnd(const BMessage* message, bool canceled);
 			void				_EjectAfterRip(const BString& outcome);
@@ -119,6 +125,8 @@ private:
 
 			thread_id			fRipThread;
 			std::atomic<bool>	fCancel;
+			thread_id			fTagCheckThread;
+			std::atomic<bool>	fTagCheckCancel;
 
 			BTextControl*		fArtist;
 			BTextControl*		fTitle;
@@ -139,7 +147,6 @@ private:
 			BMessenger			fLibraryWindow;
 			BMessenger			fPreferencesWindow;
 			bool				fRipAfterFolder = false;	// Rip once it is chosen
-			BMessenger			fCalibrationWindow;
 			BStringView*		fCoverInfo;
 			BMenuField*			fMP3CoverSize;
 			BMenuField*			fLosslessCoverSize;
@@ -182,7 +189,7 @@ private:
 			std::set<int32>		fAgain;
 			BString				fStage;			// of careful reading, while ripping
 			BString				fDriveName;		// the drive the disc is in
-			BString				fPrefsDrive;	// the one Preferences is showing
+			BMessenger			fTagSyncWindow;
 			int32				fStageTrack;
 			bigtime_t			fStageStart;
 			BCheckBox*			fEject;

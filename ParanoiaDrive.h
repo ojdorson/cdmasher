@@ -13,7 +13,7 @@
 class AudioSource {
 public:
 	virtual					~AudioSource() {}
-	// returns the sectors read, or -1 with errno set; ENOMEDIUM gives up at once
+	// returns the sectors read, or -1 with errno set; ENODEV gives up at once
 	virtual	long			Read(int16* buffer, long sector, long count) = 0;
 	virtual	int				LastMilliseconds() const = 0;
 };
@@ -25,11 +25,11 @@ struct AudioLayout {
 };
 
 
-// Makes the cdparanoia drive functions read from source. Setting cancel makes
+// Makes libcdio-paranoia read from source instead of a drive of its own. Setting cancel makes
 // the next read report a missing disc, which paranoia gives up on at once.
-struct cdrom_drive* OpenParanoiaDrive(AudioSource& source, const AudioLayout& layout,
+struct cdrom_drive_s* OpenParanoiaDrive(AudioSource& source, const AudioLayout& layout,
 	const std::atomic<bool>& cancel);
-void CloseParanoiaDrive(struct cdrom_drive* drive);
+void CloseParanoiaDrive(struct cdrom_drive_s* drive);
 
 
 #endif

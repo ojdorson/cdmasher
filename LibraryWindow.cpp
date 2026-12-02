@@ -7,6 +7,7 @@
 #include <Directory.h>
 #include <Entry.h>
 #include <GroupView.h>
+#include <GridLayout.h>
 #include <LayoutBuilder.h>
 #include <Path.h>
 #include <SeparatorView.h>
@@ -16,6 +17,7 @@
 #include <fs_info.h>
 
 #include "Setup.h"
+#include "WrappedText.h"
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "LibraryWindow"
@@ -109,7 +111,15 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 	fStop = new BButton("stop", B_TRANSLATE("Stop"), new BMessage(kMsgStopReindex));
 
 	BString standard;
-	BGroupView* optional = new BGroupView(B_VERTICAL, 0);
+	BGridLayout* grid = new BGridLayout(B_USE_DEFAULT_SPACING, 0);
+	BView* optional = new BView("optional", 0);
+	optional->SetLayout(grid);
+	int32 optionalCount = 0;
+	for (int32 i = 0; i < kMusicIndexCount; i++)
+		optionalCount += kMusicIndexes[i].standard ? 0 : 1;
+	// two columns, read down the first and then the second
+	const int32 rows = (optionalCount + 1) / 2;
+	int32 placed = 0;
 	for (int32 i = 0; i < kMusicIndexCount; i++) {
 		fOptional[i] = NULL;
 		fPresent[i] = false;
@@ -121,9 +131,13 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 		}
 		fOptional[i] = new BCheckBox(kMusicIndexes[i].attribute, kMusicIndexes[i].attribute,
 			new BMessage(kMsgSelection));
-		optional->AddChild(fOptional[i]);
+		// the ones about how files were ripped are what the Queries menu searches
+		if (strncmp(kMusicIndexes[i].attribute, "Rip:", 4) == 0)
+			fOptional[i]->SetValue(B_CONTROL_ON);
+		grid->AddView(fOptional[i], placed / rows, placed % rows);
+		placed++;
 	}
-	standard.Prepend(BString(B_TRANSLATE("Standard indexes:")) << " ");
+	standard.Prepend(BString(B_TRANSLATE("Haiku's default indexes:")) << " ");
 
 	BStringView* drivesTitle = new BStringView(NULL, B_TRANSLATE("Drives"));
 	drivesTitle->SetFont(be_bold_font);
@@ -137,17 +151,16 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 		return view;
 	};
 	auto note = [](const char* text) {
-		return new BStringView(NULL, text);
+		return new WrappedText(text);
 	};
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(title(B_TRANSLATE("Attributes")))
 		.AddGroup(B_VERTICAL, 0)
-			.Add(note(B_TRANSLATE("Haiku already offers Artist, Album, Title, Track, Genre, "
-				"Year and more as columns.")))
-			.Add(note(B_TRANSLATE("CD Masher adds Disc, Album artist, Composer, Release date "
-				"and ISRC.")))
+			.Add(note(B_TRANSLATE("Attributes are details Tracker can show as columns, including "
+				"details about each rip. Choose them from a Tracker window's Attributes "
+				"menu.")))
 		.End()
 		.AddGroup(B_HORIZONTAL)
 			.Add(fAttributeState)
@@ -156,11 +169,11 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 		.End()
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(title(B_TRANSLATE("Indexes")))
-		.Add(note(B_TRANSLATE("Lets searches find music. Each drive has its own.")))
+		.Add(note(B_TRANSLATE("These let searches find music. Each drive has its own.")))
 		.Add(fDriveList)
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(note(standard))
-		.Add(note(B_TRANSLATE("Optional indexes:")))
+		.Add(note(B_TRANSLATE("Optional (recommended):")))
 		.Add(optional)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
@@ -169,10 +182,8 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(title(B_TRANSLATE("Re-index existing files")))
 		.AddGroup(B_VERTICAL, 0)
-			.Add(note(B_TRANSLATE("Only needed when music was already on a drive before an "
-				"index was added.")))
-			.Add(note(B_TRANSLATE("New rips are indexed automatically on drives that have "
-				"the indexes.")))
+			.Add(note(B_TRANSLATE("Only needed for music that was on a drive before its index "
+				"was added. New rips are indexed automatically.")))
 		.End()
 		.AddGroup(B_HORIZONTAL)
 			.Add(fReindex)
@@ -182,6 +193,7 @@ LibraryWindow::LibraryWindow(const BMessenger& owner, const BStringList& skipped
 		.Add(fStatus);
 
 	_FillDrives();
+	FitWindowToText(this);
 	CenterOnScreen();
 }
 

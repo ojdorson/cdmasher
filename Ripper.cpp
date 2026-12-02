@@ -31,6 +31,7 @@
 #include "Layout.h"
 #include "Process.h"
 #include "Reader.h"
+#include "Version.h"
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Ripper"
@@ -291,9 +292,23 @@ EncodeArguments(const RipJob& job, const Track& track, const Output& output,
 }
 
 
+// What the files are told about how they were ripped.
+struct RipFacts {
+	BString	method;
+	BString	check;
+	BString	crc;
+	BString	drive;
+	BString	disc;
+	bool	offsetApplied = false;
+	int32	offset = 0;
+	time_t	date = 0;
+};
+
+
 // Returns false if the volume refused any attribute.
 static bool
-WriteAttributes(const BString& path, const Album& album, const Track& track, Format format)
+WriteAttributes(const BString& path, const Album& album, const Track& track, Format format,
+	const RipFacts& facts)
 {
 	BNode node(path.String());
 	if (node.InitCheck() != B_OK)
@@ -327,6 +342,20 @@ WriteAttributes(const BString& path, const Album& album, const Track& track, For
 	int64 length = track.length;
 	if (node.WriteAttr("Media:Length", B_INT64_TYPE, 0, &length, sizeof(length))
 			!= sizeof(length))
+		complete = false;
+
+	// how the file came to be, apart from what it is
+	text("Rip:Check", facts.check);
+	text("Rip:Method", facts.method);
+	text("Rip:CRC", facts.crc);
+	text("Rip:Drive", facts.drive);
+	text("Rip:Disc", facts.disc);
+	text("Rip:Tool", BString("CD Masher ") << CDMASHER_VERSION);
+	if (facts.offsetApplied && node.WriteAttr("Rip:Offset", B_INT32_TYPE, 0, &facts.offset,
+			sizeof(facts.offset)) != sizeof(facts.offset))
+		complete = false;
+	if (node.WriteAttr("Rip:Date", B_TIME_TYPE, 0, &facts.date, sizeof(facts.date))
+			!= sizeof(facts.date))
 		complete = false;
 
 	static const char* kTypes[] = { "audio/mpeg", "audio/x-flac", "audio/mp4", "audio/mp4",
@@ -603,6 +632,7 @@ struct RipState {
 	std::vector<TrackLog>		logs;
 	std::set<int32>				troubled;	// tracks ordinary reading struggled with
 	std::set<int32>				problems;	// tracks that failed or stayed uncertain
+	time_t						startedAt = 0;
 	std::map<std::pair<int32, int32>, BString> saved;	// by track and format
 	int32						total = 0;
 	int32						ok = 0;
@@ -817,7 +847,27 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 
 	bool attributes = true;
 	if (status == B_OK) {
-		attributes = WriteAttributes(partial, job.album, track, output.format);
+		RipFacts facts;
+		{
+			BAutolock locker(state.lock);
+			const TrackLog& log = state.logs[work.index];
+			facts.method = log.method.StartsWith("careful") ? "Careful"
+				: log.method.StartsWith("directly") ? "Direct" : "CD file system";
+			facts.check = facts.method == "Careful"
+				? (work.uncertain ? "Uncertain" : "Second read agreed") : "Single read";
+			if (log.hasCRC)
+				facts.crc.SetToFormat("%08" B_PRIX32, log.crc);
+		}
+		// the offset only counts when the drive was read directly
+		facts.offsetApplied = facts.method != "CD file system";
+		facts.offset = job.readOffset;
+		facts.disc = job.discID;
+		facts.drive = job.driveName;
+		int32 firmware = facts.drive.FindFirst(", firmware");
+		if (firmware >= 0)
+			facts.drive.Truncate(firmware);
+		facts.date = state.startedAt;
+		attributes = WriteAttributes(partial, job.album, track, output.format, facts);
 		status = BEntry(partial.String()).Rename(path.String(), true);
 	}
 
@@ -968,6 +1018,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	create_directory(work.Path(), 0755);
 
 	RipState state(job, target, cancel);
+	state.startedAt = startedAt;
 	state.cover = PrepareCover(job.coverPath, 0, work.Path(), "cover", cancel);
 	auto sized = [&](int32 edge, const char* name) {
 		if (edge < 0)
@@ -1002,6 +1053,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 
 	bigtime_t readingTime = 0;
 	bool firstRead = true;	// the drive has only just been told to start
+	bigtime_t lastReadEnd = 0;
 	bool warmedUp = false;
 	for (size_t i = 0; i < job.album.tracks.size() && !cancel && !workers.empty(); i++) {
 		const Track& track = job.album.tracks[i];
@@ -1027,12 +1079,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		}
 
 		// wait here while enough tracks are already waiting to be encoded
+		const bigtime_t waitStart = system_time();
 		status_t slot;
 		do {
 			slot = acquire_sem_etc(state.slots, 1, B_RELATIVE_TIMEOUT, 200000);
 		} while ((slot == B_TIMED_OUT || slot == B_INTERRUPTED) && !cancel);
 		if (slot != B_OK)
 			break;
+		const double waited = (system_time() - waitStart) / 1e6;
 
 		TrackWork* pending = new TrackWork;
 		pending->index = i;
@@ -1167,7 +1221,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		}
 		if (!job.careful && !direct && !hidden)
 			status = CopyAudio(track.path, pending->wav, cancel, progress, &pending->hash);
-		readingTime += system_time() - readStart;
+		const bigtime_t readEnd = system_time();
+		readingTime += readEnd - readStart;
+		const double gap = lastReadEnd > 0 ? (readStart - lastReadEnd) / 1e6 : -1;
+		lastReadEnd = readEnd;
 		state.ReadRate(0, false);
 		pending->length = trackSize - kWaveHeader;
 		if (status == B_OK) {
@@ -1177,6 +1234,9 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			BAutolock locker(state.lock);
 			log.crc = crc;
 			log.hasCRC = hasCRC;
+			log.waited = waited;
+			log.gap = gap;
+			log.readTime = (readEnd - readStart) / 1e6;
 			log.method = !job.careful ? (direct ? "directly from the drive"
 					: "through Haiku's CD file system")
 				: pending->uncertain ? "careful, UNCERTAIN (see notes)"

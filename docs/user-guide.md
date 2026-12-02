@@ -15,16 +15,14 @@ Preferences opens by itself the first time. It's also in the App menu. Changes
 take effect right away.
 
 - **Folders:** where each format's files go. Each album gets its own folders
-  inside. If one isn't set, you're asked when you rip.
-- **Drive:** the drive offset corrects where your drive starts reading. "Drive
-  Calibration" fetches AccurateRip's public drive list and lets you check the
-  offset or type your own. It doesn't repair read errors. You can also choose how
-  that drive reads: directly, and with a warm-up read first.
-- **Lookup:** which source to show first, and gnudb. gnudb asks for your email
-  address with every lookup; it's sent only to gnudb, and only while gnudb is on.
-- **Library:** search indexes, the attributes Tracker can show as columns, and a
-  Tracker layout for new album folders.
-- **Tools:** the programs used for encoding and downloads.
+  inside. If one isn't set, you're asked when you rip. You can also have a cue
+  sheet and a short rip log saved in each album folder.
+- **Drive Calibration:** the drive offset corrects where your drive starts reading. "Look up &
+  apply" fetches AccurateRip's public drive list and applies your drive's entry, or you
+  can type your own. It doesn't repair read errors, and the few samples that fall
+  outside the disc's audio are saved as silence. This tab is also where you choose
+  how the drive reads: with a warm-up read first, and carefully (each part reread and
+  compared).
 
 ## Ripping
 
@@ -38,7 +36,7 @@ take effect right away.
    so you can type them when searching. Accented letters are kept.
 4. Choose a lossless format, a lossy format, or both. Check each box you want.
 5. If your drive pauses at the start of a disc, turn on "Warm up the drive before
-   ripping" in Preferences, on the Drive tab.
+   ripping" in Preferences, on the Drive Calibration tab.
 6. Click Rip. If files already exist, you can replace them or skip them. A disc
    beside the format menus fills as it's read. When the rip succeeds, a small
    window there lists the saved files; click it to open their folder.
@@ -66,7 +64,7 @@ separately.
 ## Careful reading
 
 Check "Careful reading" for discs you care most about, or ones that are worn. It
-reads through cdparanoia, confirms where each track starts and ends, then reads
+reads through paranoia, confirms where each track starts and ends, then reads
 the track again and compares. It takes much longer. A track it can't confirm is
 saved, marked Uncertain, and the disc isn't ejected.
 
@@ -74,10 +72,42 @@ If ordinary reading has trouble (a failure, retries or long pauses), CD Masher
 offers to rip those tracks, or the whole rip, again with Careful reading. That
 replaces their files. If you stopped the rip, it offers just the problem tracks.
 
-## Rip logs
+## Rip logs and cue sheets
 
-Each album folder gets a dated log listing its files, how each track was read, a
-CRC-32 of the audio, and any problems.
+Every rip is logged in full in CD Masher's cache folder: how each track was read, a
+CRC-32 of the audio, any pauses or retries, and how long reading waited for the
+encoders. Disc > Show Rip Logs opens the folder. Logs of clean rips are cleared after
+30 days; logs that mention trouble are kept for a year.
+
+Preferences > Folders can also save a cue sheet, and a short rip log with each
+track's checksum, in every album folder. A cue sheet can't number a hidden track
+before track 1, so it only mentions it.
+
+## How each file was ripped
+
+Besides the tags, each file gets attributes that begin with `Rip:` and say how it
+was ripped, such as whether a second read agreed. Library > Indexes and attributes
+adds them to Haiku, so Tracker can show them as columns and Find can search them,
+and adds indexes for them, checked by default. The Library > Queries menu searches
+them: uncertain rips, how tracks were read, when they were ripped, and which drive
+read them. A query only finds files on drives that have the indexes, ripped by a
+version that writes the attributes.
+
+## Updating tags from attributes
+
+Changes you make to a file's attributes in Tracker, such as a title or a genre, don't
+reach the tags inside the file. Library > Update tags from attributes copies them in,
+for MP3, Apple Lossless, AAC, FLAC, Ogg Vorbis and Opus files in all your music folders
+and the folders in them, or in one folder you choose instead. Check shows how many files would change; Update tags changes
+them. Only tags that differ from an attribute are touched, nothing is removed, and
+covers and other tags stay as they are. It changes the files themselves, so keep a copy
+of anything you'd hate to lose.
+
+A short while after CD Masher starts, it also checks the folders your music is saved
+in for files whose attributes you edited since the last check, and tells you if their
+tags differ. It only looks at file information, never opens audio files for this,
+and stops if you start a rip. Preferences > Library can make it update the tags by
+itself, or turn the check off.
 
 ## Finding your music
 
@@ -91,9 +121,6 @@ copy its layout in Preferences. Only folders that hold audio files get a layout.
 ## Disc menu
 
 - Look up again
-- Read directly from the drive: on by default. Off, tracks are copied through
-  Haiku's CD file system, and the drive offset isn't applied.
-- Drive Calibration
 
 ## Feedback
 

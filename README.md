@@ -24,11 +24,13 @@ See the [user guide](docs/user-guide.md) and the
   requires and which is sent only to it.
 - Encodes FLAC, Apple Lossless and one lossy format (MP3, AAC, Ogg Vorbis or Opus)
   from a single read, each format with its own folder setting
-- Saves a rip log in each album folder, with a CRC-32 of every track read
+- Keeps a full log of every rip in the cache, and can save a cue sheet and a short
+  rip log in each album folder
+- Records how each file was ripped in `Rip:` attributes, which Tracker and Find can use
 - Writes tags and file attributes, and checks every file after encoding
 - Adds the music indexes a drive is missing and re-indexes existing files
 
-Rips are read straight from the drive by default. Careful reading adds error
+Rips are read straight from the drive. Careful reading adds error
 checking; rips aren't compared with AccurateRip or any other database.
 
 ## Screenshots
@@ -56,15 +58,16 @@ To make a package, run `packaging/make-package.sh` on Haiku.
 
 ## Careful reading
 
-Uses the paranoia library from cdparanoia III 10.2 by Monty and Xiph.Org, in
-`cdparanoia/`, unmodified and under the LGPL 2.1 (`cdparanoia/COPYING-LGPL`).
-`ParanoiaDrive.cpp` takes the place of its drive interface. Its tests are in
-`tools/paranoia-test/`.
+Uses libcdio-paranoia (the `libcdio_paranoia` package), a maintained fork of
+Monty and Xiph.Org's cdparanoia. Haiku has no libcdio driver for audio drives, so
+`ParanoiaDrive.cpp` points the library at CD Masher's own reads. Its tests are in
+`tools/paranoia-test/`. To build, install `libcdio_paranoia_devel`.
 
 ## License and credit
 
-CD Masher is released under the MIT License (see `LICENSE`). The cdparanoia
-library in `cdparanoia/` keeps its own license, the LGPL 2.1.
+CD Masher's source is released under the MIT License (see `LICENSE`). It links
+libcdio and libcdio-paranoia, which are under the GNU GPL v3, so the built
+program and its package are distributed under the GPL v3 as well.
 
 If you build on CD Masher, I'd appreciate a credit line in your About window with
 a link to <https://github.com/ojdorson/cdmasher>. This is a request, not a

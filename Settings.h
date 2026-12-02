@@ -23,9 +23,7 @@ public:
 			void				Load();
 			void				Save() const;
 			// the drive's own choice, or the general one while it has none
-			bool				DirectReadFor(const BString& drive) const;
 			bool				WarmUpFor(const BString& drive) const;
-			void				SetDirectRead(const BString& drive, bool on);
 			void				SetWarmUp(const BString& drive, bool on);
 
 			BString				ChosenRelease(const BString& discID) const;
@@ -47,17 +45,19 @@ public:
 			BString				layoutSource;	// folder it was copied from
 			bool				applyLayout = true;
 			bool				ejectWhenDone = true;
-			bool				directRead = true;	// test
 			bool				carefulRead = false;
 			bool				ripWhenInserted = false;
 			bool				warmUp = false;		// read ahead of a rip, to wake the drive
+			bool				cueSheet = false;	// in each album folder
+			bool				albumLog = false;	// likewise, a short rip log
+			int32				tagSync = 0;		// 0 ask, 1 update by itself, 2 never
+			time_t				tagCheckedAt = 0;	// attributes edited after this are new
 			int32				preferredSource = 0;	// a LookupSource
 			bool				useGnudb = false;
 			BString				gnudbEmail;		// sent to gnudb, and nowhere else
 			BMessage			driveOffsets;		// read offset in samples, per drive
 			BMessage			offsetSources;		// where each came from
-			BMessage			driveDirectRead;	// per drive; the flags above are for
-			BMessage			driveWarmUp;		// a drive that has no choice saved yet
+			BMessage			driveWarmUp;		// a drive that has no choice saved uses warmUp
 			BRect				frame;
 
 private:
