@@ -1,0 +1,841 @@
+#include "Lookup.h"
+
+#include <Autolock.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <FormattingConventions.h>
+#include <Locale.h>
+#include <Locker.h>
+#include <LocaleRoster.h>
+#include <FindDirectory.h>
+#include <Message.h>
+#include <functional>
+#include <string>
+#include <dirent.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <OS.h>
+#include <Path.h>
+
+#include <private/shared/Json.h>
+
+#if __has_include("DiscogsKey.h")
+#	include "DiscogsKey.h"
+#else
+static const char* const kDiscogsKey = "";
+static const char* const kDiscogsSecret = "";
+#endif
+#include "Process.h"
+#include "Version.h"
+
+
+// MusicBrainz asks apps to say who to contact; the cover archive is theirs too
+static const char* kUserAgent = CDMASHER_AGENT " ( development@thedorsons.com )";
+// and asks for no more than one request a second
+static const bigtime_t kMusicBrainzGap = 1100000;
+static const int kAttempts = 6;
+
+
+// Holds a MusicBrainz request back until it's been long enough since the last,
+// whichever thread made it.
+static void
+WaitForMusicBrainz()
+{
+	static BLocker sLock("musicbrainz");
+	static bigtime_t sNext = 0;
+	BAutolock locker(sLock);
+	bigtime_t now = system_time();
+	if (now < sNext)
+		snooze(sNext - now);
+	sNext = system_time() + kMusicBrainzGap;
+}
+
+
+static BLocker sTokenLock("discogs token");
+static BString sDiscogsToken;
+
+
+bool
+DiscogsHasOwnKey()
+{
+	return kDiscogsKey[0] != '\0';
+}
+
+
+bool
+DiscogsReady()
+{
+	BAutolock locker(sTokenLock);
+	return !sDiscogsToken.IsEmpty() || kDiscogsKey[0] != '\0';
+}
+
+
+void
+SetDiscogsToken(const BString& token)
+{
+	BAutolock locker(sTokenLock);
+	sDiscogsToken = token;
+}
+
+
+// Answers from the services are kept for a day, so asking again (another format, a second try,
+// or the Deskbar item having asked as the disc went in) needs no network. Only answers
+// that were wanted whole are kept, never failures or pictures.
+static const time_t kAnswerLifetime = 24 * 60 * 60;
+
+
+static bool
+AnswerPath(const BString& url, BString& path)
+{
+	BPath cache;
+	if (find_directory(B_USER_CACHE_DIRECTORY, &cache) != B_OK)
+		return false;
+	cache.Append("CDMasher/answers");
+	create_directory(cache.Path(), 0755);
+	path = cache.Path();
+	path << "/" << (uint64)std::hash<std::string>()(std::string(url.String()));
+	return true;
+}
+
+
+static bool
+ReadAnswer(const BString& url, BString& body)
+{
+	BString path;
+	struct stat st;
+	if (!AnswerPath(url, path) || stat(path.String(), &st) != 0
+			|| time(NULL) - st.st_mtime > kAnswerLifetime)
+		return false;
+	FILE* file = fopen(path.String(), "rb");
+	if (file == NULL)
+		return false;
+	body = "";
+	char buffer[16384];
+	size_t bytes;
+	while ((bytes = fread(buffer, 1, sizeof(buffer), file)) > 0)
+		body.Append(buffer, bytes);
+	fclose(file);
+	// the address comes first, in case two addresses ever share a name
+	const int32 line = body.FindFirst('\n');
+	if (line < 0 || body.Compare(url.String(), line) != 0 || line != url.Length()) {
+		body = "";
+		return false;
+	}
+	body.Remove(0, line + 1);
+	return true;
+}
+
+
+// Old answers are of no use, so the first write of a session clears them out.
+static void
+PruneAnswers(const BString& file)
+{
+	static bool pruned = false;
+	if (pruned)
+		return;
+	pruned = true;
+	BString folder(file);
+	folder.Truncate(folder.FindLast('/'));
+	DIR* directory = opendir(folder.String());
+	if (directory == NULL)
+		return;
+	while (dirent* entry = readdir(directory)) {
+		BString path(folder);
+		path << "/" << entry->d_name;
+		struct stat st;
+		if (stat(path.String(), &st) == 0 && S_ISREG(st.st_mode)
+				&& time(NULL) - st.st_mtime > kAnswerLifetime)
+			unlink(path.String());
+	}
+	closedir(directory);
+}
+
+
+static void
+WriteAnswer(const BString& url, const BString& body)
+{
+	BString path;
+	if (!AnswerPath(url, path))
+		return;
+	PruneAnswers(path);
+	BString temporary(path);
+	temporary << ".part";
+	FILE* file = fopen(temporary.String(), "wb");
+	if (file == NULL)
+		return;
+	fwrite(url.String(), 1, url.Length(), file);
+	fputc('\n', file);
+	fwrite(body.String(), 1, body.Length(), file);
+	if (fclose(file) == 0)
+		rename(temporary.String(), path.String());
+	else
+		unlink(temporary.String());
+}
+
+
+static status_t
+Fetch(const BString& url, const char* output, BString& body, const char* timeout = "30")
+{
+	if (output == NULL && ReadAnswer(url, body))
+		return B_OK;
+
+	std::vector<BString> arguments = { "curl", "--silent", "--location", "--max-time", timeout,
+		"--user-agent", kUserAgent, "--write-out", "%{stderr}%{http_code}", url };
+	// Discogs wants its token on pictures too
+	if (url.FindFirst("discogs.com") >= 0) {
+		BAutolock locker(sTokenLock);
+		if (!sDiscogsToken.IsEmpty()) {
+			arguments.insert(arguments.begin() + 1, { "--header",
+				BString("Authorization: Discogs token=") << sDiscogsToken });
+		} else if (kDiscogsKey[0] != '\0') {
+			arguments.insert(arguments.begin() + 1, { "--header",
+				BString("Authorization: Discogs key=") << kDiscogsKey << ", secret="
+					<< kDiscogsSecret });
+		}
+	}
+	if (output != NULL) {
+		arguments.push_back("--output");
+		arguments.push_back(output);
+	}
+
+	for (int attempt = 0; attempt < kAttempts; attempt++) {
+		if (url.StartsWith("https://musicbrainz.org/"))
+			WaitForMusicBrainz();
+		body = "";
+		BString code;
+		status_t status = RunProcess(arguments, [&](const void* data, size_t size) {
+			body.Append((const char*)data, size);
+		}, &code, NULL);
+		if (status == B_OK && code == "200") {
+			if (output == NULL)
+				WriteAnswer(url, body);
+			return B_OK;
+		}
+		if (code == "404")
+			return B_ENTRY_NOT_FOUND;
+		if (code != "503" && code != "429")
+			return B_IO_ERROR;
+		// the service asks clients to back off
+		if (attempt + 1 < kAttempts)
+			snooze((attempt + 1) * 2000000LL);
+	}
+	return B_BUSY;
+}
+
+
+static BString
+String(const BMessage& message, const char* name)
+{
+	BString value;
+	message.FindString(name, &value);
+	return PlainPunctuation(value);
+}
+
+
+static BMessage
+Object(const BMessage& message, const char* name)
+{
+	BMessage value;
+	message.FindMessage(name, &value);
+	return value;
+}
+
+
+static std::vector<BMessage>
+Array(const BMessage& message, const char* name)
+{
+	std::vector<BMessage> items;
+	BMessage array = Object(message, name);
+	for (int32 i = 0;; i++) {
+		BString key;
+		key << i;
+		BMessage item;
+		if (array.FindMessage(key.String(), &item) != B_OK)
+			break;
+		items.push_back(item);
+	}
+	return items;
+}
+
+
+static BString
+ArtistCredit(const BMessage& message, BString* firstID = NULL)
+{
+	BString credit;
+	for (const BMessage& part : Array(message, "artist-credit")) {
+		credit << String(part, "name") << String(part, "joinphrase");
+		if (firstID != NULL && firstID->IsEmpty())
+			*firstID = String(Object(part, "artist"), "id");
+	}
+	return credit;
+}
+
+
+// MusicBrainz keeps a hidden track apart from the numbered ones, as "pregap".
+static size_t
+ListedTracks(const Disc& disc)
+{
+	return disc.info.tracks.size() - (HasHiddenTrack(disc.info.tracks) ? 1 : 0);
+}
+
+
+static bool
+FindMedium(const std::vector<BMessage>& media, const Disc& disc, BMessage& found)
+{
+	for (const BMessage& medium : media) {
+		for (const BMessage& entry : Array(medium, "discs")) {
+			if (String(entry, "id") == disc.id) {
+				found = medium;
+				return true;
+			}
+		}
+	}
+	// a fuzzy match has no disc ID to go by
+	for (const BMessage& medium : media) {
+		if (Array(medium, "tracks").size() == ListedTracks(disc)) {
+			found = medium;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+void
+RankByDisc(std::vector<Album>& releases, const BString& barcode)
+{
+	BFormattingConventions conventions;
+	BString country;
+	if (BLocale::Default()->GetFormattingConventions(&conventions) == B_OK)
+		country = conventions.CountryCode();
+	RankReleases(releases, country, barcode);
+}
+
+
+status_t
+LookUpReleases(const Disc& disc, std::vector<Album>& releases)
+{
+	BString url("https://musicbrainz.org/ws/2/discid/");
+	url << disc.id << "?toc=" << disc.toc
+		<< "&fmt=json&inc=artist-credits+recordings+labels+release-groups";
+
+	BString body;
+	status_t status = Fetch(url, NULL, body);
+	if (status != B_OK)
+		return status;
+
+	BMessage reply;
+	status = BPrivate::BJson::Parse(body, reply);
+	if (status != B_OK)
+		return status;
+
+	for (const BMessage& release : Array(reply, "releases")) {
+		std::vector<BMessage> media = Array(release, "media");
+		BMessage medium;
+		if (!FindMedium(media, disc, medium))
+			continue;
+		std::vector<BMessage> tracks = Array(medium, "tracks");
+		if (tracks.size() != ListedTracks(disc))
+			continue;
+
+		Album album = disc.info;
+		album.releaseID = String(release, "id");
+		album.title = String(release, "title");
+		album.artist = ArtistCredit(release, &album.artistID);
+		album.releaseDate = String(release, "date");
+		album.country = String(release, "country");
+		album.barcode = String(release, "barcode");
+		album.official = String(release, "status") == "Official";
+		album.exactDisc = false;
+		for (const BMessage& entry : Array(medium, "discs"))
+			album.exactDisc = album.exactDisc || String(entry, "id") == disc.id;
+
+		BMessage group = Object(release, "release-group");
+		album.releaseGroupID = String(group, "id");
+		BString first = String(group, "first-release-date");
+		if (first.Length() >= 4)
+			first.CopyInto(album.year, 0, 4);
+
+		std::vector<BMessage> labels = Array(release, "label-info");
+		if (!labels.empty()) {
+			album.label = String(Object(labels[0], "label"), "name");
+			album.catalog = String(labels[0], "catalog-number");
+		}
+
+		Object(release, "cover-art-archive").FindBool("front", &album.hasCover);
+
+		double position = 1;
+		medium.FindDouble("position", &position);
+		album.disc = (int32)position;
+		album.discCount = media.size();
+		album.compilation = album.artist == "Various Artists";
+
+		const size_t unlisted = album.tracks.size() - tracks.size();
+		auto fill = [&](Track& track, const BMessage& entry) {
+			track.title = String(entry, "title");
+			track.artist = ArtistCredit(entry, &track.artistID);
+			track.trackID = String(entry, "id");
+			track.recordingID = String(Object(entry, "recording"), "id");
+			if (track.artist.IsEmpty())
+				track.artist = album.artist;
+		};
+		for (size_t i = 0; i < tracks.size(); i++)
+			fill(album.tracks[unlisted + i], tracks[i]);
+		if (unlisted > 0) {
+			BMessage pregap = Object(medium, "pregap");
+			if (!String(pregap, "title").IsEmpty())
+				fill(album.tracks[0], pregap);
+			else
+				album.tracks[0].artist = album.artist;
+		}
+		releases.push_back(album);
+	}
+	RankByDisc(releases, disc.barcode);
+	return releases.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+// Composers belong to the works a recording is a performance of.
+static BString
+Composers(const BMessage& recording)
+{
+	BString composers;
+	BString writers;
+	for (const BMessage& performance : Array(recording, "relations")) {
+		for (const BMessage& credit : Array(Object(performance, "work"), "relations")) {
+			BString type = String(credit, "type");
+			BString* list = type == "composer" ? &composers
+				: type == "writer" ? &writers : NULL;
+			BString name = String(Object(credit, "artist"), "name");
+			if (list == NULL || name.IsEmpty())
+				continue;
+			BString wrapped = BString(", ") << *list << ", ";
+			if (wrapped.FindFirst(BString(", ") << name << ", ") >= 0)
+				continue;
+			if (!list->IsEmpty())
+				*list << ", ";
+			*list << name;
+		}
+	}
+	return composers.IsEmpty() ? writers : composers;
+}
+
+
+status_t
+FetchCredits(const BString& releaseID, int32 disc, std::vector<Track>& tracks)
+{
+	BString url("https://musicbrainz.org/ws/2/release/");
+	url << releaseID << "?fmt=json&inc=recordings+isrcs+artist-rels+work-rels"
+		"+recording-level-rels+work-level-rels";
+
+	BString body;
+	status_t status = Fetch(url, NULL, body, "60");
+	if (status != B_OK)
+		return status;
+	BMessage reply;
+	status = BPrivate::BJson::Parse(body, reply);
+	if (status != B_OK)
+		return status;
+
+	for (const BMessage& medium : Array(reply, "media")) {
+		double position = 0;
+		medium.FindDouble("position", &position);
+		std::vector<BMessage> entries = Array(medium, "tracks");
+		const size_t first = HasHiddenTrack(tracks) ? 1 : 0;
+		if ((int32)position != disc || entries.size() != tracks.size() - first)
+			continue;
+		auto fill = [&](Track& track, const BMessage& entry) {
+			BMessage recording = Object(entry, "recording");
+			track.composer = Composers(recording);
+			track.isrc = String(Object(recording, "isrcs"), "0");
+			track.recordingID = String(recording, "id");
+			track.trackID = String(entry, "id");
+		};
+		for (size_t i = 0; i < entries.size(); i++)
+			fill(tracks[first + i], entries[i]);
+		if (first > 0)
+			fill(tracks[0], Object(medium, "pregap"));
+		return B_OK;
+	}
+	return B_ENTRY_NOT_FOUND;
+}
+
+
+static BString
+CoverCacheName(const BString& id)
+{
+	// a web address stands for a cover found elsewhere
+	if (!id.StartsWith("http"))
+		return id;
+	BString name("web-");
+	name << (uint64)std::hash<std::string>()(std::string(id.String()));
+	return name;
+}
+
+
+status_t
+FetchCover(const BString& releaseID, BString& path)
+{
+	BPath cache;
+	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &cache);
+	if (status != B_OK)
+		return status;
+	cache.Append("CDMasher/covers");
+	create_directory(cache.Path(), 0755);
+
+	// a picture already in the album folder is used where it is
+	if (releaseID.StartsWith("/")) {
+		path = releaseID;
+		return BEntry(path.String()).Exists() ? B_OK : B_ENTRY_NOT_FOUND;
+	}
+
+	path = cache.Path();
+	path << "/" << CoverCacheName(releaseID) << ".original";
+	if (BEntry(path.String()).Exists())
+		return B_OK;
+
+	BString partial(path);
+	partial << "." << find_thread(NULL) << ".part";
+	BString url;
+	if (releaseID.StartsWith("http"))
+		url = releaseID;
+	else
+		url << "https://coverartarchive.org/release/" << releaseID << "/front";
+	BString unused;
+	status = Fetch(url, partial.String(), unused, "120");
+	if (status == B_OK)
+		status = BEntry(partial.String()).Rename(path.String(), true);
+	if (status != B_OK)
+		BEntry(partial.String()).Remove();
+	return status;
+}
+
+
+// letters and digits only, lower case, for comparing names loosely
+static BString
+Loose(const BString& text)
+{
+	BString result;
+	for (int32 i = 0; i < text.Length(); i++) {
+		unsigned char c = text[i];
+		if (isalnum(c))
+			result << (char)tolower(c);
+		else if (c >= 0x80)
+			result << (char)c;
+	}
+	return result;
+}
+
+
+static bool
+Similar(const BString& found, const BString& wanted)
+{
+	BString a = Loose(found);
+	BString b = Loose(wanted);
+	if (a.IsEmpty() || b.IsEmpty())
+		return false;
+	return a.FindFirst(b) >= 0 || b.FindFirst(a) >= 0;
+}
+
+
+static BString
+Encoded(const BString& text)
+{
+	BString result;
+	for (int32 i = 0; i < text.Length(); i++) {
+		unsigned char c = text[i];
+		if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
+			result << (char)c;
+		else {
+			char hex[4];
+			snprintf(hex, sizeof(hex), "%%%02X", c);
+			result << hex;
+		}
+	}
+	return result;
+}
+
+
+static BString
+Raw(const BMessage& message, const char* name)
+{
+	BString value;
+	message.FindString(name, &value);
+	return value;
+}
+
+
+CoverHits
+FindCovers(const BString& artist, const BString& album, bool iTunes, bool deezer,
+	bool discogs)
+{
+	CoverHits hits;
+	if (album.IsEmpty())
+		return hits;
+	if (iTunes) {
+		BString url("https://itunes.apple.com/search?media=music&entity=album&limit=6&term=");
+		url << Encoded(BString(artist) << " " << album);
+		BString body;
+		BMessage reply;
+		if (Fetch(url, NULL, body) == B_OK && BPrivate::BJson::Parse(body, reply) == B_OK) {
+			for (const BMessage& result : Array(reply, "results")) {
+				BString small = Raw(result, "artworkUrl100");
+				if (small.IsEmpty() || !Similar(Raw(result, "collectionName"), album)
+						|| !Similar(Raw(result, "artistName"), artist))
+					continue;
+				// the same picture, as large as the service will give
+				small.ReplaceLast("100x100bb", "1200x1200bb");
+				hits.itunes.push_back({ small, BString("iTunes: ")
+					<< Raw(result, "collectionName") });
+			}
+		}
+	}
+	if (deezer) {
+		BString query("artist:\"");
+		query << artist << "\" album:\"" << album << "\"";
+		BString url("https://api.deezer.com/search/album?limit=6&q=");
+		url << Encoded(query);
+		BString body;
+		BMessage reply;
+		if (Fetch(url, NULL, body) == B_OK && BPrivate::BJson::Parse(body, reply) == B_OK) {
+			for (const BMessage& result : Array(reply, "data")) {
+				BString cover = Raw(result, "cover_xl");
+				if (cover.IsEmpty() || !Similar(Raw(result, "title"), album)
+						|| !Similar(Raw(Object(result, "artist"), "name"), artist))
+					continue;
+				hits.deezer.push_back({ cover, BString("Deezer: ") << Raw(result, "title") });
+			}
+		}
+	}
+	if (discogs && DiscogsReady()) {
+		BString url("https://api.discogs.com/database/search?type=release&per_page=6"
+			"&artist=");
+		url << Encoded(artist) << "&release_title=" << Encoded(album);
+		BString body;
+		BMessage reply;
+		if (Fetch(url, NULL, body) == B_OK && BPrivate::BJson::Parse(body, reply) == B_OK) {
+			for (const BMessage& result : Array(reply, "results")) {
+				BString cover = Raw(result, "cover_image");
+				if (cover.IsEmpty() || cover.FindFirst("spacer.gif") >= 0
+						|| !Similar(Raw(result, "title"), album))
+					continue;
+				BString label("Discogs: ");
+				label << Raw(result, "title");
+				BString year = Raw(result, "year");
+				BString country = Raw(result, "country");
+				if (!year.IsEmpty() || !country.IsEmpty()) {
+					label << " (" << country << (country.IsEmpty() || year.IsEmpty() ? "" : " ")
+						<< year << ")";
+				}
+				hits.discogs.push_back({ cover, label });
+			}
+		}
+	}
+	return hits;
+}
+
+
+// ---- Discogs as a source of album details
+
+static BString
+Number(const BMessage& message, const char* name)
+{
+	BString text;
+	int32 small;
+	int64 big;
+	double real;
+	if (message.FindString(name, &text) == B_OK)
+		return text;
+	if (message.FindInt32(name, &small) == B_OK)
+		text << small;
+	else if (message.FindInt64(name, &big) == B_OK)
+		text << (int64)big;
+	else if (message.FindDouble(name, &real) == B_OK)
+		text << (int64)real;
+	return text;
+}
+
+
+static std::vector<BString>
+Strings(const BMessage& message, const char* name)
+{
+	std::vector<BString> items;
+	const BMessage array = Object(message, name);
+	for (int32 i = 0;; i++) {
+		BString key, item;
+		key << i;
+		if (array.FindString(key.String(), &item) != B_OK)
+			break;
+		items.push_back(item);
+	}
+	return items;
+}
+
+
+// Discogs tells artists of the same name apart as "Name (2)"
+static BString
+PlainName(BString name)
+{
+	int32 open = name.FindLast(" (");
+	if (open > 0 && name.EndsWith(")")) {
+		bool digits = name.Length() - open > 3;
+		for (int32 i = open + 2; i < name.Length() - 1; i++)
+			digits = digits && isdigit((unsigned char)name[i]);
+		if (digits)
+			name.Truncate(open);
+	}
+	if (name.EndsWith("*"))
+		name.Truncate(name.Length() - 1);
+	return name;
+}
+
+
+static BString
+JoinedArtists(const BMessage& message)
+{
+	BString joined;
+	for (const BMessage& artist : Array(message, "artists")) {
+		BString name = Raw(artist, "anv");
+		if (name.IsEmpty())
+			name = PlainName(Raw(artist, "name"));
+		BString join = Raw(artist, "join");
+		joined << name;
+		if (join == ",")
+			joined << ", ";
+		else if (!join.IsEmpty())
+			joined << " " << join << " ";
+	}
+	return joined;
+}
+
+
+static bool
+ParseDiscogsRelease(const BMessage& release, int32 trackCount, Album& album)
+{
+	std::vector<BMessage> entries;
+	for (const BMessage& entry : Array(release, "tracklist")) {
+		if (Raw(entry, "type_") == "track")
+			entries.push_back(entry);
+	}
+	if ((int32)entries.size() != trackCount || trackCount == 0)
+		return false;
+
+	album.title = Raw(release, "title");
+	album.artist = JoinedArtists(release);
+	album.year = Number(release, "year");
+	album.releaseDate = Raw(release, "released");
+	album.country = Raw(release, "country");
+	album.releaseID = BString("discogs:") << Number(release, "id");
+	std::vector<BString> genres = Strings(release, "genres");
+	std::vector<BString> styles = Strings(release, "styles");
+	// the style says more than the broad genre
+	if (!styles.empty())
+		album.genre = styles[0];
+	else if (!genres.empty())
+		album.genre = genres[0];
+	for (const BMessage& label : Array(release, "labels")) {
+		album.label = PlainName(Raw(label, "name"));
+		album.catalog = Raw(label, "catno");
+		break;
+	}
+	for (const BMessage& identifier : Array(release, "identifiers")) {
+		if (Raw(identifier, "type") == "Barcode") {
+			BString digits;
+			BString value = Raw(identifier, "value");
+			for (int32 i = 0; i < value.Length(); i++) {
+				if (isdigit((unsigned char)value[i]))
+					digits << value[i];
+			}
+			if (digits.Length() >= 8) {
+				album.barcode = digits;
+				break;
+			}
+		}
+	}
+	album.compilation = album.artist.ICompare("Various") == 0;
+	int32 number = 1;
+	for (const BMessage& entry : entries) {
+		Track track;
+		track.number = number++;
+		track.title = Raw(entry, "title");
+		track.artist = JoinedArtists(entry);
+		if (track.artist.IsEmpty())
+			track.artist = album.artist;
+		BString duration = Raw(entry, "duration");
+		int32 colon = duration.FindFirst(':');
+		if (colon > 0) {
+			int32 minutes = atoi(duration.String());
+			int32 seconds = atoi(duration.String() + colon + 1);
+			track.length = (bigtime_t)(minutes * 60 + seconds) * 1000000;
+		}
+		album.tracks.push_back(track);
+	}
+	return !album.title.IsEmpty();
+}
+
+
+status_t
+LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
+	int32 trackCount, std::vector<Album>& matches)
+{
+	{
+		if (!DiscogsReady())
+			return B_NOT_ALLOWED;
+	}
+	std::vector<BString> ids;
+	auto search = [&](const BString& query) {
+		BString url("https://api.discogs.com/database/search?type=release&per_page=8");
+		url << query;
+		BString body;
+		BMessage reply;
+		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, reply) != B_OK)
+			return false;
+		for (const BMessage& result : Array(reply, "results")) {
+			BString id = Number(result, "id");
+			if (!id.IsEmpty() && ids.size() < 6)
+				ids.push_back(id);
+		}
+		return true;
+	};
+	bool reached = false;
+	if (!barcode.IsEmpty())
+		reached = search(BString("&barcode=") << Encoded(barcode));
+	if (ids.empty() && !title.IsEmpty()) {
+		reached = search(BString("&artist=") << Encoded(artist) << "&release_title="
+			<< Encoded(title)) || reached;
+	}
+	if (getenv("CDMASHER_TRACE") != NULL) {
+		FILE* file = fopen("/tmp/cdm-trace.txt", "a");
+		if (file != NULL) {
+			fprintf(file, "discogs: reached %d, %d ids, %d tracks, barcode %s\n", reached,
+				(int)ids.size(), (int)trackCount, barcode.String());
+			fclose(file);
+		}
+	}
+	if (!reached)
+		return B_IO_ERROR;
+
+	for (const BString& id : ids) {
+		BString url("https://api.discogs.com/releases/");
+		url << id;
+		BString body;
+		BMessage release;
+		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, release) != B_OK)
+			continue;
+		Album album;
+		if (ParseDiscogsRelease(release, trackCount, album)) {
+			// a barcode match is the same product; a name match needs to look alike
+			if (barcode.IsEmpty() || album.barcode != barcode) {
+				if (!title.IsEmpty() && !Similar(album.title, title))
+					continue;
+			}
+			album.barcodeMatch = !barcode.IsEmpty() && album.barcode == barcode;
+			matches.push_back(album);
+		}
+		if (matches.size() >= 4)
+			break;
+	}
+	return matches.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}

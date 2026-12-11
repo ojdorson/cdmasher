@@ -1,0 +1,23 @@
+NAME = CDMasher
+TYPE = APP
+APP_MIME_SIG = application/x-vnd.OJDorson-CDMasher
+
+SRCS = Update.cpp Album.cpp App.cpp Tray.cpp CarefulReader.cpp CoverView.cpp CoverWindow.cpp DrivePage.cpp Disc.cpp DriveInfo.cpp DriveOffsets.cpp Indexes.cpp Layout.cpp AccurateRip.cpp CTDB.cpp CTDBRepair.cpp Scripting.cpp Reader.cpp LibraryWindow.cpp Lookup.cpp MainWindow.cpp ParanoiaDrive.cpp Process.cpp RipLog.cpp Sources.cpp Tags.cpp \
+	QueryFile.cpp WrappedText.cpp RipAnimation.cpp CueSheet.cpp UserGuideWindow.cpp GuideView.cpp NamesPage.cpp Ripper.cpp Settings.cpp Setup.cpp SetupWindow.cpp PreferencesWindow.cpp
+RDEFS = CDMasher.rdef
+
+LIBS = be tracker translation localestub columnlistview shared tag cdio_paranoia cdio_cdda cdio $(STDCPPLIBS)
+SYSTEM_INCLUDE_PATHS = /boot/system/develop/headers/private/interface \
+	/boot/system/develop/headers/private/shared \
+	/boot/system/develop/headers/private/storage \
+	/boot/system/develop/headers
+LOCALES = en
+
+WARNINGS = ALL
+# -O2 rather than the engine's -O3 (smaller, as fast here), and no code or data that nothing uses.
+# DEBUG comes after OPTIMIZER in the engine's flags, so it is the place for this.
+DEBUG = -O2 -ffunction-sections -fdata-sections
+LINKER_FLAGS = -Wl,--gc-sections
+DEVEL_DIRECTORY := \
+	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
+include $(DEVEL_DIRECTORY)/etc/makefile-engine

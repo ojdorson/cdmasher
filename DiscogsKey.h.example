@@ -1,0 +1,14 @@
+#ifndef DISCOGS_KEY_H
+#define DISCOGS_KEY_H
+
+
+// Copy this file to DiscogsKey.h (which git ignores) and add your own application key
+// and secret. CD Masher's own Discogs application key and secret, from discogs.com > Settings >
+// Developers > Create an application. With these set, nobody has to bring a token;
+// a personal token entered in Preferences is still used first. Left empty, Discogs
+// works only for people who enter their own token.
+static const char* const kDiscogsKey = "";
+static const char* const kDiscogsSecret = "";
+
+
+#endif

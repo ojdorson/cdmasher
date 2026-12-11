@@ -1,0 +1,54 @@
+#ifndef LOOKUP_H
+#define LOOKUP_H
+
+
+#include "Disc.h"
+
+
+// Asks MusicBrainz for releases matching the disc. B_ENTRY_NOT_FOUND means the
+// service answered but knows no match.
+status_t LookUpReleases(const Disc& disc, std::vector<Album>& releases);
+
+// Looks Discogs up by barcode, or else by artist and album, for releases with this
+// many tracks. Needs the token; B_NOT_ALLOWED without it. Details only, no disc ID.
+status_t LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
+	int32 trackCount, std::vector<Album>& matches);
+
+// Fills in composers and ISRCs for one disc of a release.
+// Puts the releases in the order to offer them, for this disc's barcode (if it has one) and the
+// user's country. LookUpReleases does it without the barcode when that isn't known yet.
+void RankByDisc(std::vector<Album>& releases, const BString& barcode);
+
+status_t FetchCredits(const BString& releaseID, int32 disc, std::vector<Track>& tracks);
+
+// Fetches a cover, at its original size, into the cache. The ID is a MusicBrainz
+// release, or a web address from FindCoverURLs().
+status_t FetchCover(const BString& releaseID, BString& path);
+
+// A cover found on another service: the address of the largest picture, and a line
+// saying where it came from.
+struct CoverHit {
+	BString	url;
+	BString	label;
+};
+
+struct CoverHits {
+	std::vector<CoverHit>	itunes;
+	std::vector<CoverHit>	deezer;
+	std::vector<CoverHit>	discogs;
+};
+
+// Looks for covers of an album on iTunes, Deezer and Discogs (which needs its token).
+// Only the artist and album names are sent.
+CoverHits FindCovers(const BString& artist, const BString& album, bool iTunes, bool deezer,
+	bool discogs);
+
+// The token Discogs requires, from the user's account settings there.
+void SetDiscogsToken(const BString& token);
+// Whether Discogs can be asked: a token was entered, or the app has its own key.
+bool DiscogsReady();
+// Whether this build carries the app's own key, so people needn't bring a token.
+bool DiscogsHasOwnKey();
+
+
+#endif
