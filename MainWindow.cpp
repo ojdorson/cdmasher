@@ -15,6 +15,7 @@
 #include <Node.h>
 #include <Alert.h>
 #include <fs_index.h>
+#include <fs_volume.h>
 #include <Application.h>
 #include <Bitmap.h>
 #include <Box.h>
@@ -386,18 +387,14 @@ ScanThread(void* data)
 		delete disc;
 
 	if (status == B_OK) {
-		// The drive is read for the barcode (quick unless the disc is still spinning up) and
-		// then the disc's own text (the drive takes seconds), while the network is asked; the
-		// barcode only ranks the releases, so nothing waits for the text.
+		// The drive is read for the barcode (quick unless the disc is still spinning up) while
+		// the network is asked. The disc's own text is read only on request: some drives take
+		// ten seconds over it, and all the others on their controller wait.
 		std::promise<BString> barcodePromise;
 		std::future<BString> barcodeFuture = barcodePromise.get_future();
 		std::thread reading([&] {
 			barcodePromise.set_value(ReadDiscBarcode(copy));
 			TraceScan("barcode read");
-			std::vector<Album>* own = new std::vector<Album>;
-			status_t answer = request->useCDText ? ReadCDText(copy, *own) : B_ENTRY_NOT_FOUND;
-			SendMatches(*request, kMsgOtherMatches, SOURCE_CDTEXT, answer, own);
-			TraceScan("cd-text read");
 		});
 		std::thread gnudb;
 		if (!request->gnudbEmail.IsEmpty()) {
@@ -850,7 +847,37 @@ DiscPanel::Selected(bool selected)
 	if (selected) {
 		Window()->SetDefaultButton(fRip);
 		_UpdateControls();
+		CheckDiscStillThere();
 	}
+}
+
+
+struct DiscCheck {
+	BString	device;
+	BString	mountPoint;
+};
+
+
+static int32
+DiscCheckThread(void* data)
+{
+	DiscCheck* check = static_cast<DiscCheck*>(data);
+	// the volume's watcher then clears the tab
+	if (DriveHasNoMedium(check->device))
+		fs_unmount_volume(check->mountPoint, B_FORCE_UNMOUNT);
+	delete check;
+	return 0;
+}
+
+
+// A drive can take a disc out without Haiku noticing, which leaves a ghost tab. When the tab is
+// looked at, the drive is asked whether it still has one.
+void
+DiscPanel::CheckDiscStillThere()
+{
+	if (fDisc.id.IsEmpty() || fDisc.mountPoint.IsEmpty() || Busy())
+		return;
+	StartThread(DiscCheckThread, "check disc", new DiscCheck{ fDisc.device, fDisc.mountPoint });
 }
 
 
@@ -1314,6 +1341,7 @@ DiscPanel::MessageReceived(BMessage* message)
 					// the last rip's figures stay until the next rip replaces them
 					if (disc->id != fDisc.id) {
 						fAnimation->Reset();
+						fCDTextAsked = false;
 						_ShowStats();
 					}
 					fDisc = *disc;
@@ -1516,6 +1544,12 @@ DiscPanel::MessageReceived(BMessage* message)
 		case kMsgSource:
 		{
 			int32 source = message->GetInt32("source", SOURCE_DISC);
+			if (source == SOURCE_CDTEXT && !fCDTextAsked && fSources[source].empty()
+					&& fRipThread < 0 && !fDisc.device.IsEmpty()) {
+				_ReadCDText();
+				_UpdateSources();
+				break;
+			}
 			if (fRipThread >= 0 || source == fSource || fSources[source].empty()) {
 				_UpdateSources();
 				break;
@@ -2769,6 +2803,7 @@ DiscPanel::_ClearDisc(const char* status)
 	fDriveName = "";
 	TraySetDisc(this, false, "", "");
 	bool ejected = !fEjectedOutcome.IsEmpty();
+	fCDTextAsked = false;
 	if (!ejected) {
 		fRipDone = false;
 		fStatus->SetFont(be_plain_font);
@@ -2834,6 +2869,40 @@ DiscPanel::_ShowSource(int32 source)
 }
 
 
+struct CDTextRequest {
+	BMessenger	target;
+	int32		generation;
+	Disc		disc;
+};
+
+
+static int32
+CDTextThread(void* data)
+{
+	CDTextRequest* request = static_cast<CDTextRequest*>(data);
+	std::vector<Album>* own = new std::vector<Album>;
+	status_t status = ReadCDText(request->disc, *own);
+	ScanRequest answer;
+	answer.target = request->target;
+	answer.generation = request->generation;
+	SendMatches(answer, kMsgOtherMatches, SOURCE_CDTEXT, status, own);
+	delete request;
+	return 0;
+}
+
+
+// The disc's own text is read when it is chosen: some drives spend ten seconds over it.
+void
+DiscPanel::_ReadCDText()
+{
+	fCDTextAsked = true;
+	fStatus->SetFont(be_plain_font);
+	fStatus->SetText(B_TRANSLATE("Reading the disc's CD-Text" B_UTF8_ELLIPSIS));
+	StartThread(CDTextThread, "read cd-text",
+		new CDTextRequest{ BMessenger(this), fScanGeneration, fDisc });
+}
+
+
 // whether the preferences have this source turned on
 bool
 DiscPanel::_SourceOn(int32 source) const
@@ -2859,12 +2928,15 @@ DiscPanel::_UpdateSources()
 {
 	BMenu* menu = fSourceMenu->Menu();
 	menu->RemoveItems(0, menu->CountItems(), true);
-	for (int32 source = 0; source < SOURCE_COUNT; source++) {
+	for (int32 position = 0; position < SOURCE_COUNT; position++) {
+		const int32 source = kSourceOrder[position];
 		if (!_SourceOn(source) && source != fSource)
 			continue;
 		BString label(SourceName(source));
 		int32 count = fSources[source].size();
-		if (source != SOURCE_DISC)
+		if (source == SOURCE_CDTEXT && !fCDTextAsked && count == 0)
+			label << " " << B_TRANSLATE("(read when chosen)");
+		else if (source != SOURCE_DISC)
 			label << " (" << count << ")";
 		BMessage* message = new BMessage(kMsgSource);
 		message->AddInt32("source", source);
@@ -2907,6 +2979,12 @@ DiscPanel::_SourceArrived(BMessage* message)
 						"version of CD Masher yet.")
 					: B_TRANSLATE("Couldn't reach gnudb."));
 		}
+		if (source == SOURCE_CDTEXT) {
+			fStatus->SetText(status == B_ENTRY_NOT_FOUND
+				? B_TRANSLATE("This disc has no CD-Text.")
+				: B_TRANSLATE("The drive couldn't read CD-Text."));
+			_UpdateSources();
+		}
 		_StartCountdownIfSettled();
 		return;
 	}
@@ -2947,6 +3025,14 @@ DiscPanel::_SourceArrived(BMessage* message)
 		}
 	}
 	fSources[source] = matches;
+
+	// CD-Text was asked for by choosing it, so show it
+	if (source == SOURCE_CDTEXT && fCDTextAsked && !matches.empty() && !fEdited) {
+		fSourcePicked = true;
+		fCoverPinned = false;
+		_ShowSource(SOURCE_CDTEXT);
+		return;
+	}
 
 	// only MusicBrainz knows an album's first release, so the others borrow it
 	if (!fSources[SOURCE_MUSICBRAINZ].empty()) {
@@ -6450,6 +6536,15 @@ MainWindow::_UpdateTabs()
 		}
 	}
 	_SyncDrivesMenu();
+}
+
+
+void
+MainWindow::WindowActivated(bool active)
+{
+	BWindow::WindowActivated(active);
+	if (active && fTabView != NULL && !fPanels.empty())
+		_Current()->CheckDiscStillThere();
 }
 
 

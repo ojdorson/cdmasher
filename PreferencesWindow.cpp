@@ -557,9 +557,11 @@ BView*
 PreferencesWindow::_LookupPage()
 {
 	BPopUpMenu* menu = new BPopUpMenu("preferred");
-	for (int32 source = 0; source < SOURCE_COUNT; source++)
-		menu->AddItem(new BMenuItem(SourceName(source), new BMessage(kMsgLookupChanged)));
-	menu->ItemAt(SOURCE_MUSICBRAINZ)->SetMarked(true);
+	for (int32 position = 0; position < SOURCE_COUNT; position++) {
+		menu->AddItem(new BMenuItem(SourceName(kSourceOrder[position]),
+			new BMessage(kMsgLookupChanged)));
+	}
+	menu->ItemAt(SourceMenuPosition(SOURCE_MUSICBRAINZ))->SetMarked(true);
 	fPreferred = new BMenuField("preferred", B_TRANSLATE("Preferred source:"), menu);
 
 	fUseMusicBrainz = new BCheckBox("use musicbrainz", B_TRANSLATE("Use MusicBrainz"),
@@ -615,21 +617,6 @@ PreferencesWindow::_LookupPage()
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(fUseMusicBrainz)
 		.Add(Note(B_TRANSLATE("MusicBrainz: releases, covers, composers and original years.")))
-		.Add(fUseCDText)
-		.Add(Note(B_TRANSLATE("CD-Text: titles stored on some discs. Works offline.")))
-		.Add(fUseHaiku)
-		.Add(Note(B_TRANSLATE("Haiku: names from CD-Text, gnudb or an earlier lookup.")))
-		.Add(fUseGnudb)
-		.AddGroup(B_VERTICAL, 0)
-			.SetInsets(be_plain_font->Size() * 2, 0, 0, 0)
-			.Add(Note(B_TRANSLATE("gnudb, a large community database of titles, asks for its "
-				"user's email with every lookup. Yours is sent only to gnudb, and only while "
-				"this is checked. This doesn't change Haiku's own lookup when a disc "
-				"mounts.")))
-			.AddStrut(B_USE_SMALL_SPACING)
-			.Add(fEmail)
-			.Add(fGnudbState)
-		.End()
 		.Add(fDiscogsInfo)
 		.AddGroup(B_VERTICAL, 0)
 			.SetInsets(be_plain_font->Size() * 2, 0, 0, 0)
@@ -647,6 +634,21 @@ PreferencesWindow::_LookupPage()
 				.AddGlue()
 			.End()
 		.End()
+		.Add(fUseGnudb)
+		.AddGroup(B_VERTICAL, 0)
+			.SetInsets(be_plain_font->Size() * 2, 0, 0, 0)
+			.Add(Note(B_TRANSLATE("gnudb, a large community database of titles, asks for its "
+				"user's email with every lookup. Yours is sent only to gnudb, and only while "
+				"this is checked. This doesn't change Haiku's own lookup when a disc "
+				"mounts.")))
+			.AddStrut(B_USE_SMALL_SPACING)
+			.Add(fEmail)
+			.Add(fGnudbState)
+		.End()
+		.Add(fUseHaiku)
+		.Add(Note(B_TRANSLATE("Haiku: names from CD-Text, gnudb or an earlier lookup.")))
+		.Add(fUseCDText)
+		.Add(Note(B_TRANSLATE("CD-Text: titles stored on some discs. Works offline. It is read only when you choose it from the Source menu, because some drives take 5 to 10 seconds over it.")))
 		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("Updates")))
 		.Add(fUpdates)
@@ -698,7 +700,8 @@ void
 PreferencesWindow::_SendLookup(bool askNow)
 {
 	BMenuItem* marked = fPreferred->Menu()->FindMarked();
-	int32 preferred = marked != NULL ? fPreferred->Menu()->IndexOf(marked) : 0;
+	int32 preferred = marked != NULL ? kSourceOrder[fPreferred->Menu()->IndexOf(marked)]
+		: SOURCE_MUSICBRAINZ;
 	bool use = fUseGnudb->Value() == B_CONTROL_ON;
 	BString email(fEmail->Text());
 	email.Trim();
@@ -829,7 +832,7 @@ PreferencesWindow::_Update(BMessage* message)
 	// filled once; afterwards these controls are the ones that change them
 	if (fSentLookup.IsEmpty()) {
 		int32 preferred = message->GetInt32("preferred", SOURCE_MUSICBRAINZ);
-		BMenuItem* item = fPreferred->Menu()->ItemAt(preferred);
+		BMenuItem* item = fPreferred->Menu()->ItemAt(SourceMenuPosition(preferred));
 		if (item != NULL)
 			item->SetMarked(true);
 		bool use = message->GetBool("gnudb", false);
@@ -1017,8 +1020,8 @@ PreferencesWindow::_Restore(int32 tab, bool defaults)
 		case 4:
 		{
 			// the lookup controls hold their own state
-			fPreferred->Menu()->ItemAt(defaults ? SOURCE_MUSICBRAINZ
-				: from.GetInt32("preferred", SOURCE_MUSICBRAINZ))->SetMarked(true);
+			fPreferred->Menu()->ItemAt(SourceMenuPosition(defaults ? SOURCE_MUSICBRAINZ
+				: from.GetInt32("preferred", SOURCE_MUSICBRAINZ)))->SetMarked(true);
 			fUseMusicBrainz->SetValue(defaults || from.GetBool("musicbrainz", true));
 			fUseCDText->SetValue(defaults || from.GetBool("cdtext", true));
 			fUseHaiku->SetValue(defaults || from.GetBool("haiku", true));

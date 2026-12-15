@@ -36,4 +36,8 @@ bool ParseXmcd(const BString& entry, int32 firstTrack, Album& album);
 bool ParseCDText(const uint8* packs, size_t length, Album& album);
 
 
+// The sources in the order they are listed, best first; the numbers above are saved and stay.
+extern const int32 kSourceOrder[SOURCE_COUNT];
+int32 SourceMenuPosition(int32 source);
+
 #endif

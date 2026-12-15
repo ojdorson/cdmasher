@@ -34,5 +34,9 @@ std::vector<std::pair<BString, BString>> MountedDiscs();
 // Unmounts and ejects the disc, unless something else is still using it.
 status_t EjectDisc(const Disc& disc);
 
+// Whether the drive itself says it has no disc (a quick TEST UNIT READY). Some drives never tell
+// Haiku that a disc was taken out, which leaves its volume listed.
+bool DriveHasNoMedium(const BString& device);
+
 
 #endif

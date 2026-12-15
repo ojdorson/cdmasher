@@ -112,6 +112,7 @@ public:
 			bool				EjectOn() const;
 			const BString&		Drive() const { return fDriveChoice; }
 			void				Selected(bool selected);
+			void				CheckDiscStillThere();
 			bool				Busy() const;		// ripping, or showing how a rip went
 			bool				HasDisc() const;
 			float				Progress() const;	// 0 to 1 while ripping, else -1
@@ -151,6 +152,9 @@ private:
 			void				_ShowSource(int32 source);
 			int32				_BestSource() const;
 			void				_UpdateSources();
+			void				_ReadCDText();
+			bool				fCDTextAsked = false;
+
 			bool				_SourceOn(int32 source) const;
 			void				_FillTracks();
 			void				_UpdateRow(int32 index);
@@ -404,6 +408,7 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MenusBeginning();
 	virtual	void				FrameResized(float width, float height);
+	virtual	void				WindowActivated(bool active);
 	virtual	bool				QuitRequested();
 	virtual	void				DispatchMessage(BMessage* message, BHandler* target);
 	// scripting with `hey`, in Scripting.cpp

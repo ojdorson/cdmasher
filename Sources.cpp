@@ -26,6 +26,21 @@ static const char* kGnudb = "https://gnudb.gnudb.org/~cddb/cddb.cgi";
 static const size_t kMostEntries = 5;		// read no more than this per disc
 
 
+const int32 kSourceOrder[SOURCE_COUNT] = { SOURCE_MUSICBRAINZ, SOURCE_DISCOGS,
+	SOURCE_GNUDB, SOURCE_DISC, SOURCE_CDTEXT };
+
+
+int32
+SourceMenuPosition(int32 source)
+{
+	for (int32 i = 0; i < SOURCE_COUNT; i++) {
+		if (kSourceOrder[i] == source)
+			return i;
+	}
+	return 0;
+}
+
+
 const char*
 SourceName(int32 source)
 {

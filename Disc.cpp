@@ -7,6 +7,7 @@
 #include <DiskDeviceVisitor.h>
 #include <Partition.h>
 #include <Drivers.h>
+#include <scsi.h>
 #include <Entry.h>
 #include <Node.h>
 #include <Path.h>
@@ -347,6 +348,28 @@ FindDisc(Disc& disc, const BString& device)
 		return disc.info.tracks.empty() ? B_ENTRY_NOT_FOUND : B_OK;
 	}
 	return B_ENTRY_NOT_FOUND;
+}
+
+
+bool
+DriveHasNoMedium(const BString& device)
+{
+	int fd = open(device.String(), O_RDONLY);
+	if (fd < 0)
+		return false;
+	uint8 sense[32] = { 0 };
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command_length = 6;
+	command.flags = B_RAW_DEVICE_REPORT_RESIDUAL;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 10000000;
+	const bool failed = ioctl(fd, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) == 0
+		&& command.scsi_status != 0;
+	close(fd);
+	// not ready (2), medium not present (0x3a)
+	return failed && (sense[2] & 15) == 2 && sense[12] == 0x3a;
 }
 
 
