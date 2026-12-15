@@ -52,21 +52,20 @@ struct MonitorLook {
 	bool		alpha = false;
 };
 
-// How the drives are laid out: a column with a disc beside each one's text, blocks with the disc
-// above the text, or just the discs with their figures.
+// How the drives are laid out: a column with a disc beside each one's text, or blocks with the
+// disc above the text. Either can leave out the drive and album names.
 enum MonitorLayout {
 	MONITOR_COLUMN = 0,
 	MONITOR_BLOCKS,
-	MONITOR_DISCS,
 	MONITOR_LAYOUT_COUNT
 };
 
 // the room the rows need, drawing them into a view, which drive is at a point, and what to say
 // about one when the pointer rests on it
-BSize MonitorSize(size_t rowCount, MonitorLayout layout);
+BSize MonitorSize(size_t rowCount, MonitorLayout layout, bool names);
 void DrawMonitorRows(BView* view, const std::vector<MonitorRow>& rows, const MonitorLook& look,
-	MonitorLayout layout);
-int32 MonitorRowAt(size_t rowCount, MonitorLayout layout, BPoint where);
+	MonitorLayout layout, bool names);
+int32 MonitorRowAt(size_t rowCount, MonitorLayout layout, bool names, BPoint where);
 BString MonitorRowDetails(const MonitorRow& row);
 
 // The desktop widget: the same rows on the desktop, as a replicant. The app pushes the rows to

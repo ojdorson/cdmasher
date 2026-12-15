@@ -48,7 +48,7 @@ struct Geometry {
 
 
 Geometry
-GeometryFor(MonitorLayout layout, size_t count)
+GeometryFor(MonitorLayout layout, size_t count, bool names)
 {
 	Geometry g;
 	g.em = be_plain_font->Size();
@@ -56,26 +56,19 @@ GeometryFor(MonitorLayout layout, size_t count)
 	be_plain_font->GetHeight(&height);
 	g.line = ceilf(height.ascent + height.descent);
 	g.margin = MonitorMargin();
-	g.textW = g.em * 14;
+	g.textW = names ? g.em * 14 : g.em * 12;
 	switch (layout) {
 		case MONITOR_BLOCKS:
 			g.disc = g.em * 4.3f;
-			g.blockW = g.em * 12.5f;
-			g.blockH = g.disc + g.line * 2.9f;
-			g.perRow = 4;
-			g.totalsH = g.line * 2.6f;
-			break;
-		case MONITOR_DISCS:
-			g.disc = g.em * 4.3f;
-			g.blockW = g.em * 7.5f;
-			g.blockH = g.disc + g.line * 1.7f;
-			g.perRow = 6;
+			g.blockW = names ? g.em * 12.5f : g.em * 7.5f;
+			g.blockH = g.disc + g.line * (names ? 2.9f : 1.7f);
+			g.perRow = names ? 4 : 6;
 			g.totalsH = g.line * 2.6f;
 			break;
 		default:
-			g.disc = g.line * 2.9f;
+			g.disc = names ? g.line * 2.9f : g.line * 2.4f;
 			g.blockW = g.textW + g.em * 0.6f + g.disc;
-			g.blockH = g.line * 3.5f;
+			g.blockH = names ? g.line * 3.5f : g.line * 3.0f;
 			g.perRow = 1;
 			g.totalsH = g.line * 3.7f;
 			break;
@@ -105,9 +98,9 @@ RowCount(const Geometry& g, size_t count)
 
 
 BSize
-MonitorSize(size_t rowCount, MonitorLayout layout)
+MonitorSize(size_t rowCount, MonitorLayout layout, bool names)
 {
-	Geometry g = GeometryFor(layout, rowCount);
+	Geometry g = GeometryFor(layout, rowCount, names);
 	const float width = std::max(g.margin * 2 + g.perRow * g.blockW, g.em * 21);
 	return BSize(width, g.margin * 2 + std::max<int32>(1, RowCount(g, rowCount)) * g.blockH
 		+ g.totalsH);
@@ -115,9 +108,9 @@ MonitorSize(size_t rowCount, MonitorLayout layout)
 
 
 int32
-MonitorRowAt(size_t rowCount, MonitorLayout layout, BPoint where)
+MonitorRowAt(size_t rowCount, MonitorLayout layout, bool names, BPoint where)
 {
-	Geometry g = GeometryFor(layout, rowCount);
+	Geometry g = GeometryFor(layout, rowCount, names);
 	for (size_t i = 0; i < rowCount; i++) {
 		if (RowRect(g, i).Contains(where))
 			return (int32)i;
@@ -209,10 +202,10 @@ MonitorRowDetails(const MonitorRow& r)
 
 void
 DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook& look,
-	MonitorLayout layout)
+	MonitorLayout layout, bool names)
 {
 	BRect bounds = v->Bounds();
-	const Geometry g = GeometryFor(layout, rows.size());
+	const Geometry g = GeometryFor(layout, rows.size(), names);
 
 	if (look.alpha) {
 		v->SetDrawingMode(B_OP_ALPHA);
@@ -289,13 +282,34 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 
 		if (layout == MONITOR_COLUMN) {
 			const float left = cell.left;
-			text(fitted(r.name, be_bold_font, g.textW), BPoint(left, cell.top + g.line),
-				look.text, be_bold_font);
-			text(fitted(quiet, be_plain_font, g.textW),
-				BPoint(left, cell.top + g.line * 2), look.dim, be_plain_font);
-			text(fitted(figures.IsEmpty() && !r.album.IsEmpty()
-					? BString(MonitorStateText(r.state)) : figures, be_plain_font, g.textW),
-				BPoint(left, cell.top + g.line * 3), look.dim, be_plain_font);
+			if (names) {
+				text(fitted(r.name, be_bold_font, g.textW), BPoint(left, cell.top + g.line),
+					look.text, be_bold_font);
+				text(fitted(quiet, be_plain_font, g.textW),
+					BPoint(left, cell.top + g.line * 2), look.dim, be_plain_font);
+				text(fitted(figures.IsEmpty() && !r.album.IsEmpty()
+						? BString(MonitorStateText(r.state)) : figures, be_plain_font, g.textW),
+					BPoint(left, cell.top + g.line * 3), look.dim, be_plain_font);
+			} else {
+				// the state or figures, and how long it has taken
+				BString first = r.state == MONITOR_RIPPING && !figures.IsEmpty()
+					? figures : BString(MonitorStateText(r.state));
+				BString second;
+				if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED) {
+					int32 seconds = r.elapsed / 1000000;
+					second.SetToFormat("%d:%02d", (int)(seconds / 60), (int)(seconds % 60));
+					if (r.total > 0) {
+						BString tracks;
+						tracks.SetToFormat("  ·  %d of %d tracks", (int)r.finished, (int)r.total);
+						second << tracks;
+					}
+				} else if (r.state == MONITOR_DONE || r.state == MONITOR_PROBLEMS)
+					second = figures;
+				text(fitted(first, be_plain_font, g.textW), BPoint(left, cell.top + g.line * 1.3f),
+					look.text, be_plain_font);
+				text(fitted(second, be_plain_font, g.textW),
+					BPoint(left, cell.top + g.line * 2.4f), look.dim, be_plain_font);
+			}
 			BPoint centre(left + g.textW + g.em * 0.6f + g.disc / 2, cell.top + g.disc / 2 + 1);
 			drawDisc(centre, g.disc, fraction, fill, false);
 			if (!percent.IsEmpty())
@@ -308,7 +322,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			if (!percent.IsEmpty())
 				centered(percent, centre, discCentre.y + g.line * 0.3f, look.text, be_bold_font);
 			float y = cell.top + g.disc + g.line * 1.2f;
-			if (layout == MONITOR_BLOCKS) {
+			if (names) {
 				BString head(r.name);
 				if (!r.album.IsEmpty())
 					head << ": " << r.album;
@@ -323,7 +337,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 				stats = B_TRANSLATE("Done");
 			else if (r.state == MONITOR_PROBLEMS)
 				stats = B_TRANSLATE("Done, with problems");
-			else if (layout == MONITOR_DISCS && r.readX > 0)
+			else if (!names && r.readX > 0)
 				stats.SetToFormat("%.1f×", r.readX);
 			centered(fitted(stats, be_plain_font, width), centre, y, look.dim, be_plain_font);
 		}
@@ -352,7 +366,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		totalRead, mib, (int)totalEncoders);
 	BString tracks;
 	tracks.SetToFormat(B_TRANSLATE("%d of %d tracks done"), (int)finished, (int)total);
-	if (layout == MONITOR_COLUMN) {
+	if (layout == MONITOR_COLUMN && names) {
 		text(fitted(count << "  ·  " << sums, be_plain_font, room),
 			BPoint(g.margin, top + g.line * 2.3f), look.dim, be_plain_font);
 		text(tracks, BPoint(g.margin, top + g.line * 3.3f), look.dim, be_plain_font);
@@ -448,24 +462,27 @@ LayoutFile()
 }
 
 
-static int32
-LoadWindowLayout()
+static void
+LoadWindowLayout(int32& layout, bool& names)
 {
-	int32 layout = MONITOR_COLUMN;
+	layout = MONITOR_COLUMN;
+	names = true;
 	if (FILE* file = fopen(LayoutFile().String(), "r")) {
-		if (fscanf(file, "%d", (int*)&layout) != 1 || layout < 0 || layout >= MONITOR_LAYOUT_COUNT)
-			layout = MONITOR_COLUMN;
+		int a = MONITOR_COLUMN, b = 1;
+		if (fscanf(file, "%d %d", &a, &b) >= 1 && a >= 0 && a < MONITOR_LAYOUT_COUNT) {
+			layout = a;
+			names = b != 0;
+		}
 		fclose(file);
 	}
-	return layout;
 }
 
 
 static void
-SaveWindowLayout(int32 layout)
+SaveWindowLayout(int32 layout, bool names)
 {
 	if (FILE* file = fopen(LayoutFile().String(), "w")) {
-		fprintf(file, "%d\n", (int)layout);
+		fprintf(file, "%d %d\n", (int)layout, names ? 1 : 0);
 		fclose(file);
 	}
 }
@@ -482,7 +499,7 @@ public:
 		if (windowTarget != NULL) {
 			fTarget = *windowTarget;
 			fStyle = WIDGET_PANEL;
-			fLayout = LoadWindowLayout();
+			LoadWindowLayout(fLayout, fNames);
 		}
 		SetViewColor(B_TRANSPARENT_COLOR);
 		BRect handle(0, 0, 6, 6);
@@ -494,8 +511,14 @@ public:
 		:
 		BView(archive),
 		fStyle(archive->GetInt32("style", WIDGET_LIGHT)),
-		fLayout(archive->GetInt32("layout", MONITOR_COLUMN))
+		fLayout(archive->GetInt32("layout", MONITOR_COLUMN)),
+		fNames(archive->GetBool("names", true))
 	{
+		// an earlier build had "discs only" as a third layout
+		if (fLayout >= MONITOR_LAYOUT_COUNT) {
+			fLayout = MONITOR_BLOCKS;
+			fNames = false;
+		}
 		SetViewColor(B_TRANSPARENT_COLOR);
 	}
 
@@ -510,6 +533,8 @@ public:
 			status = archive->AddInt32("style", fWindowed ? (int32)WIDGET_LIGHT : fStyle);
 		if (status == B_OK)
 			status = archive->AddInt32("layout", fLayout);
+		if (status == B_OK)
+			status = archive->AddBool("names", fNames);
 		return status;
 	}
 
@@ -524,7 +549,7 @@ public:
 	{
 		fRows = rows;
 		// the widget is as tall as its rows
-		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout);
+		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout, fNames);
 		if (fabsf(size.height - (Bounds().Height() + 1)) > 1) {
 			ResizeTo(size.width - 1, size.height - 1);
 			if (fWindowed && Window() != NULL)
@@ -580,12 +605,12 @@ public:
 				look.border = make_color(0, 0, 0, 200);
 			}
 		}
-		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout);
+		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout, fNames);
 	}
 
 	virtual bool GetToolTipAt(BPoint where, BToolTip** tip)
 	{
-		int32 index = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, where);
+		int32 index = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, fNames, where);
 		if (index < 0)
 			return false;
 		if (fTip == NULL)
@@ -608,7 +633,7 @@ public:
 		if ((buttons & B_SECONDARY_MOUSE_BUTTON) == 0) {
 			if (fWindowed) {
 				// in the window a click picks that drive's tab
-				int32 index = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, where);
+				int32 index = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, fNames, where);
 				if (index >= 0) {
 					BMessage pick(kMsgMonitorPick);
 					pick.AddString("device", fRows[index].device);
@@ -633,8 +658,10 @@ public:
 		}
 		add("Column", "layout0");
 		add("Blocks", "layout1");
-		add("Discs only", "layout2");
 		menu->ItemAt(fLayout)->SetMarked(true);
+		menu->AddSeparatorItem();
+		add("Drive and album names", "names");
+		menu->FindItem("Drive and album names")->SetMarked(fNames);
 		if (!fWindowed) {
 			menu->AddSeparatorItem();
 			add("Light text", "style0");
@@ -683,7 +710,12 @@ public:
 					fLayout = std::min<int32>(MONITOR_LAYOUT_COUNT - 1,
 						std::max<int32>(0, atoi(action.String() + 6)));
 					if (fWindowed)
-						SaveWindowLayout(fLayout);
+						SaveWindowLayout(fLayout, fNames);
+					SetRows(fRows);
+				} else if (action == "names") {
+					fNames = !fNames;
+					if (fWindowed)
+						SaveWindowLayout(fLayout, fNames);
 					SetRows(fRows);
 				} else if (action == "handle") {
 					fHandles = !fHandles;
@@ -737,6 +769,7 @@ private:
 	BMessenger				fTarget;
 	int32					fStyle = WIDGET_LIGHT;
 	int32					fLayout = MONITOR_COLUMN;
+	bool					fNames = true;
 	bigtime_t				fHeard = 0;
 	std::vector<MonitorRow>	fRows;
 };
@@ -758,7 +791,10 @@ RipMonitor::RipMonitor(const BMessenger& target)
 		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS),
 	fWidget(NULL)
 {
-	BSize size = MonitorSize(1, (MonitorLayout)LoadWindowLayout());
+	int32 layout;
+	bool names;
+	LoadWindowLayout(layout, names);
+	BSize size = MonitorSize(1, (MonitorLayout)layout, names);
 	BView* back = new BView(Bounds(), "back", B_FOLLOW_ALL, B_WILL_DRAW);
 	back->SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 	AddChild(back);
