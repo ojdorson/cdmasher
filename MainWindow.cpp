@@ -1,6 +1,5 @@
 #include "MainWindow.h"
 #include "TrackSelection.h"
-#include "BestDrive.h"
 #include "Substitute.h"
 #include "UnverifiedTracks.h"
 #include <mutex>
@@ -133,8 +132,6 @@ enum {
 	kMsgRecoverTrack = 'rcTk',
 	kMsgOffsetAnswer = 'ofAn',
 	kMsgSubstitute = 'sbTr',
-	kMsgTestSpots = 'tsSp',
-	kMsgTestSpotsDone = 'tsDn',
 	kMsgSubstituteAnswer = 'sbAn',
 	kMsgSubstituteReleases = 'sbRl',
 	kMsgBannerTry = 'bnTr',
@@ -2304,42 +2301,6 @@ DiscPanel::MessageReceived(BMessage* message)
 				fTray = TRAY_OPENED;
 				_UpdateControls();
 			}
-			break;
-		}
-
-		case kMsgTestSpots:
-		{
-			if (fRipThread >= 0 || fDisc.device.IsEmpty() || !ClaimDrive(fDisc.device))
-				break;
-			struct Test {
-				BMessenger	target;
-				BString		device, drive, id;
-			};
-			fStatus->SetFont(be_plain_font);
-			fStatus->SetText(B_TRANSLATE("Reading this disc's trouble spots" B_UTF8_ELLIPSIS));
-			StartThread([](void* data) -> int32 {
-				Test* test = static_cast<Test*>(data);
-				bool tested = false;
-				BString text = TestTroubleSpots(test->device, test->drive, test->id, tested);
-				ReleaseDrive(test->device);
-				BMessage done('tsDn');
-				done.AddString("text", text);
-				test->target.SendMessage(&done);
-				delete test;
-				return 0;
-			}, "test trouble spots", new Test{ BMessenger(this), fDisc.device,
-				fDisc.driveName, fDisc.id });
-			break;
-		}
-
-		case kMsgTestSpotsDone:
-		{
-			fStatus->SetText("");
-			BString text = message->GetString("text", "");
-			if (text.IsEmpty())
-				text = B_TRANSLATE("No track of this disc is waiting to be verified, so there "
-					"are no trouble spots to read.");
-			(new BAlert("spots", text, B_TRANSLATE("OK")))->Go(NULL);
 			break;
 		}
 
@@ -5732,7 +5693,6 @@ MainWindow::_BuildMenus()
 			.AddItem(B_TRANSLATE("Rip when inserted"), kMsgToggleAutoRip)
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Retry failed encodes"), kMsgRetryEncodes)
-			.AddItem(B_TRANSLATE("Test this disc's trouble spots on this drive"), kMsgTestSpots)
 		.End();
 
 	BLayoutBuilder::Menu<>(menuBar)

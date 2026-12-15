@@ -19,7 +19,7 @@ Since beta 1:
 - **Smarter mismatches.** A disc no database matches is noted quietly; a different pressing is redone automatically when well confirmed; AccurateRip's sector-450 checksums find a drive's offset (Preferences > Drive > Detect from a disc).
 - **Another release's copy.** Replace a track that never verified with the same recording from another verified release in your library.
 - **ReplayGain.** Track and album gain and peak tags in every format, plus R128 tags for Opus.
-- **Glitch grading and best drive.** The report says how audible the doubtful sectors are likely to be; Disc > Test this disc's trouble spots ranks your drives for a disc.
+- **Glitch grading.** The report says how audible the doubtful sectors are likely to be.
 - **Before the first rip**, a missing set of indexes or attributes is offered to you, so a
   rip is never left unsearchable by accident.
 
