@@ -24,8 +24,12 @@ struct Disc {
 // mounts volumes that were mounted before, which a different disc wasn't.
 bool MountAudioCD();
 
-// Looks for a mounted audio CD.
-status_t FindDisc(Disc& disc);
+// Looks for a mounted audio CD: the one in the given drive (its raw device), or the first found
+// when none is named.
+status_t FindDisc(Disc& disc, const BString& device = BString());
+
+// The audio CDs mounted now, as (raw device of the drive, volume name).
+std::vector<std::pair<BString, BString>> MountedDiscs();
 
 // Unmounts and ejects the disc, unless something else is still using it.
 status_t EjectDisc(const Disc& disc);

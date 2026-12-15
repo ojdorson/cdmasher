@@ -74,9 +74,10 @@ static_assert(sizeof(kMusicIndexes) / sizeof(kMusicIndexes[0]) <= kMaxMusicIndex
 bool
 VolumeSupportsQueries(dev_t device)
 {
+	// Be File System only: RAM disks answer queries too, but forget everything at shutdown
 	fs_info info;
 	return fs_stat_dev(device, &info) == 0 && (info.flags & B_FS_HAS_QUERY) != 0
-		&& (info.flags & B_FS_IS_READONLY) == 0;
+		&& (info.flags & B_FS_IS_READONLY) == 0 && strcmp(info.fsh_name, "bfs") == 0;
 }
 
 
@@ -134,6 +135,9 @@ IndexLabel(const char* attribute)
 		{ "Rip:CTDB", B_TRANSLATE_MARK("CTDB verification") },
 		{ "Rip:CTDBConfidence", B_TRANSLATE_MARK("CTDB confidence") },
 		{ "Rip:Repaired", B_TRANSLATE_MARK("Repaired sectors") },
+		{ "Rip:DrivesAgree", B_TRANSLATE_MARK("Drives agreeing") },
+		{ "Rip:TOC", B_TRANSLATE_MARK("Disc layout") },
+		{ "Rip:Source", B_TRANSLATE_MARK("Audio taken from") },
 		{ "Rip:DiscID", B_TRANSLATE_MARK("Disc ID") },
 		{ "Rip:Quality", B_TRANSLATE_MARK("Encoder quality") },
 		{ "Rip:Tool", B_TRANSLATE_MARK("Ripped with") }

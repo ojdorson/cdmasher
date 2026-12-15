@@ -206,6 +206,11 @@ LookUpGnudb(const Disc& disc, const BString& email, std::vector<Album>& matches)
 	else
 		return code == 202 ? B_ENTRY_NOT_FOUND : B_NOT_ALLOWED;
 
+	// gnudb answers an application it doesn't know with a "match" whose title is the refusal
+	for (const BString& line : found) {
+		if (line.FindFirst("Unknown application") >= 0 || line.FindFirst(" 500 ") >= 0)
+			return B_NOT_ALLOWED;
+	}
 	for (const BString& line : found) {
 		if (matches.size() >= kMostEntries)
 			break;

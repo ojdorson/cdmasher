@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "MainWindow.h"
+#include "RipMonitor.h"
 #include "Tray.h"
 
 
@@ -26,6 +27,9 @@ public:
 		switch (message->what) {
 			case kMsgTrayRegister:
 				TrayRegister(message->ReturnAddress());
+				break;
+			case kMsgMonitorWidgetRegister:
+				MonitorWidgetRegister(message->ReturnAddress());
 				break;
 			case kMsgTrayAction:
 				if (fWindow != NULL)

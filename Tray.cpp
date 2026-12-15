@@ -24,6 +24,7 @@
 #include <View.h>
 #include <Window.h>
 
+#include <map>
 #include <vector>
 
 
@@ -40,6 +41,57 @@ static BString sArtist, sTitle;
 static TrayState sState = TRAY_NO_DISC;
 static float sFraction = 0;
 static float sSent = -1;
+static bool sClosed = false;
+
+// every disc in the window reports on its own; the tray shows them together
+struct DiscReport {
+	bool		present = false;
+	BString		artist, title;
+	TrayState	state = TRAY_NO_DISC;
+	float		fraction = 0;
+};
+static std::map<const void*, DiscReport> sReports;
+
+
+static void
+Combine()
+{
+	if (sClosed) {
+		sState = TRAY_CLOSED;
+		return;
+	}
+	sPresent = false;
+	sState = TRAY_NO_DISC;
+	sFraction = 0;
+	int ripping = 0;
+	float total = 0;
+	const DiscReport* shown = NULL;
+	for (const auto& entry : sReports) {
+		const DiscReport& report = entry.second;
+		sPresent = sPresent || report.present;
+		if (report.state == TRAY_RIPPING) {
+			ripping++;
+			total += report.fraction;
+			if (ripping == 1)
+				shown = &report;
+		} else if (ripping == 0 && report.state > sState) {
+			sState = report.state;
+			sFraction = report.fraction;
+			shown = &report;
+		} else if (shown == NULL && report.present)
+			shown = &report;
+	}
+	if (ripping > 0) {
+		sState = TRAY_RIPPING;
+		sFraction = total / ripping;
+	}
+	sArtist = shown != NULL ? shown->artist : BString();
+	sTitle = shown != NULL ? shown->title : BString();
+	if (ripping > 1) {
+		sArtist = "";
+		sTitle.SetToFormat("%d discs", ripping);
+	}
+}
 
 
 static void
@@ -75,26 +127,44 @@ TrayRegister(const BMessenger& view)
 
 
 void
-TraySetDisc(bool present, const BString& artist, const BString& title)
+TraySetDisc(const void* owner, bool present, const BString& artist, const BString& title)
 {
 	BAutolock lock(sLock);
-	sPresent = present;
-	sArtist = artist;
-	sTitle = title;
-	if (!present && sState != TRAY_RIPPING)
-		sState = TRAY_NO_DISC;
+	DiscReport& report = sReports[owner];
+	report.present = present;
+	report.artist = artist;
+	report.title = title;
+	if (!present && report.state != TRAY_RIPPING)
+		report.state = TRAY_NO_DISC;
+	Combine();
 	Push();
 }
 
 
 void
-TraySetProgress(TrayState state, float fraction)
+TraySetProgress(const void* owner, TrayState state, float fraction)
 {
 	BAutolock lock(sLock);
-	if (state == sState && fabsf(fraction - sSent) < 0.005f)
+	DiscReport& report = sReports[owner];
+	if (state == report.state && fabsf(fraction - report.fraction) < 0.005f)
 		return;
-	sState = state;
-	sFraction = fraction;
+	report.state = state;
+	report.fraction = fraction;
+	TrayState before = sState;
+	float shownBefore = sFraction;
+	Combine();
+	if (sState == before && fabsf(sFraction - shownBefore) < 0.005f && sState == TRAY_RIPPING)
+		return;
+	Push();
+}
+
+
+void
+TrayForget(const void* owner)
+{
+	BAutolock lock(sLock);
+	sReports.erase(owner);
+	Combine();
 	Push();
 }
 
@@ -103,7 +173,8 @@ void
 TrayAppQuit()
 {
 	BAutolock lock(sLock);
-	sState = TRAY_CLOSED;
+	sClosed = true;
+	Combine();
 	Push();
 }
 

@@ -9,12 +9,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 
 static const int32 kFramesPerRequest = 32;
-static const int32 kRetries = 3;
-static const int32 kSingleFrameRetries = 8;
+static const int32 kRetries = 1;
+static const int32 kSingleFrameRetries = 2;
+static const int32 kGiveUpAfter = 60;		// frames in a row
 // the first request of a track includes finding it, so it isn't counted
 static const bigtime_t kPause = 1000000;
 
@@ -37,29 +39,85 @@ ReadFrames(int device, int32 frame, int32 count, uint8* buffer)
 }
 
 
-// Repeats a failing request, then takes its frames one at a time.
+// Some drives take many seconds to give up on one bad sector, and a scratch can hold hundreds.
+// A request that took that long to fail isn't repeated; once a track has spent its budget on
+// failures, each further failure makes the next, doubling stretch of frames count as lost
+// without being tried, so the end of the damage is found in a few more reads.
+static const bigtime_t kSlowFailure = 3000000;
+static const bigtime_t kErrorBudget = 45000000;
+
+
+// Repeats a failing request once, then takes its frames one at a time. A frame the drive won't
+// give, even after a second try, is left as silence and noted. The drive is judged gone only if
+// a long run of failures is followed by one more at a place that read well.
 static status_t
-ReadRequest(int device, int32 frame, int32 count, uint8* buffer,
-	const std::atomic<bool>& cancel, ReadProblems& problems)
+ReadRequest(int device, int32 frame, int32 count, uint8* buffer, int32 probeFrame,
+	const std::atomic<bool>& cancel, ReadProblems& problems, int32& failedInARow,
+	const std::function<void(int32)>& tick)
 {
+	auto read = [&](int32 first, int32 n, uint8* into) {
+		const bigtime_t start = system_time();
+		const bool ok = ReadFrames(device, first, n, into);
+		if (!ok) {
+			problems.failedReads++;
+			problems.errorTime += system_time() - start;
+		}
+		return std::make_pair(ok, system_time() - start);
+	};
 	for (int32 attempt = 0; attempt <= kRetries; attempt++) {
 		if (cancel)
 			return B_CANCELED;
 		if (attempt > 0)
 			problems.retries++;
-		if (ReadFrames(device, frame, count, buffer))
+		const auto result = read(frame, count, buffer);
+		if (result.first) {
+			failedInARow = 0;
 			return B_OK;
+		}
+		// one that took seconds to fail will fail again
+		if (result.second > kSlowFailure)
+			break;
 	}
+	int32 skipLength = 1;
 	for (int32 i = 0; i < count; i++) {
-		bool read = false;
-		for (int32 attempt = 0; attempt < kSingleFrameRetries && !read; attempt++) {
+		bool done = false;
+		// in a stretch that fails, a second try seldom helps
+		const int32 attempts = failedInARow > 0 || problems.errorTime > kErrorBudget
+			? 1 : kSingleFrameRetries;
+		for (int32 attempt = 0; attempt < attempts && !done; attempt++) {
 			if (cancel)
 				return B_CANCELED;
 			problems.retries++;
-			read = ReadFrames(device, frame + i, 1, buffer + i * kCDFrameSize);
+			const auto result = read(frame + i, 1, buffer + i * kCDFrameSize);
+			done = result.first;
+			if (!done && result.second > kSlowFailure)
+				break;
 		}
-		if (!read)
-			return B_IO_ERROR;
+		if (done) {
+			failedInARow = 0;
+			skipLength = 1;
+		} else {
+			memset(buffer + i * kCDFrameSize, 0, kCDFrameSize);
+			problems.unreadable.push_back(frame + i);
+			if (++failedInARow >= kGiveUpAfter) {
+				std::vector<uint8> probe(kCDFrameSize);
+				if (!ReadFrames(device, probeFrame, 1, probe.data())
+						&& !ReadFrames(device, probeFrame, 1, probe.data()))
+					return B_IO_ERROR;
+				failedInARow = 0;
+			}
+			if (problems.errorTime > kErrorBudget && failedInARow >= 2) {
+				for (int32 k = 0; k < skipLength && i + 1 < count; k++) {
+					i++;
+					memset(buffer + i * kCDFrameSize, 0, kCDFrameSize);
+					problems.unreadable.push_back(frame + i);
+					problems.skipped++;
+					tick(i + 1);
+				}
+				skipLength = std::min<int32>(skipLength * 2, 32);
+			}
+		}
+		tick(i + 1);
 	}
 	return B_OK;
 }
@@ -145,6 +203,7 @@ ReadTrackDirect(const BString& devicePath, int32 startFrame, int32 frameCount, i
 	std::vector<uint8> buffer(kFramesPerRequest * kCDFrameSize);
 	status_t status = B_OK;
 	int64 written = 0;
+	int32 failedInARow = 0;
 	bool first = true;
 	for (int32 done = 0; done < needed && status == B_OK;) {
 		int32 frame = from + done;
@@ -156,7 +215,13 @@ ReadTrackDirect(const BString& devicePath, int32 startFrame, int32 frameCount, i
 		} else {
 			count = std::min(count, endFrame - frame);
 			bigtime_t start = system_time();
-			status = ReadRequest(device, frame, count, buffer.data(), cancel, problems);
+			const std::function<void(int32)> tick = [&](int32 doneInRequest) {
+				// the retries can take minutes: say so as each frame is settled
+				receive(buffer.data(), 0, (float)(written + (int64)doneInRequest * kCDFrameSize)
+					/ trackSize);
+			};
+			status = ReadRequest(device, frame, count, buffer.data(), startFrame, cancel, problems,
+				failedInARow, tick);
 			bigtime_t took = system_time() - start;
 			if (status != B_OK)
 				break;
@@ -188,6 +253,18 @@ ReadTrackDirect(const BString& devicePath, int32 startFrame, int32 frameCount, i
 		done += count;
 	}
 	close(device);
+	// a drive that answers nothing at all isn't one a retry or the file system will fix; a
+	// scratch fails some sectors, so ask for one that read well a moment ago
+	if (status == B_IO_ERROR) {
+		int again = open(devicePath.String(), O_RDONLY | O_CLOEXEC);
+		if (again >= 0) {
+			std::vector<uint8> probe(kCDFrameSize);
+			problems.noAnswer = !ReadFrames(again, std::max(firstFrame, startFrame), 1, probe.data())
+				&& !ReadFrames(again, std::max(firstFrame, startFrame), 1, probe.data());
+			close(again);
+		} else
+			problems.noAnswer = true;
+	}
 	if (status == B_OK && written != trackSize)
 		status = B_IO_ERROR;
 	return status;

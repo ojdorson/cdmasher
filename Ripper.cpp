@@ -3,13 +3,20 @@
 #include "AccurateRip.h"
 
 #include "CarefulReader.h"
+#include "Recover.h"
+#include "Glitch.h"
+#include "Loudness.h"
+#include "Record.h"
+#include "DriveCalibration.h"
 #include "CTDB.h"
 #include "CTDBRepair.h"
 #include "CueSheet.h"
 #include "DriveInfo.h"
+#include "DriveLog.h"
 #include "RipLog.h"
 #include "Tags.h"
 
+#include <ctype.h>
 #include <Autolock.h>
 #include <Bitmap.h>
 #include <Catalog.h>
@@ -335,7 +342,70 @@ EncodeArguments(const RipJob& job, const Track& track, const Output& output,
 
 
 // What the files are told about how they were ripped.
+// the disc's layout as one line: the first track, then each offset as the rip had them
+static BString
+TocText(const RipJob& job)
+{
+	const std::vector<uint32> toc = TrimToc(job.toc, job.firstTrack);
+	if (toc.empty())
+		return BString();
+	BString text;
+	text << job.firstTrack;
+	for (uint32 offset : toc)
+		text << ":" << offset;
+	return text;
+}
+
+
+static const size_t kDrivesToAgree = 3;		// and of at least two makes
+
+
+// ReplayGain 2.0: the gain that brings the loudness to -18 LUFS, and the peak; Opus players
+// read its own R128 fields instead, in 1/256 dB relative to -23 LUFS
+static void
+AddGainFields(TagFields& fields, const char* kind, double lufs, double peak, Format format)
+{
+	BString gain;
+	gain.SetToFormat("%.2f dB", ReplayGainFor(lufs));
+	BString level;
+	level.SetToFormat("%.6f", peak);
+	fields.push_back({ BString("REPLAYGAIN_") << kind << "_GAIN", gain });
+	fields.push_back({ BString("REPLAYGAIN_") << kind << "_PEAK", level });
+	fields.push_back({ BString("REPLAYGAIN_REFERENCE_LOUDNESS"), BString("-18.00 LUFS") });
+	if (format == FORMAT_OPUS) {
+		BString r128;
+		r128.SetToFormat("%d", (int)lrint((-23.0 - lufs) * 256));
+		fields.push_back({ BString("R128_") << kind << "_GAIN", r128 });
+	}
+}
+
+
+// what makes a drive's reading independent of another's: the maker's chipset family
+static BString
+MakerOf(const BString& drive)
+{
+	BString name(drive);
+	name.ToLower();
+	if (name.StartsWith("hl-dt-st") || name.StartsWith("hp ") || name.StartsWith("lg"))
+		return "LG";
+	if (name.StartsWith("tsst") || name.StartsWith("toshiba") || name.StartsWith("samsung"))
+		return "TSST";
+	if (name.StartsWith("optiarc") || name.StartsWith("sony") || name.StartsWith("nec"))
+		return "Optiarc";
+	if (name.StartsWith("plds") || name.StartsWith("atapi") || name.StartsWith("asus")
+			|| name.StartsWith("lite") || name.StartsWith("philips"))
+		return "LiteOn";
+	int32 space = name.FindFirst(' ');
+	if (space > 0)
+		name.Truncate(space);
+	return name;
+}
+
+
 struct RipFacts {
+	BString	source;		// where a substituted track's audio came from
+	BString	toc;		// the disc's layout, for checking the track later
+	int32	drivesAgree = 0;	// drives that read it identically, when no database could say
 	BString	method;
 	BString	check;
 	BString	crc;
@@ -448,6 +518,12 @@ WriteAttributes(const BString& path, const Album& album, const Track& track, For
 		node.WriteAttr("Rip:Repaired", B_INT32_TYPE, 0, &facts.repairedSectors,
 			sizeof(facts.repairedSectors));
 	}
+	if (facts.drivesAgree > 0) {
+		node.WriteAttr("Rip:DrivesAgree", B_INT32_TYPE, 0, &facts.drivesAgree,
+			sizeof(facts.drivesAgree));
+	}
+	text("Rip:TOC", facts.toc);
+	text("Rip:Source", facts.source);
 	text("Rip:Method", facts.method);
 	text("Rip:CRC", facts.crc);
 	text("Rip:Drive", facts.drive);
@@ -680,6 +756,32 @@ CarefulNotes(const CarefulResult& result)
 }
 
 
+// where the unreadable frames of a track lie, as times in it: "0:23-0:25, 0:30"
+static BString
+FrameRanges(const std::vector<int32>& frames, int32 origin)
+{
+	BString places;
+	int32 shown = 0;
+	for (size_t k = 0; k < frames.size() && shown < 3;) {
+		size_t end = k;
+		while (end + 1 < frames.size() && frames[end + 1] - frames[end] <= 75)
+			end++;
+		const int32 from = (frames[k] - origin) / 75;
+		const int32 to = (frames[end] - origin) / 75;
+		BString one;
+		if (to > from) {
+			one.SetToFormat("%d:%02d-%d:%02d", (int)(from / 60), (int)(from % 60), (int)(to / 60),
+				(int)(to % 60));
+		} else
+			one.SetToFormat("%d:%02d", (int)(from / 60), (int)(from % 60));
+		places << (places.IsEmpty() ? "" : ", ") << one;
+		shown++;
+		k = end + 1;
+	}
+	return places;
+}
+
+
 // when and where reading paused, to tell what the drive was doing
 static BString
 PauseDetails(const ReadProblems& problems, bigtime_t jobStarted, bool firstRead)
@@ -811,6 +913,7 @@ struct TrackWork {
 	bool		repaired = false;	// mended with the CTDB recovery data
 	int32		arState = 0;	// 1 matched AccurateRip, 2 didn't
 	int32		ctdbState = 0;	// 1 matched the CUETools Database
+	int32		driveAgree = 0;	// drives that read it identically, when no database could say
 	std::vector<Format>	failedFormats;	// guarded by the state's lock
 };
 
@@ -831,6 +934,12 @@ struct RipState {
 		fraction(job.album.tracks.size(), 0),
 		stage(job.album.tracks.size(), STAGE_IDLE),
 		reports(job.album.tracks.size()),
+		loud(job.album.tracks.size()),
+		arSet(job.album.tracks.size(), -1),
+		offsetShift(job.album.tracks.size(), 0),
+		hasShift(job.album.tracks.size(), 0),
+		alertReports(job.album.tracks.size()),
+		pauseNotes(job.album.tracks.size()),
 		logs(job.album.tracks.size())
 	{
 	}
@@ -850,13 +959,22 @@ struct RipState {
 	std::vector<float>			fraction;
 	std::vector<TrackStage>		stage;
 	std::vector<BString>		reports;		// kept per track, to report in order
+	std::vector<BString>		alertReports;	// the part of that which the end alert repeats
+	std::vector<BString>		pauseNotes;		// short, shown in the alert only if unverified
 	std::vector<TrackLog>		logs;
 	std::set<int32>				troubled;	// tracks ordinary reading struggled with
 	std::set<int32>				problems;	// tracks that failed or stayed uncertain
 	std::set<int32>				arMismatches;
+	std::vector<Loudness>		loud;			// how loud each track is, for ReplayGain
+	std::vector<int32>			arSet;			// the set of rips each track matched, or -1
+	std::set<int32>				mismatchOnly;	// tracks whose only trouble is a database mismatch
+	std::vector<int32>			offsetShift;	// a shift of the audio some submission matches
+	std::vector<char>			hasShift;
+	std::set<int32>				autoRedo;		// tracks that should be read again, carefully
 	std::set<int32>				verifiedTracks;	// matched AccurateRip or CTDB
 	std::set<int32>				checkedTracks;	// one of them had something to compare
 	BString						discReport;		// report lines that belong to no track
+	BString						quietNotes;		// the same, for the log only
 	BString						imageNote;		// how the whole-disc image went, for the log
 	BString						imagePath;
 	std::vector<RetryEntry>		retained;	// failed encodes whose audio was kept
@@ -864,6 +982,7 @@ struct RipState {
 	int32						arVerified = 0;
 	int32						arTotal = 0;
 	int32						arLowest = 0;
+	int32						mergeDrives = 0;	// drives whose reads of a doubtful track are kept
 	int32						ctdbState = 0;	// 1 not in the database, 2 lookup failed, 3 found
 	int32						ctdbVerified = 0;
 	int32						ctdbTotal = 0;
@@ -932,7 +1051,16 @@ struct RipState {
 			output.format, result, attempted });
 	}
 
-	void Report(int32 index, const BString& reason)
+	// a short line for the alert at the end; the log has the long version
+	void ReportAlert(int32 index, const BString& text)
+	{
+		BAutolock locker(lock);
+		const Track& track = job.album.tracks[index];
+		alertReports[index] << track.number << ". " << track.title << ": " << text << "\n";
+	}
+
+	// logOnly: for the rip log, not for the alert at the end
+	void Report(int32 index, const BString& reason, bool logOnly = false)
 	{
 		BAutolock locker(lock);
 		if (index < 0) {
@@ -940,7 +1068,11 @@ struct RipState {
 			return;
 		}
 		const Track& track = job.album.tracks[index];
-		reports[index] << track.number << ". " << track.title << ": " << reason << "\n";
+		BString line;
+		line << track.number << ". " << track.title << ": " << reason << "\n";
+		reports[index] << line;
+		if (!logOnly)
+			alertReports[index] << line;
 	}
 
 	void Progress(int32 index, TrackStage newStage, const BString& status, float part)
@@ -986,7 +1118,7 @@ struct RipState {
 				readingIndex >= 0 ? fraction[readingIndex] / 0.6f : 0);
 			message.AddBool("reading done", readingDone);
 			message.AddString("status", status);
-			if (job.careful && newStage == STAGE_READING)
+			if ((job.careful || job.recover) && newStage == STAGE_READING)
 				message.AddString("stage", status);
 			message.AddFloat("done", total > 0 ? done / total : 0);
 			message.AddString("summary", summary);
@@ -1069,8 +1201,19 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 	}
 	if (status == B_OK && output.format == FORMAT_MP3 && !state.mp3Cover.IsEmpty())
 		status = AttachPicture(partial, state.mp3Cover);
+	TagFields fields;
+	fields.push_back({ BString("CDMASHER_TOC"), TocText(job) });
+	{
+		BAutolock locker(state.lock);
+		const Loudness& loud = state.loud[work.index];
+		if (loud.valid) {
+			const double lufs = IntegratedLoudness({ &loud });
+			if (lufs > -1000)
+				AddGainFields(fields, "TRACK", lufs, loud.peak, output.format);
+		}
+	}
 	if (status == B_OK && !WriteExtraTags(partial, job.album, track, TrackTotal(job.album),
-			output.format, state.mp3Cover, job.extraTags)) {
+			output.format, state.mp3Cover, job.extraTags, fields)) {
 		status = B_IO_ERROR;
 		errors = B_TRANSLATE("the tags couldn't be written");
 	}
@@ -1110,16 +1253,29 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 			facts.repairedSectors = log.repairedSectors;
 			facts.arMismatch = log.arMismatch;
 			facts.method = log.method.StartsWith("careful") ? "Careful"
-				: log.method.StartsWith("directly") ? "Direct" : "CD file system";
+				: log.method.StartsWith("directly") ? "Direct"
+				: log.method.StartsWith("substituted") ? "Substituted" : "CD file system";
 			facts.check = facts.method == "Careful"
 				? (work.uncertain ? "Uncertain" : "Second read agreed") : "Single read";
+			if (facts.method == "Substituted") {
+				facts.check = "Substituted";
+				facts.source = log.method;
+				facts.source.RemoveFirst("substituted from ");
+			}
 			if (log.hasCRC)
 				facts.crc.SetToFormat("%08" B_PRIX32, log.crc);
 		}
 		// the offset only counts when the drive was read directly
-		facts.offsetApplied = facts.method != "CD file system";
+		facts.offsetApplied = facts.method != "CD file system" && facts.method != "Substituted";
 		facts.offset = job.readOffset;
 		facts.disc = job.discID;
+		facts.toc = TocText(job);
+		{
+			BAutolock locker(state.lock);
+			facts.drivesAgree = state.logs[work.index].drivesAgree;
+		}
+		if (facts.drivesAgree > 0)
+			facts.check = "Drives agree";
 		if (IsLossy(output.format))
 			facts.quality = output.quality;
 		facts.drive = job.driveName;
@@ -1183,23 +1339,120 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 }
 
 
+// Each drive keeps its own scratch files, so discs can be ripped at the same time.
 static BString
-RetryFolder()
+DriveTag(const BString& device)
+{
+	BString tag(device);
+	char* at = tag.LockBuffer(tag.Length());
+	for (int32 i = 0; i < tag.Length(); i++) {
+		if (!isalnum((unsigned char)at[i]))
+			at[i] = '_';
+	}
+	tag.UnlockBuffer();
+	return tag;
+}
+
+
+// the audio of a saved lossless copy, as the CD has it
+static bool
+DecodeAudio(const BString& path, std::vector<uint8>& audio, const std::atomic<bool>& cancel)
+{
+	audio.clear();
+	const status_t status = RunProcess({ "ffmpeg", "-nostdin", "-v", "error", "-i", path, "-f",
+			"s16le", "-ac", "2", "-ar", "44100", "-" },
+		[&](const void* data, size_t size) {
+			const uint8* bytes = static_cast<const uint8*>(data);
+			audio.insert(audio.end(), bytes, bytes + size);
+		}, NULL, &cancel);
+	return status == B_OK;
+}
+
+
+BString
+RetryWorkFolder()
 {
 	BPath path;
 	find_directory(B_USER_CACHE_DIRECTORY, &path);
 	path.Append("CDMasher/retry");
+	create_directory(path.Path(), 0755);
 	return BString(path.Path());
 }
 
 
-void
-ForgetRetainedEncodes()
+bool
+PrepareSubstitute(const BString& source, const BString& wavPath, RetryEntry& entry,
+	const std::atomic<bool>& cancel)
 {
-	BDirectory folder(RetryFolder().String());
+	std::vector<uint8> audio;
+	if (!DecodeAudio(source, audio, cancel) || audio.empty() || audio.size() % 4 != 0)
+		return false;
+	BFile file(wavPath.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	uint8 header[44];
+	WaveHeader(header, audio.size());
+	if (file.InitCheck() != B_OK || file.Write(header, sizeof(header)) != (ssize_t)sizeof(header)
+			|| file.Write(audio.data(), audio.size()) != (ssize_t)audio.size())
+		return false;
+	entry.wav = wavPath;
+	entry.length = audio.size();
+	entry.hash = kHashStart;
+	HashSamples(entry.hash, audio.data(), audio.size());
+	uint32 crc = 0xffffffff;
+	Crc32Update(crc, audio.data(), audio.size());
+	entry.crc = crc ^ 0xffffffff;
+	return true;
+}
+
+
+// what each drive read of a damaged track, so another drive's reads can be added to them
+static BString
+MergeFolder(const BString& discID, int32 trackNumber)
+{
+	BPath path;
+	find_directory(B_USER_CACHE_DIRECTORY, &path);
+	path.Append("CDMasher/merge");
+	BString name(discID);
+	name.ReplaceAll("/", "_");
+	path.Append(name.String());
+	BString track;
+	track << "t" << trackNumber;
+	path.Append(track.String());
+	return BString(path.Path());
+}
+
+
+static BString
+RetryFolder(const BString& device)
+{
+	BPath path;
+	find_directory(B_USER_CACHE_DIRECTORY, &path);
+	path.Append("CDMasher/retry");
+	if (!device.IsEmpty())
+		path.Append(DriveTag(device).String());
+	return BString(path.Path());
+}
+
+
+static void
+RemoveContents(const char* path)
+{
+	BDirectory folder(path);
 	BEntry entry;
-	while (folder.GetNextEntry(&entry) == B_OK)
+	while (folder.GetNextEntry(&entry) == B_OK) {
+		if (entry.IsDirectory()) {
+			BPath inner;
+			entry.GetPath(&inner);
+			RemoveContents(inner.Path());
+		}
 		entry.Remove();
+	}
+}
+
+
+void
+ForgetRetainedEncodes(const BString& device)
+{
+	RemoveContents(RetryFolder(device).String());
 }
 
 
@@ -1207,7 +1460,7 @@ ForgetRetainedEncodes()
 static void
 RetainWork(RipState& state, TrackWork* work)
 {
-	BString folder = RetryFolder();
+	BString folder = RetryFolder(state.job.device);
 	create_directory(folder.String(), 0755);
 	BString kept(folder);
 	kept << "/track-" << work->index << ".wav";
@@ -1245,9 +1498,11 @@ FinishOutput(RipState& state, TrackWork* work)
 	bool repaired;
 	int32 arState;
 	int32 ctdbState;
+	int32 driveAgree;
 	int32 left;
 	{
 		BAutolock locker(state.lock);
+		driveAgree = work->driveAgree;
 		uncertain = work->uncertain;
 		repaired = work->repaired;
 		arState = work->arState;
@@ -1263,6 +1518,8 @@ FinishOutput(RipState& state, TrackWork* work)
 				: repaired ? B_TRANSLATE("Repaired ✔")
 				: arState == 1 ? B_TRANSLATE("AccurateRip ✔")
 				: ctdbState == 1 ? B_TRANSLATE("CTDB ✔")
+				: driveAgree > 0 ? (BString(B_TRANSLATE("Drives agree")) << " (" << driveAgree
+					<< ")").String()
 				: arState == 2 ? B_TRANSLATE("AccurateRip: Mismatch") : B_TRANSLATE("Done"), 1);
 		} else {
 			state.Progress(work->index, STAGE_ENCODING, B_TRANSLATE("Encoding"),
@@ -1287,6 +1544,21 @@ FinishOutput(RipState& state, TrackWork* work)
 
 // Each worker takes the next file to encode from the shared port until the port
 // is closed and empty.
+// Every rip has a worker for each processor thread, and several rips can run at once, so
+// they share this many encodes: with more, every track gets a sliver of a processor, none
+// finishes for a long time and they all pile up in memory. This way tracks finish in order.
+static sem_id
+EncodeSlots()
+{
+	static sem_id slots = []() {
+		system_info info;
+		get_system_info(&info);
+		return create_sem(std::max((int32)1, (int32)info.cpu_count), "encode slots");
+	}();
+	return slots;
+}
+
+
 static int32
 EncodeWorker(void* data)
 {
@@ -1294,9 +1566,12 @@ EncodeWorker(void* data)
 	EncodeTask task;
 	int32 code;
 	while (read_port(state.tasks, &code, &task, sizeof(task)) == (ssize_t)sizeof(task)) {
+		const bool haveSlot = acquire_sem(EncodeSlots()) == B_OK;
 		bigtime_t start = system_time();
 		if (!state.cancel)
 			EncodeOutput(state, *task.work, *task.output);
+		if (haveSlot)
+			release_sem(EncodeSlots());
 		{
 			BAutolock locker(state.lock);
 			state.encodingTime += system_time() - start;
@@ -1722,14 +1997,30 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	// told to start now, then warmed up just before the first track is read
 	if (!job.device.IsEmpty())
 		StartDriveMotor(job.device.String());
+	// the speed this drive was calibrated to, put back as it was when the rip is over
+	struct SpeedGuard {
+		BString device;
+		bool set = false;
+		~SpeedGuard()
+		{
+			if (set)
+				SetReadSpeed(device.String(), 0);
+		}
+	} speedGuard;
+	if (job.readSpeed > 0 && !job.device.IsEmpty()) {
+		speedGuard.device = job.device;
+		speedGuard.set = SetReadSpeed(job.device.String(), job.readSpeed) == B_OK;
+	}
 
 	BPath work;
 	find_directory(B_USER_CACHE_DIRECTORY, &work);
 	work.Append("CDMasher/work");
+	if (!job.device.IsEmpty())
+		work.Append(DriveTag(job.device).String());
 	create_directory(work.Path(), 0755);
 
 	if (job.retry.empty())
-		ForgetRetainedEncodes();
+		ForgetRetainedEncodes(job.device);
 	RipState state(job, target, cancel);
 	state.startedAt = startedAt;
 	state.cover = PrepareCover(job.coverPath, 0, work.Path(), "cover", cancel,
@@ -1872,7 +2163,16 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				repairEngine.reset();
 		}
 	}
+	// tracks in a row that no read command could be answered for: the drive is gone, and the
+	// rest of the disc would only repeat it
+	int32 deadReads = 0;
 	for (size_t i = 0; i < job.album.tracks.size() && !cancel && !workers.empty(); i++) {
+		if (deadReads >= 2) {
+			state.Report(-1, B_TRANSLATE("The drive has stopped answering, so the rest of the "
+				"disc was not tried. Restart the computer, then redo the tracks that are "
+				"missing."));
+			break;
+		}
 		const Track& track = job.album.tracks[i];
 		const bool inImage = imageWanted;
 		if (!track.selected && !inImage)
@@ -2028,7 +2328,239 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			silent = silent && std::all_of(bytes, bytes + size,
 				[](uint8 byte) { return byte == 0; });
 		};
-		if (job.careful) {
+		BString recoveredHow;
+		if (job.recover && !hidden && !job.device.IsEmpty() && track.startFrame > 0) {
+			// reads it again and again, and lets AccurateRip choose between the readings
+			std::set<uint32> targets;
+			const int32 index = track.number - job.firstTrack;
+			if (accurateRip.found && index >= 0 && index < discTracks) {
+				for (const ARSubmission& submission : accurateRip.tracks[index])
+					targets.insert(submission.crc);
+			}
+			int32 audioStart, audioEnd;
+			AudioRange(job.album.tracks, audioStart, audioEnd);
+			RecoverResult recovered;
+			const int32 blocks = (trackSize - kWaveHeader) / kCDFrameSize;
+			// what the drives that read this track before saw
+			const BString mergeDir = MergeFolder(job.discID, track.number);
+			std::vector<AlignedPool> others;
+			// by the drive, not the port: a drive moved to another port is still the same one
+			BString driveKey(job.driveName);
+			const int32 comma = driveKey.FindFirst(", firmware");
+			if (comma > 0)
+				driveKey.Truncate(comma);
+			const BString myTag = DriveTag(driveKey.IsEmpty() ? job.device : driveKey);
+			{
+				BDirectory dir(mergeDir.String());
+				BEntry entry;
+				while (dir.GetNextEntry(&entry) == B_OK) {
+					char name[B_FILE_NAME_LENGTH];
+					entry.GetName(name);
+					BString fileName(name);
+					if (!fileName.EndsWith(".pool") || fileName == BString(myTag) << ".pool")
+						continue;
+					BPath path;
+					entry.GetPath(&path);
+					AlignedPool pool;
+					if (LoadAlignedPool(path.Path(), blocks, pool))
+						others.push_back(pool);
+				}
+			}
+			// and what an earlier try left on record, with the saved copy standing for the rest
+			TrackRecord record;
+			const bool haveRecord = !job.discID.IsEmpty()
+				&& LoadRecord(job.discID, track.number, record);
+			if (haveRecord) {
+				std::vector<uint8> audio;
+				AlignedPool pool;
+				bool used = false;
+				for (const auto& saved : record.files) {
+					BEntry entry(saved.second.String());
+					if ((saved.first == "FLAC" || saved.first == "ALAC") && entry.Exists()
+							&& DecodeAudio(saved.second, audio, cancel)
+							&& PoolFromRecord(record, audio, pool)) {
+						others.push_back(pool);
+						used = true;
+						break;
+					}
+				}
+				if (!used) {
+					state.Report(i, B_TRANSLATE("what earlier tries found can't be used: the "
+						"saved copy of this track is gone or has changed."), true);
+				}
+			}
+			status = RecoverTrack(job.device, track.startFrame, blocks, job.readOffset,
+				audioStart, audioEnd, index == 0, index == discTracks - 1, targets, others,
+				job.readSpeed, pending->wav, cancel,
+				[&](float part, int what, int left, int round) {
+					BString label;
+					if (what == 0) {
+						label.SetToFormat(B_TRANSLATE("Rereading, pass %d of %d"), left,
+							(int)kRecoverFullPasses);
+					} else {
+						label.SetToFormat(B_TRANSLATE("Rereading doubtful sectors (%d left), "
+							"round %d of %d"), left, round, (int)kRecoverMostRounds);
+					}
+					if (!others.empty()) {
+						BString combined;
+						combined.SetToFormat(B_TRANSLATE(", with %d other drives' reads"),
+							(int)others.size());
+						label << combined;
+					}
+					if (reading != label) {
+						reading = label;
+						changed = true;
+					}
+					progress(part);
+				}, take, recovered);
+			if (recovered.failedFrames > 0) {
+				BString facts;
+				std::vector<std::pair<BString, BString> > fields;
+				fields.push_back({ BString("drive"), job.driveName });
+				fields.push_back({ BString("track"), BString() << (int32)track.number });
+				facts.SetToFormat("%d", (int)recovered.failedFrames);
+				fields.push_back({ BString("failed frames, first pass"), facts });
+				facts.SetToFormat("%.1f", recovered.errorSeconds / recovered.failedFrames);
+				fields.push_back({ BString("seconds to fail each"), facts });
+				LogDriveEvent("error handling (recover)", fields);
+			}
+			BString note;
+			int32 agreeCount = 0;	// drives that read every sector alike, when nothing else vouches
+			if (status == B_OK && recovered.matched) {
+				// nothing left to combine
+				RemoveContents(mergeDir.String());
+				BEntry(mergeDir.String()).Remove();
+				if (!job.discID.IsEmpty())
+					RemoveRecord(job.discID, track.number);
+			} else if (status == B_OK && !job.discID.IsEmpty()) {
+				TrackRecord kept = haveRecord ? record : TrackRecord();
+				kept.discID = job.discID;
+				kept.album = BString(job.album.artist) << " - " << job.album.title;
+				kept.title = track.title;
+				kept.trackNumber = track.number;
+				kept.firstTrack = job.firstTrack;
+				kept.toc = TrimToc(job.toc, job.firstTrack);
+				kept.firstOnDisc = index == 0;
+				kept.lastOnDisc = index == discTracks - 1;
+				if (kept.created == 0)
+					kept.created = time(NULL);
+				kept.updated = time(NULL);
+				if (std::find(kept.drives.begin(), kept.drives.end(), driveKey)
+						== kept.drives.end() && !driveKey.IsEmpty())
+					kept.drives.push_back(driveKey);
+				kept.files.clear();
+				for (const Output* output : wanted) {
+					kept.files.push_back({ BString(FormatName(output->format)),
+						OutputPath(job.album, track, *output) });
+				}
+				kept.state = recovered.state;
+				if (SaveRecord(kept)) {
+					// the older whole-track files are folded into the record
+					RemoveContents(mergeDir.String());
+					BEntry(mergeDir.String()).Remove();
+				}
+				recovered.drives = std::max<int32>(recovered.drives, (int32)kept.drives.size());
+				// several drives of more than one make reading every sector the same is evidence
+				// of its own, where no database can say
+				std::set<BString> makers;
+				for (const BString& drive : kept.drives)
+					makers.insert(MakerOf(drive));
+				if (kept.drives.size() >= kDrivesToAgree && makers.size() >= 2
+						&& recovered.disputed == 0 && recovered.unread == 0)
+					agreeCount = kept.drives.size();
+				BAutolock locker(state.lock);
+				state.mergeDrives = std::max(state.mergeDrives, recovered.drives);
+			}
+			if (status == B_OK && recovered.matched) {
+				note.SetToFormat(B_TRANSLATE("recovered: %d full reads and %d rereads of the "
+					"sectors the reads disagreed on, then the combination that matches "
+					"AccurateRip (%lld tried; %d drives' reads)."), (int)recovered.passes,
+					(int)recovered.rereads, (long long)recovered.combinations,
+					(int)recovered.drives);
+				recoveredHow = "recovered by rereading, matched AccurateRip";
+				state.Report(i, note, true);
+			} else if (status == B_OK && agreeCount > 0) {
+				note.SetToFormat(B_TRANSLATE("%d drives of different makes read every sector "
+					"alike, so the track counts as verified across them."), (int)agreeCount);
+				recoveredHow = "recovered by rereading, drives agree";
+				state.Report(i, note, true);
+				BAutolock locker(state.lock);
+				pending->driveAgree = agreeCount;
+				state.logs[i].drivesAgree = agreeCount;
+				state.troubled.erase(i);
+				state.problems.erase(i);
+			} else if (status == B_OK) {
+				// the stretches still in doubt, as times in the track
+				BString places;
+				int32 shown = 0;
+				for (size_t k = 0; k < recovered.doubtFrames.size() && shown < 3;) {
+					size_t end = k;
+					while (end + 1 < recovered.doubtFrames.size()
+							&& recovered.doubtFrames[end + 1] - recovered.doubtFrames[end] <= 75)
+						end++;
+					const int32 from = recovered.doubtFrames[k] / 75;
+					const int32 to = recovered.doubtFrames[end] / 75;
+					BString one;
+					if (to > from) {
+						one.SetToFormat("%d:%02d-%d:%02d", (int)(from / 60), (int)(from % 60),
+							(int)(to / 60), (int)(to % 60));
+					} else
+						one.SetToFormat("%d:%02d", (int)(from / 60), (int)(from % 60));
+					places << (places.IsEmpty() ? "" : ", ") << one;
+					shown++;
+					k = end + 1;
+				}
+				const GlitchGrade grade = GradeDoubt(pending->wav, recovered.doubtFrames,
+					recovered.state.doubt);
+				note.SetToFormat(B_TRANSLATE("not recovered: %d full reads and %d rereads; "
+					"%d sectors still in doubt and %d never read. The most often read audio "
+					"was kept; it isn't verified. Drives' reads combined: %d."),
+					(int)recovered.passes, (int)recovered.rereads, (int)recovered.disputed,
+					(int)recovered.unread, (int)recovered.drives);
+				if (!places.IsEmpty())
+					note << " " << B_TRANSLATE("Trouble at ") << places << ".";
+				if (!grade.text.IsEmpty())
+					note << " " << B_TRANSLATE("Likely audibility: ") << grade.text;
+				if (targets.empty())
+					note << " " << B_TRANSLATE("AccurateRip has nothing for this track to judge by.");
+				recoveredHow = "recovered by rereading, NOT verified";
+				state.Report(i, note, true);
+				BString shortNote(B_TRANSLATE("doesn't match AccurateRip."));
+				if (!targets.empty()) {
+					// say what was tried, so "no match" isn't mistaken for "not tried"
+					BString tried;
+					tried.SetToFormat(B_TRANSLATE(" Tried %lld combinations of the readings "
+						"(%d sectors in doubt) against it: none matched."),
+						(long long)recovered.combinations, (int)recovered.disputed);
+					shortNote << tried;
+				}
+				if (recovered.misaligned > 0) {
+					BString lost;
+					lost.SetToFormat(B_TRANSLATE(" %d other drive(s) didn't line up with this "
+						"one (check the offsets) and were left out."), (int)recovered.misaligned);
+					shortNote << lost;
+				}
+				if (recovered.drives > 1) {
+					BString drives;
+					drives.SetToFormat(B_TRANSLATE(" Reads from %d drives combined."),
+						(int)recovered.drives);
+					shortNote << drives;
+				}
+				if (!places.IsEmpty())
+					shortNote << " " << B_TRANSLATE("Trouble at ") << places << ".";
+				state.ReportAlert(i, shortNote);
+				BAutolock locker(state.lock);
+				pending->uncertain = true;
+				state.uncertain++;
+				state.problems.insert(i);
+			} else if (recovered.noAnswer) {
+				deadReads++;
+				state.Report(i, B_TRANSLATE("the drive stopped answering read commands, so "
+					"this track could not be read."));
+				BAutolock locker(state.lock);
+				state.problems.insert(i);
+			}
+		} else if (job.careful) {
 			// never falls back: that would pass off unchecked audio as checked
 			CarefulResult result;
 			int32 audioStart, audioEnd;
@@ -2045,7 +2577,20 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						changed = true;
 					}
 					progress(part);
-				}, take, result);
+				}, take, result, job.readSpeed);
+			if (status == B_TIMED_OUT) {
+				state.Report(i, B_TRANSLATE("careful reading gave up: this drive takes seconds "
+					"to give up on each bad sector, so rereading them would take hours. Try "
+					"another drive."));
+			} else if (status == B_IO_ERROR) {
+				deadReads++;
+				state.Report(i, B_TRANSLATE("the drive stopped answering read commands, so "
+					"this track could not be read."));
+				BAutolock locker(state.lock);
+				state.troubled.insert(i);
+				state.problems.insert(i);
+			} else if (status == B_OK)
+				deadReads = 0;
 			if (status == B_OK) {
 				for (const BString& note : CarefulNotes(result))
 					state.Report(i, note);
@@ -2057,7 +2602,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				}
 			}
 		}
-		bool direct = !job.careful && (job.directRead || hidden) && !job.device.IsEmpty()
+		bool direct = !job.careful && !job.recover && (job.directRead || hidden) && !job.device.IsEmpty()
 			&& track.startFrame > 0
 			&& (trackSize - kWaveHeader) % kCDFrameSize == 0;
 		if (direct) {
@@ -2072,20 +2617,77 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					take(data, size);
 					progress(part);
 				}, problems);
+			if (problems.failedReads > 0) {
+				// what this drive does with a bad sector, to compare drives afterwards
+				BString facts;
+				std::vector<std::pair<BString, BString> > fields;
+				fields.push_back({ BString("drive"), job.driveName });
+				fields.push_back({ BString("track"), BString() << (int32)track.number });
+				facts.SetToFormat("%d", (int)problems.failedReads);
+				fields.push_back({ BString("failed reads"), facts });
+				facts.SetToFormat("%.1f", problems.errorTime / 1e6 / problems.failedReads);
+				fields.push_back({ BString("seconds to fail each"), facts });
+				facts.SetToFormat("%d/%d", (int)problems.unreadable.size(), (int)problems.skipped);
+				fields.push_back({ BString("unreadable/not tried"), facts });
+				LogDriveEvent("error handling", fields);
+			}
+			if (!problems.unreadable.empty()) {
+				// the drive wouldn't give these sectors: silence stands in for them
+				const BString places = FrameRanges(problems.unreadable, track.startFrame);
+				BString long_;
+				long_.SetToFormat(B_TRANSLATE("%d sectors could not be read, at %s. Silence was "
+					"put in their place, so this track isn't right."),
+					(int)problems.unreadable.size(), places.String());
+				if (problems.skipped > 0) {
+					// say why, and what it cost, so another drive can be chosen
+					BString why;
+					why.SetToFormat(B_TRANSLATE(" This drive takes about %.0f s to give up on "
+						"each bad sector, so %d of them weren't even tried."),
+						problems.failedReads > 0
+							? problems.errorTime / 1e6 / problems.failedReads : 0.0,
+						(int)problems.skipped);
+					long_ << why;
+				}
+				state.Report(i, long_, true);
+				BString shortNote;
+				shortNote.SetToFormat(B_TRANSLATE("%d sectors couldn't be read, at %s."),
+					(int)problems.unreadable.size(), places.String());
+				state.ReportAlert(i, shortNote);
+				BAutolock locker(state.lock);
+				pending->uncertain = true;
+				state.uncertain++;
+				state.problems.insert(i);
+				state.troubled.insert(i);
+			}
 			if (problems.Any()) {
 				BString note;
 				note.SetToFormat(B_TRANSLATE("reading needed %d retries and paused %d "
 					"times (longest %.1f s). Worth a listen."), (int)problems.retries,
 					(int)problems.pauses, problems.longestPause / 1e6);
-				state.Report(i, note);
+				state.Report(i, note, true);
 				const BString details = PauseDetails(problems, started, firstRead);
 				if (!details.IsEmpty())
-					state.Report(i, details);
+					state.Report(i, details, true);
+				{
+					BAutolock locker(state.lock);
+					state.pauseNotes[i].SetToFormat(B_TRANSLATE("reading paused %d times "
+						"(longest %.1f s)."), (int)problems.pauses, problems.longestPause / 1e6);
+				}
 				BAutolock locker(state.lock);
 				state.troubled.insert(i);
 			}
 			firstRead = false;
-			if (status != B_OK && status != B_CANCELED && !hidden) {
+			if (status != B_OK && status != B_CANCELED && problems.noAnswer) {
+				// the drive answers no read command at all: no retry, and no fall back to the
+				// file system, which asks it the same thing and may wait for ever
+				BAutolock locker(state.lock);
+				state.troubled.insert(i);
+				state.problems.insert(i);
+				deadReads++;
+				state.Report(i, B_TRANSLATE("the drive answered no read command, so nothing of "
+					"this track could be read. Haiku's driver may have reset the drive after "
+					"it stayed busy; restarting the computer brings it back."));
+			} else if (status != B_OK && status != B_CANCELED && !hidden) {
 				{
 					BAutolock locker(state.lock);
 					state.troubled.insert(i);
@@ -2103,8 +2705,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				direct = false;
 			}
 		}
-		if (!job.careful && !direct && !hidden)
+		if (!job.careful && !job.recover && !direct && !hidden)
 			status = CopyAudio(track.path, pending->wav, cancel, progress, &pending->hash);
+		if (status == B_OK && !job.careful)
+			deadReads = 0;
 		const bigtime_t readEnd = system_time();
 		readingTime += readEnd - readStart;
 		const double gap = lastReadEnd > 0 ? (readStart - lastReadEnd) / 1e6 : -1;
@@ -2160,6 +2764,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			TrackLog& log = state.logs[i];
 			uint32 crc = 0;
 			bool hasCRC = SamplesCRC(pending->wav, crc);
+			if (job.extraTags && !hidden) {
+				Loudness measured;
+				MeasureLoudness(pending->wav, measured);
+				BAutolock locker(state.lock);
+				state.loud[i] = measured;
+			}
 			BString accurate;
 			const int32 number = track.number - job.firstTrack;
 			uint32 v1 = 0, v2 = 0;
@@ -2171,13 +2781,27 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					v1 ^= 0x5a5a5a5a;	// test switch: pretend the checksums differ
 					v2 ^= 0x5a5a5a5a;
 				}
-				int32 version = 0;
-				const int32 confidence = AccurateRipMatch(accurateRip, number, v1, v2, version);
+				int32 version = 0, matchedSet = -1;
+				const int32 confidence = AccurateRipMatchSet(accurateRip, number, v1, v2, version,
+					matchedSet);
+				// a track that matches nothing may be the same audio at another offset
+				int32 shift = 0, shiftSet = -1;
+				const bool shifted = confidence < 0 && !job.recover
+					&& AccurateRipFindOffset(accurateRip, number, pending->wav, 3000, shift,
+						shiftSet);
 				BAutolock locker(state.lock);
 				state.arTotal++;
 				state.checkedTracks.insert(i);
+				state.arSet[i] = matchedSet;
+				if (shifted) {
+					state.offsetShift[i] = shift;
+					state.hasShift[i] = 1;
+				}
 				if (confidence >= 0) {
 					state.verifiedTracks.insert(i);
+					// a track that verifies needs no record of an earlier struggle
+					if (!job.discID.IsEmpty() && !job.recover)
+						RemoveRecord(job.discID, track.number);
 					state.arVerified++;
 					if (state.arVerified == 1 || confidence < state.arLowest)
 						state.arLowest = confidence;
@@ -2200,8 +2824,11 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					accurate.SetToFormat("does NOT match any of its %d submissions "
 						"(computed %08" B_PRIX32 " and %08" B_PRIX32 ")",
 						(int)accurateRip.tracks[number].size(), v1, v2);
-					if (!job.careful)
+					if (!job.careful && !job.recover) {
+						if (state.troubled.count(i) == 0)
+							state.mismatchOnly.insert(i);
 						state.troubled.insert(i);
+					}
 				}
 			} else if (accurateRip.found && !hidden) {
 				BAutolock locker(state.lock);
@@ -2257,7 +2884,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			log.waited = waited;
 			log.gap = gap;
 			log.readTime = (readEnd - readStart) / 1e6;
-			log.method = !job.careful ? (direct ? "directly from the drive"
+			log.method = !recoveredHow.IsEmpty() ? recoveredHow.String()
+				: !job.careful ? (direct ? "directly from the drive"
 					: "through Haiku's CD file system")
 				: pending->uncertain ? "careful, UNCERTAIN (see notes)"
 				: "careful, and a second read agreed";
@@ -2452,17 +3080,119 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			BEntry(file.String()).Remove();
 	}
 
+	// the album's loudness, when every track of the album was ripped just now
+	if (job.extraTags && !cancel && state.failed == 0 && job.retry.empty()) {
+		std::vector<const Loudness*> all;
+		bool complete = true;
+		double peak = 0;
+		for (size_t t = 0; t < job.album.tracks.size(); t++) {
+			if (job.album.tracks[t].number == 0)
+				continue;
+			if (!job.album.tracks[t].selected || !state.loud[t].valid)
+				complete = false;
+			else {
+				all.push_back(&state.loud[t]);
+				peak = std::max(peak, state.loud[t].peak);
+			}
+		}
+		const double album = complete && !all.empty() ? IntegratedLoudness(all) : -1000;
+		if (album > -1000) {
+			for (const auto& saved : state.saved) {
+				TagFields fields;
+				AddGainFields(fields, "ALBUM", album, peak, (Format)saved.first.second);
+				AddTagFields(saved.second, fields);
+			}
+		}
+	}
+
+	// What a mismatch with the database means depends on what the rest of the disc did
+	bool offsetHintValid = false;
+	int32 offsetHint = 0;
+	// one track alone says nothing about the rest of the disc, so there is nothing to infer
+	if (accurateRip.found && !job.careful && !job.recover && !cancel
+			&& !state.mismatchOnly.empty() && state.checkedTracks.size() >= 2) {
+		std::map<int32, int32> sets;
+		for (int32 set : state.arSet) {
+			if (set >= 0)
+				sets[set]++;
+		}
+		const std::set<int32> mismatching = state.mismatchOnly;
+		if (sets.empty()) {
+			// nothing on the disc matched: another pressing, or an offset the list doesn't know
+			std::set<int32> shifts;
+			for (int32 t : mismatching) {
+				if (state.hasShift[t] && state.offsetShift[t] != 0)
+					shifts.insert(state.offsetShift[t]);
+			}
+			if (shifts.size() == 1) {
+				offsetHintValid = true;
+				offsetHint = *shifts.begin();
+			}
+			for (int32 t : mismatching) {
+				state.troubled.erase(t);
+				state.arMismatches.erase(t);
+			}
+			state.quietNotes << B_TRANSLATE("None of the tracks matched AccurateRip's records "
+				"for this disc. It is probably another pressing than theirs.");
+			if (offsetHintValid) {
+				BString hint;
+				hint.SetToFormat(B_TRANSLATE(" The audio does line up with a record when moved by "
+					"%d samples, so the drive's offset may be off by that much, or the other "
+					"pressing is cut differently."), (int)offsetHint);
+				state.quietNotes << hint;
+			}
+			state.quietNotes << "\n";
+		} else {
+			int32 dominant = -1, most = 0;
+			for (const auto& entry : sets) {
+				if (entry.second > most) {
+					most = entry.second;
+					dominant = entry.first;
+				}
+			}
+			std::set<int32> strong;
+			for (int32 t : mismatching) {
+				const int32 number = job.album.tracks[t].number - job.firstTrack;
+				int32 expected = -1;
+				if (number >= 0 && number < discTracks) {
+					for (const ARSubmission& submission : accurateRip.tracks[number]) {
+						if (submission.set == dominant)
+							expected = std::max<int32>(expected, submission.confidence);
+					}
+				}
+				if (expected >= 3)
+					strong.insert(t);
+			}
+			// many mismatches point at the disc or the offset, not at a bad read of each
+			if (strong.size() <= 3)
+				state.autoRedo = strong;
+			for (int32 t : strong) {
+				state.troubled.erase(t);
+				BString line;
+				line.SetToFormat(B_TRANSLATE("the other tracks match one pressing's records, "
+					"and this one doesn't match what several other rips of it have."));
+				state.Report(t, line, true);
+			}
+		}
+	}
+
 	BString report;
 	if (!WriteRipLogs(job, state.logs, state.reports, startedAt, cancel, state.imageNote,
-			state.discReport))
+			BString(state.discReport) << state.quietNotes))
 		report << B_TRANSLATE("A rip log couldn't be saved.") << "\n";
 	if (state.cover.IsEmpty() && !job.coverPath.IsEmpty())
 		report << B_TRANSLATE("The cover image couldn't be used.") << "\n";
 	if (workers.empty())
 		report << B_TRANSLATE("The encoding threads couldn't be started.") << "\n";
 	report << state.discReport;
-	for (const BString& lines : state.reports)
-		report << lines;
+	// the log has every note; the alert only what needs a decision
+	for (size_t i = 0; i < state.alertReports.size(); i++) {
+		report << state.alertReports[i];
+		if (!state.pauseNotes[i].IsEmpty() && state.verifiedTracks.count(i) == 0) {
+			report << job.album.tracks[i].number << ". " << job.album.tracks[i].title << ": "
+				<< state.pauseNotes[i] << "\n";
+		}
+	}
 
 	BMessage message(kMsgRipFinished);
 	message.AddInt32("ok", state.ok);
@@ -2508,7 +3238,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		message.AddString("saved", file.second);
 		message.AddInt32("saved format", file.first.second);
 	}
+	for (int32 index : state.autoRedo)
+		message.AddInt32("auto redo", job.album.tracks[index].number);
+	message.AddBool("offset hint valid", offsetHintValid);
+	message.AddInt32("offset hint", offsetHint);
 	message.AddBool("canceled", cancel);
+	message.AddBool("careful", job.careful || job.recover);
+	message.AddBool("recovered", job.recover);
+	message.AddInt32("merge drives", state.mergeDrives);
 	message.AddString("report", report);
 	message.AddInt64("elapsed", system_time() - started);
 	message.AddInt64("reading", readingTime);

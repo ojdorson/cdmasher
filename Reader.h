@@ -29,10 +29,15 @@ struct ReadProblems {
 	std::vector<ReadPause> where;	// each pause, in order
 	bigtime_t	began = 0;			// when the first request was made
 	bigtime_t	firstRequest = 0;	// how long it took; it isn't counted as a pause
+	bool		noAnswer = false;	// not one frame of the track could be read: the drive is gone
+	std::vector<int32>	unreadable;	// frames (as in the table of contents) that gave no audio
+	int32		skipped = 0;		// of those, frames not even tried, to save time
+	int32		failedReads = 0;	// reads the drive turned down
+	bigtime_t	errorTime = 0;		// how long those took in all
 
 	bool Any() const
 	{
-		return retries > 0 || pauses > 0;
+		return retries > 0 || pauses > 0 || !unreadable.empty();
 	}
 };
 

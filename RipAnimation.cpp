@@ -320,16 +320,16 @@ RipAnimation::_Tray()
 {
 	switch (fState) {
 		case IDLE:
-			TraySetProgress(TRAY_NO_DISC, 0);
+			TraySetProgress(fTrayOwner, TRAY_NO_DISC, 0);
 			break;
 		case DONE:
-			TraySetProgress(TRAY_DONE, 1);
+			TraySetProgress(fTrayOwner, TRAY_DONE, 1);
 			break;
 		case PROBLEM:
-			TraySetProgress(TRAY_PROBLEM, 1);
+			TraySetProgress(fTrayOwner, TRAY_PROBLEM, 1);
 			break;
 		default:
-			TraySetProgress(TRAY_RIPPING,
+			TraySetProgress(fTrayOwner, TRAY_RIPPING,
 				fChecked > 0 ? (fRead + fChecked) / 2 : fRead);
 	}
 }

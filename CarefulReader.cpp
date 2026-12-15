@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include "DriveCalibration.h"
 #include "Reader.h"
 
 #include <cdio/paranoia/paranoia.h>
@@ -29,11 +30,22 @@ static const size_t kMostDisputed = 8;		// enough to know a track is in doubt
 
 class DriveAudio : public AudioSource {
 public:
-	DriveAudio(int device)
+	DriveAudio(int device, const BString& path)
 		:
 		fDevice(device),
+		fPath(path),
 		fLast(0)
 	{
+	}
+
+	bool Slowed() const
+	{
+		return fSlowed;
+	}
+
+	bool GaveUpSlow() const
+	{
+		return fSlowFailures >= kGiveUpSlow;
 	}
 
 	virtual long Read(int16* buffer, long sector, long count)
@@ -43,9 +55,24 @@ public:
 			reinterpret_cast<uint8*>(buffer));
 		int error = errno;
 		fLast = (system_time() - start) / 1000;
-		if (read)
+		// a damaged spot is read more cleanly slowly: from the first trouble on, for this track
+		if ((!read || fLast > kSlowRead) && !fSlowed) {
+			fSlowed = true;
+			SetReadSpeed(fPath.String(), kSlowSpeed);
+		}
+		if (read) {
+			fFailures = 0;
 			return count;
-		errno = error == B_DEV_NO_MEDIA || error == B_DEV_MEDIA_CHANGED ? ENODEV : EIO;
+		}
+		// a drive that takes seconds to give up on each bad sector makes careful reading
+		// hopeless: paranoia asks again and again
+		if (fLast > 3000 && ++fSlowFailures >= kGiveUpSlow) {
+			errno = ENODEV;
+			return -1;
+		}
+		// a drive that fails read after read has gone: paranoia would go on retrying for ever
+		errno = error == B_DEV_NO_MEDIA || error == B_DEV_MEDIA_CHANGED
+			|| ++fFailures >= kGiveUpAfter ? ENODEV : EIO;
 		return -1;
 	}
 
@@ -55,8 +82,17 @@ public:
 	}
 
 private:
+	static const int kGiveUpAfter = 25;		// failed reads in a row
+	static const int kSlowRead = 1500;		// ms
+	static const int kGiveUpSlow = 6;		// failed reads that each took over 3 s
+	static const int kSlowSpeed = 4;
+
 	int		fDevice;
+	BString	fPath;
+	bool	fSlowed = false;
 	int		fLast;
+	int		fFailures = 0;
+	int		fSlowFailures = 0;
 };
 
 
@@ -317,7 +353,7 @@ status_t
 ReadTrackCareful(const BString& devicePath, int32 startFrame, int32 frameCount, int32 offset,
 	int32 firstFrame, int32 endFrame, const BString& targetPath,
 	const std::atomic<bool>& cancel, const CarefulProgress& progress,
-	const std::function<void(const void*, size_t)>& receive, CarefulResult& result)
+	const std::function<void(const void*, size_t)>& receive, CarefulResult& result, int32 normalSpeed)
 {
 	if (devicePath.IsEmpty() || startFrame <= 0 || frameCount <= 0 || endFrame <= firstFrame)
 		return B_BAD_VALUE;
@@ -341,14 +377,18 @@ ReadTrackCareful(const BString& devicePath, int32 startFrame, int32 frameCount, 
 	int device = open(devicePath.String(), O_RDONLY | O_CLOEXEC);
 	if (device < 0)
 		return errno;
-	DriveAudio source(device);
+	DriveAudio source(device, devicePath);
 	AudioLayout layout;
 	layout.trackStarts = { firstFrame - 150 };
 	layout.end = endFrame - 150;
 	std::vector<int16> audio;
 	status_t status = CarefulReadSectors(source, layout, low - 150, high - low, audio, cancel,
 		progress, result);
+	if (source.Slowed())
+		SetReadSpeed(devicePath.String(), normalSpeed);
 	close(device);
+	if (source.GaveUpSlow())
+		return B_TIMED_OUT;
 	if (status != B_OK)
 		return status;
 

@@ -196,6 +196,10 @@ Header(const RipJob& job, time_t started, bool canceled)
 		text << "\n";
 	}
 	text << "Warm-up:     " << (job.warmUp ? "on" : "off") << "\n";
+	if (job.readSpeed > 0)
+		text << "Read speed:  set to " << (int)job.readSpeed << "x before reading, then put back\n";
+	else
+		text << "Read speed:  the drive's own default\n";
 	for (const Output& output : job.outputs) {
 		text << "Output:      " << FormatName(output.format);
 		if (!output.quality.IsEmpty())
@@ -342,9 +346,18 @@ WriteDiagnosticLog(const RipJob& job, const std::vector<TrackLog>& tracks,
 				problems = true;
 		}
 		if (!notes[i].IsEmpty()) {
-			text << "  Notes:\n    " << BString(notes[i]).Trim().ReplaceAll("\n", "\n    ")
-				<< "\n";
-			problems = true;
+			// a track that AccurateRip or CTDB vouched for lost time to pauses but not audio
+			bool verified = track.accurate.StartsWith("matches") || track.ctdb.StartsWith("matches");
+			BString note(notes[i]);
+			if (verified) {
+				note.ReplaceAll(" Worth a listen.", " The audio was verified, so this cost time, "
+					"not quality.");
+				text << "  Notes (the audio was verified):\n    ";
+			} else {
+				text << "  Notes:\n    ";
+				problems = true;
+			}
+			text << note.Trim().ReplaceAll("\n", "\n    ") << "\n";
 		}
 		if (track.method.StartsWith("careful, UNCERTAIN") || track.arMismatch)
 			problems = true;

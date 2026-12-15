@@ -302,14 +302,31 @@ MountAudioCD()
 }
 
 
+std::vector<std::pair<BString, BString>>
+MountedDiscs()
+{
+	std::vector<std::pair<BString, BString>> discs;
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		fs_info info;
+		if (fs_stat_dev(volume.Device(), &info) == B_OK && strcmp(info.fsh_name, "cdda") == 0)
+			discs.push_back({ BString(info.device_name), BString(info.volume_name) });
+	}
+	return discs;
+}
+
+
 status_t
-FindDisc(Disc& disc)
+FindDisc(Disc& disc, const BString& device)
 {
 	BVolumeRoster roster;
 	BVolume volume;
 	while (roster.GetNextVolume(&volume) == B_OK) {
 		fs_info info;
 		if (fs_stat_dev(volume.Device(), &info) != B_OK || strcmp(info.fsh_name, "cdda") != 0)
+			continue;
+		if (!device.IsEmpty() && device != info.device_name)
 			continue;
 
 		BDirectory root;
@@ -338,7 +355,7 @@ EjectDisc(const Disc& disc)
 {
 	// make sure the disc that was ripped is still the one in the drive
 	Disc current;
-	status_t status = FindDisc(current);
+	status_t status = FindDisc(current, disc.device);
 	if (status != B_OK)
 		return status;
 	if (current.id != disc.id)

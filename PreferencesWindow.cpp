@@ -143,8 +143,8 @@ private:
 
 
 PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
-	const BMessage& offsets, const BMessage& sources, const BMessage& warmUpChoices,
-	bool warmUpDefault, bool careful)
+	const BMessage& offsets, const BMessage& names, const BMessage& sources,
+	const BMessage& warmUpChoices, bool warmUpDefault, bool careful)
 	:
 	BWindow(BRect(0, 0, 100, 100), B_TRANSLATE("CD Masher preferences"), B_TITLED_WINDOW,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_CLOSE_ON_ESCAPE),
@@ -177,7 +177,7 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
 	trace("lookup");
 	tabs->AddTab(_VerificationPage());
 	trace("verification");
-	fDrivePage = new DrivePage(owner, offsets, sources, warmUpChoices, warmUpDefault, careful);
+	fDrivePage = new DrivePage(owner, offsets, names, sources, warmUpChoices, warmUpDefault, careful);
 	tabs->AddTab(fDrivePage);
 	trace("drive");
 
@@ -308,10 +308,14 @@ BView*
 PreferencesWindow::_RippingPage()
 {
 	fAutoRipBox = Toggle("autorip", B_TRANSLATE("Rip when a disc is inserted"));
+	fAutoRipNote = Note(B_TRANSLATE("Available with a single CD drive only: with several, a disc "
+		"put in one drive could start ripping while you work with another."));
+	fAutoRipNote->Hide();
 	fCarefulBox = Toggle("careful", B_TRANSLATE("Careful reading"));
 	fCarefulBox->SetToolTip(B_TRANSLATE("Reads each track twice through paranoia and compares. "
 		"Slower; the Drive tab has more about it."));
 	fEjectBox = Toggle("eject", B_TRANSLATE("Eject the disc when done"));
+	fEjectBox->Hide();	// chosen for each drive on the Drive tab
 	fImageBox = Toggle("image", B_TRANSLATE("Save a whole-disc image"));
 	fImageBox->SetToolTip(B_TRANSLATE("A FLAC file and CUE sheet of the entire disc. Its "
 		"folder is on the Library tab."));
@@ -374,7 +378,7 @@ PreferencesWindow::_RippingPage()
 	BView* page = new BView(B_TRANSLATE("Ripping"), 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(Note(B_TRANSLATE("How a rip runs. The main window has the same choices.")))
+		.Add(Note(B_TRANSLATE("What a rip saves, and how it runs.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 			.Add(fLosslessBox, 0, 0)
@@ -385,11 +389,11 @@ PreferencesWindow::_RippingPage()
 			.Add(fImageBox, 0, 2, 2)
 		.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.Add(fAutoRipBox)
+		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.Add(fCarefulBox)
+			.Add(fAutoRipBox)
 			.Add(fEjectBox)
-			.AddGlue()
+			.Add(fAutoRipNote)
 		.End()
 		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("Tags")))
@@ -574,6 +578,13 @@ PreferencesWindow::_LookupPage()
 		B_TRANSLATE("Repair damaged tracks using the database's recovery data"),
 		new BMessage(kMsgPrefsCTDBRepair));
 	fCTDBRepair->SetTarget(fOwner);
+	fRecheck = new BCheckBox("recheck unverified",
+		B_TRANSLATE("Look again at tracks that didn't verify, once a week"),
+		new BMessage(kMsgPrefsRecheck));
+	fRecheck->SetTarget(fOwner);
+	fRecheck->SetToolTip(B_TRANSLATE("The databases grow. CD Masher keeps a small record of "
+		"each track that didn't match, and asks again at launch whether it matches now. Only "
+		"the disc's table of contents is sent."));
 	fCTDBRepair->SetToolTip(B_TRANSLATE("When a track doesn't verify, CD Masher fetches the "
 		"recovery data for the disc and corrects damage of up to about 40 sectors in a row, "
 		"then checks the result against the database. Needs every track ripped in one go."));
@@ -668,6 +679,7 @@ PreferencesWindow::_VerificationPage()
 		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(fCTDB)
 		.Add(fCTDBRepair)
+		.Add(fRecheck)
 		.AddGlue()
 		.Add(_RestoreButtons(5));
 	return page;
@@ -839,6 +851,14 @@ PreferencesWindow::_Update(BMessage* message)
 	fCueSheet->SetValue(message->GetBool("cue sheet", false));
 	fNames->Update(message);
 	fAutoRipBox->SetValue(message->GetBool("autorip", false));
+	{
+		bool several = message->GetInt32("drive count", 1) > 1;
+		fAutoRipBox->SetEnabled(!several);
+		if (several && fAutoRipNote->IsHidden())
+			fAutoRipNote->Show();
+		else if (!several && !fAutoRipNote->IsHidden())
+			fAutoRipNote->Hide();
+	}
 	fCarefulBox->SetValue(message->GetBool("careful", false));
 	fEjectBox->SetValue(message->GetBool("eject", true));
 	fImageBox->SetValue(message->GetBool("image", false));
@@ -908,6 +928,7 @@ PreferencesWindow::_Update(BMessage* message)
 	fAccurateRip->SetValue(message->GetBool("accuraterip", true));
 	fCTDB->SetValue(message->GetBool("ctdb", true));
 	fCTDBRepair->SetValue(message->GetBool("ctdb repair", true));
+	fRecheck->SetValue(message->GetBool("recheck unverified", true));
 
 	fDrivePage->SetCareful(message->GetBool("careful", false));
 }
@@ -1007,6 +1028,7 @@ PreferencesWindow::_Restore(int32 tab, bool defaults)
 			flag("accuraterip", true);
 			flag("ctdb", true);
 			flag("ctdb repair", true);
+			flag("recheck unverified", true);
 			break;
 	}
 	fOwner.SendMessage(&set);

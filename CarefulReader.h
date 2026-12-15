@@ -62,7 +62,8 @@ status_t CarefulReadSectors(AudioSource& source, const AudioLayout& layout, long
 status_t ReadTrackCareful(const BString& device, int32 startFrame, int32 frameCount,
 	int32 offset, int32 firstFrame, int32 endFrame, const BString& target,
 	const std::atomic<bool>& cancel, const CarefulProgress& progress,
-	const std::function<void(const void*, size_t)>& receive, CarefulResult& result);
+	const std::function<void(const void*, size_t)>& receive, CarefulResult& result,
+	int32 normalSpeed = 0);
 
 
 #endif

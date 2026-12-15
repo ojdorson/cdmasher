@@ -106,7 +106,8 @@ WriteOgg(const BString& path, const Album& album, const Track& track, int32 trac
 // The names MusicBrainz Picard uses, through TagLib's common field names so every format
 // stores them its own way.
 static bool
-WriteIdentifiers(const BString& path, const Album& album, const Track& track)
+WriteIdentifiers(const BString& path, const Album& album, const Track& track,
+	const TagFields& fields)
 {
 	TagLib::FileRef file(path.String(), false);
 	if (file.isNull() || file.file() == NULL || !file.file()->isValid())
@@ -124,6 +125,10 @@ WriteIdentifiers(const BString& path, const Album& album, const Track& track)
 	set("CATALOGNUMBER", album.catalog);
 	set("BARCODE", album.barcode);
 	set("RELEASECOUNTRY", album.country);
+	// the disc's layout, so a track can be checked against the databases later, and still
+	// can after a copy to a file system that has no attributes
+	for (const auto& field : fields)
+		set(field.first.String(), field.second);
 	file.file()->setProperties(properties);
 
 	TagLib::MPEG::File* mpeg = dynamic_cast<TagLib::MPEG::File*>(file.file());
@@ -138,7 +143,7 @@ WriteIdentifiers(const BString& path, const Album& album, const Track& track)
 
 bool
 WriteExtraTags(const BString& path, const Album& album, const Track& track, int32 trackTotal,
-	Format format, const BString& cover, bool identifiers)
+	Format format, const BString& cover, bool identifiers, const TagFields& fields)
 {
 	bool good = true;
 	if (format == FORMAT_ALAC || format == FORMAT_AAC)
@@ -147,5 +152,27 @@ WriteExtraTags(const BString& path, const Album& album, const Track& track, int3
 		good = WriteOgg<TagLib::Ogg::Vorbis::File>(path, album, track, trackTotal, cover);
 	else if (format == FORMAT_OPUS)
 		good = WriteOgg<TagLib::Ogg::Opus::File>(path, album, track, trackTotal, cover);
-	return good && (!identifiers || WriteIdentifiers(path, album, track));
+	return good && (!identifiers || WriteIdentifiers(path, album, track, fields));
+}
+
+
+bool
+AddTagFields(const BString& path, const TagFields& fields)
+{
+	TagLib::FileRef file(path.String(), false);
+	if (file.isNull() || file.file() == NULL || !file.file()->isValid())
+		return false;
+	TagLib::PropertyMap properties = file.file()->properties();
+	for (const auto& field : fields) {
+		if (!field.second.IsEmpty())
+			properties.replace(field.first.String(), TagLib::StringList(Text(field.second)));
+	}
+	file.file()->setProperties(properties);
+	TagLib::MPEG::File* mpeg = dynamic_cast<TagLib::MPEG::File*>(file.file());
+	if (mpeg == NULL)
+		return file.save();
+	TagLib::ID3v2::Tag* tag = mpeg->ID3v2Tag(false);
+	bool v4 = tag != NULL && tag->header() != NULL && tag->header()->majorVersion() == 4;
+	return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
+		v4 ? TagLib::ID3v2::v4 : TagLib::ID3v2::v3, TagLib::File::DoNotDuplicate);
 }

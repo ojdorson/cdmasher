@@ -11,6 +11,8 @@
 struct ARSubmission {
 	uint8	confidence = 0;	// how many rippers agreed
 	uint32	crc = 0;		// the track's checksum, version 1 or 2
+	uint32	crc450 = 0;		// the same kind of checksum over sector 450 of the track alone
+	int32	set = 0;		// which answer it came in: one set of rips of one pressing
 };
 
 // What AccurateRip knows about a disc: for each track, the checksums people submitted.
@@ -36,6 +38,15 @@ bool AccurateRipChecksums(const BString& wav, bool firstTrack, bool lastTrack, u
 // The best confidence among submissions matching either checksum, or -1 if none does.
 // version tells which one matched.
 int32 AccurateRipMatch(const ARDisc& disc, int32 track, uint32 v1, uint32 v2, int32& version);
+// The same, and which set of rips the best match came from.
+int32 AccurateRipMatchSet(const ARDisc& disc, int32 track, uint32 v1, uint32 v2, int32& version,
+	int32& set);
+
+// Slides a window of sector 450 of a ripped track over +-range samples and looks for one whose
+// checksum some submission has. shift is how far the track's audio would have to move: the
+// drive's real offset is the one used plus shift. False if none does or the track is too short.
+bool AccurateRipFindOffset(const ARDisc& disc, int32 track, const BString& wav, int32 range,
+	int32& shift, int32& set);
 
 
 #endif

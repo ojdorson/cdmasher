@@ -9,9 +9,11 @@
 #include <LocaleRoster.h>
 #include <FindDirectory.h>
 #include <Message.h>
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <dirent.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -711,12 +713,43 @@ JoinedArtists(const BMessage& message)
 }
 
 
+// What counts as a track on a Discogs list: a track, or a heading that has tracks under it (a
+// long piece cut into sections on the disc is one track on the CD)
+static bool
+IsDiscogsTrack(const BMessage& entry)
+{
+	BString type = Raw(entry, "type_");
+	if (type == "track")
+		return true;
+	return type == "index" && !Array(entry, "sub_tracks").empty();
+}
+
+
+// "3:41", or the sum of the sections' times when the heading has none
+static bigtime_t
+DiscogsDuration(const BMessage& entry)
+{
+	auto seconds = [](const BString& duration) {
+		int32 colon = duration.FindFirst(':');
+		if (colon <= 0)
+			return (int32)0;
+		return atoi(duration.String()) * 60 + atoi(duration.String() + colon + 1);
+	};
+	int32 total = seconds(Raw(entry, "duration"));
+	if (total == 0) {
+		for (const BMessage& part : Array(entry, "sub_tracks"))
+			total += seconds(Raw(part, "duration"));
+	}
+	return (bigtime_t)total * 1000000;
+}
+
+
 static bool
 ParseDiscogsRelease(const BMessage& release, int32 trackCount, Album& album)
 {
 	std::vector<BMessage> entries;
 	for (const BMessage& entry : Array(release, "tracklist")) {
-		if (Raw(entry, "type_") == "track")
+		if (IsDiscogsTrack(entry))
 			entries.push_back(entry);
 	}
 	if ((int32)entries.size() != trackCount || trackCount == 0)
@@ -725,6 +758,9 @@ ParseDiscogsRelease(const BMessage& release, int32 trackCount, Album& album)
 	album.title = Raw(release, "title");
 	album.artist = JoinedArtists(release);
 	album.year = Number(release, "year");
+	// Discogs writes 0 for a year nobody knows
+	if (album.year == "0")
+		album.year = "";
 	album.releaseDate = Raw(release, "released");
 	album.country = Raw(release, "country");
 	album.releaseID = BString("discogs:") << Number(release, "id");
@@ -763,16 +799,27 @@ ParseDiscogsRelease(const BMessage& release, int32 trackCount, Album& album)
 		track.artist = JoinedArtists(entry);
 		if (track.artist.IsEmpty())
 			track.artist = album.artist;
-		BString duration = Raw(entry, "duration");
-		int32 colon = duration.FindFirst(':');
-		if (colon > 0) {
-			int32 minutes = atoi(duration.String());
-			int32 seconds = atoi(duration.String() + colon + 1);
-			track.length = (bigtime_t)(minutes * 60 + seconds) * 1000000;
-		}
+		track.length = DiscogsDuration(entry);
 		album.tracks.push_back(track);
 	}
 	return !album.title.IsEmpty();
+}
+
+
+static void
+TraceDiscogs(const char* format, ...)
+{
+	if (getenv("CDMASHER_TRACE") == NULL)
+		return;
+	FILE* file = fopen("/tmp/cdm-trace.txt", "a");
+	if (file == NULL)
+		return;
+	va_list arguments;
+	va_start(arguments, format);
+	vfprintf(file, format, arguments);
+	va_end(arguments);
+	fputc('\n', file);
+	fclose(file);
 }
 
 
@@ -785,26 +832,61 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 			return B_NOT_ALLOWED;
 	}
 	std::vector<BString> ids;
-	auto search = [&](const BString& query) {
-		BString url("https://api.discogs.com/database/search?type=release&per_page=8");
+	// a barcode of zeros, or one that half of Discogs shares, says nothing about this disc
+	auto plausible = [](const BString& code) {
+		int32 distinct[10] = {};
+		int32 digits = 0;
+		for (int32 i = 0; i < code.Length(); i++) {
+			if (isdigit((unsigned char)code[i])) {
+				distinct[code[i] - '0']++;
+				digits++;
+			}
+		}
+		int32 kinds = 0;
+		for (int32 count : distinct)
+			kinds += count > 0 ? 1 : 0;
+		return digits >= 8 && kinds >= 4;
+	};
+	auto search = [&](const BString& query, int32 mostResults = 100000) {
+		BString url("https://api.discogs.com/database/search?type=release&format=CD&per_page=15");
 		url << query;
 		BString body;
 		BMessage reply;
-		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, reply) != B_OK)
+		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, reply) != B_OK) {
+			TraceDiscogs("discogs: search failed: %s", query.String());
 			return false;
+		}
+		TraceDiscogs("discogs: search %s -> %d bytes: %.160s", query.String(), (int)body.Length(),
+			body.String());
+		if (atoi(Number(Object(reply, "pagination"), "items").String()) > mostResults) {
+			TraceDiscogs("discogs: too many results to mean anything");
+			return true;
+		}
 		for (const BMessage& result : Array(reply, "results")) {
 			BString id = Number(result, "id");
-			if (!id.IsEmpty() && ids.size() < 6)
+			if (!id.IsEmpty() && ids.size() < 12)
 				ids.push_back(id);
 		}
 		return true;
 	};
 	bool reached = false;
-	if (!barcode.IsEmpty())
-		reached = search(BString("&barcode=") << Encoded(barcode));
+	if (plausible(barcode))
+		reached = search(BString("&barcode=") << Encoded(barcode), 40);
 	if (ids.empty() && !title.IsEmpty()) {
 		reached = search(BString("&artist=") << Encoded(artist) << "&release_title="
 			<< Encoded(title)) || reached;
+		// MusicBrainz says "The Red Hot Chili Peppers"; Discogs says "Red Hot Chili Peppers"
+		if (ids.empty() && artist.IFindFirst("The ") == 0) {
+			BString plain(artist);
+			plain.Remove(0, 4);
+			reached = search(BString("&artist=") << Encoded(plain) << "&release_title="
+				<< Encoded(title)) || reached;
+		}
+		// then a plain search for the words
+		if (ids.empty()) {
+			reached = search(BString("&q=") << Encoded(BString(artist) << " " << title))
+				|| reached;
+		}
 	}
 	if (getenv("CDMASHER_TRACE") != NULL) {
 		FILE* file = fopen("/tmp/cdm-trace.txt", "a");
@@ -822,9 +904,16 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 		url << id;
 		BString body;
 		BMessage release;
-		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, release) != B_OK)
+		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, release) != B_OK) {
+			TraceDiscogs("discogs: release %s could not be fetched", id.String());
 			continue;
+		}
 		Album album;
+		int32 listed = 0;
+		for (const BMessage& entry : Array(release, "tracklist"))
+			listed += IsDiscogsTrack(entry) ? 1 : 0;
+		TraceDiscogs("discogs: release %s \"%s\": %d tracks listed, disc has %d", id.String(),
+			Raw(release, "title").String(), (int)listed, (int)trackCount);
 		if (ParseDiscogsRelease(release, trackCount, album)) {
 			// a barcode match is the same product; a name match needs to look alike
 			if (barcode.IsEmpty() || album.barcode != barcode) {
@@ -838,4 +927,33 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 			break;
 	}
 	return matches.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+status_t
+FindReleasesOfRecording(const BString& recordingID, std::vector<BString>& releases)
+{
+	releases.clear();
+	BString url("https://musicbrainz.org/ws/2/recording/");
+	url << recordingID << "?fmt=json&inc=releases";
+	BString body;
+	status_t status = Fetch(url, NULL, body, "60");
+	if (status != B_OK)
+		return status;
+	BMessage reply;
+	status = BPrivate::BJson::Parse(body, reply);
+	if (status != B_OK)
+		return status;
+	for (const BMessage& release : Array(reply, "releases")) {
+		BString title = String(release, "title");
+		const BString date = String(release, "date");
+		if (title.IsEmpty())
+			continue;
+		if (!date.IsEmpty())
+			title << " (" << date.String() << ")";
+		// the same album comes up once for each edition
+		if (std::find(releases.begin(), releases.end(), title) == releases.end())
+			releases.push_back(title);
+	}
+	return B_OK;
 }

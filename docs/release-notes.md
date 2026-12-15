@@ -11,6 +11,15 @@ Since beta 1:
 - **Update check.** About once a day CD Masher asks GitHub for a newer release and shows a
   notification with a link to the download page. App > Check for updates asks right away,
   and Preferences > Lookup turns it off. Updates are never installed for you.
+- **Several drives.** One tab per drive, named for its album, Alt+1 to Alt+9, a Drives menu, simultaneous rips, and calibration that can run on several drives at once. Slow or failing drives no longer stall a rip.
+- **Choosing tracks.** Check boxes and a right-click menu, with Command, Control and Shift clicks.
+- **Recover this track.** Combines repeated reads from every drive you have until the audio matches AccurateRip or CTDB, with CTDB-style parity repair for damage.
+- **Drives agree.** Three or more drives of different makes reading identical audio mark a track verified when no database knows it.
+- **Tracks that didn't verify.** Compact records kept for each one, a banner when the disc returns, a weekly re-check from the saved checksums, and a list under Library. Disc layout (TOC) is saved as `Rip:TOC` and in the tags.
+- **Smarter mismatches.** A disc no database matches is noted quietly; a different pressing is redone automatically when well confirmed; AccurateRip's sector-450 checksums find a drive's offset (Preferences > Drive > Detect from a disc).
+- **Another release's copy.** Replace a track that never verified with the same recording from another verified release in your library.
+- **ReplayGain.** Track and album gain and peak tags in every format, plus R128 tags for Opus.
+- **Glitch grading and best drive.** The report says how audible the doubtful sectors are likely to be; Disc > Test this disc's trouble spots ranks your drives for a disc.
 - **Before the first rip**, a missing set of indexes or attributes is offered to you, so a
   rip is never left unsearchable by accident.
 

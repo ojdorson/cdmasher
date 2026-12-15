@@ -24,6 +24,7 @@ struct TrackLog {
 	int32					ctdbConfidence = -1;	// of the CTDB entries that agree, if any
 	BString					ctdb;		// what CTDB made of it, if asked
 	int32					repairedSectors = 0;	// mended with the CTDB recovery data
+	int32					drivesAgree = 0;	// drives that read it identically, when no database could say
 	BString					accurate;	// what AccurateRip made of it, if asked
 	double					waited = 0;		// seconds spent waiting for an encoder
 	double					gap = -1;		// since the previous track's read ended

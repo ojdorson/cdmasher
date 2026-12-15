@@ -184,6 +184,28 @@ replaces their files.
 
 If a track matches neither AccurateRip nor CTDB, and CTDB knows the disc, CD Masher downloads its recovery data and tries to correct the track (damage up to about 40 sectors in a row). It only keeps a repair that then matches the database, and a repaired track is checked against AccurateRip again, so it can count as verified by both. It says so in the status, the rip log and the file's `Rip:Repaired` attribute. This needs the whole disc ripped in one go. Turn it off in **Preferences > Verification**.
 
+### Several drives
+
+Each optical drive has its own tab, labelled with its nickname and the album in it (set nicknames in **Preferences > Drive**). The **Drives** menu lists them all and opens **Drive preferences**. Drives rip at the same time, though drives on one controller card may share its speed.
+
+You can choose which tracks to rip with the check boxes. Click a track's box to rip only it; Command or Control click adds or removes one; Shift click selects a range. A grey check means the track comes along because you chose something around it. Right-click a track for **Only this track**, **All except this track**, **Select all tracks**, **Recover this track** and **Use another release's copy**.
+
+### A track that won't verify
+
+When a track matches neither database, CD Masher says what happened rather than asking you to rip it again. A disc the databases don't know, read without trouble, is simply saved as a good copy. Otherwise:
+
+- If your drive gave the other tracks AccurateRip matches and only this one fails, **Recover this track** reads it again and again, with every drive that has the disc, combining what they read until the audio matches a database. Put the disc in more drives and run it again to add their reads. When three or more drives of different makes read every sector alike, the track is marked **Drives agree**, which is evidence of its own.
+- If it still doesn't match, the best copy is kept and its trouble spots are saved in a small record (Library > Tracks that didn't verify). A banner offers to try again when the disc comes back. Once a week CD Masher also looks the track up again from the saved sector checksums, without the disc, in case someone has since submitted a matching rip; this can be turned off in Preferences > Verification. Records older than a year, or beyond 200 MB, are offered for removal.
+- The report says how likely the doubtful sectors are to be heard: a click or gap, a faint tick, or unlikely to be audible.
+- **Disc > Test this disc's trouble spots on this drive** times one read of those sectors. Run it with the disc in each drive in turn and CD Masher ranks them, so you know which drive to recover with.
+- **Use another release's copy** finds the same recording on another album you have ripped and verified (lossless first), and replaces the track with it after you confirm. The new file gets this album's tags and is marked Substituted. It may be a different master than the disc's own.
+
+If no track of a disc matches a database, CD Masher notes it quietly: the disc is probably a pressing the database lacks. If most tracks match one pressing and a few don't, it rips those again silently when that pressing is well confirmed, and asks first when it isn't. A drive that isn't in AccurateRip's list can find its own offset: **Preferences > Drive > Detect from a disc**.
+
+### ReplayGain
+
+With additional informational tags on (Preferences > Artwork and tags), every file gets track ReplayGain tags and, when all of an album's tracks were ripped together, album tags too, in every format (Opus also gets the R128 tags players expect). The audio itself is never changed.
+
 ### The whole disc as one file
 
 Tick **Save whole-disc image** under the format rows in the main window to also save the disc as a single FLAC file with a matching `.cue` sheet, the form archivists and audiophiles use. It keeps the audio exactly as pressed, including a hidden track before track 1, and the cue sheet marks where each track starts. Choose its folder in **Preferences > Library**. Every track is read for the image, whichever are ticked, and it is checked after encoding like the other files.
@@ -273,6 +295,7 @@ Other readable and settable properties include PreferredSource (musicbrainz, gnu
 
 - **Alt+R:** look up the album again
 - **Alt+E:** eject the disc
+- **Alt+1 to Alt+9:** go to the tab of the first nine drives (the **Drives** menu lists every drive, with its album)
 - **Alt+,:** Preferences
 - **Alt+Q:** quit
 

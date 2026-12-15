@@ -21,6 +21,8 @@ public:
 								RipAnimation();
 	virtual						~RipAnimation();
 
+			// the disc this belongs to, as the tray tells them apart
+			void				SetTrayOwner(const void* owner) { fTrayOwner = owner; }
 			void				Reset();
 			void				Start();
 			// shares of the chosen audio, 0 to 1; "checked" is careful reading's
@@ -45,6 +47,7 @@ public:
 									const BMessage* dragged);
 
 private:
+			const void*			fTrayOwner = this;
 			enum State {
 				IDLE,
 				READING,

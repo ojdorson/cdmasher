@@ -1,0 +1,90 @@
+#ifndef RIP_MONITOR_H
+#define RIP_MONITOR_H
+
+
+#include <GraphicsDefs.h>
+#include <Messenger.h>
+#include <Size.h>
+#include <String.h>
+#include <Window.h>
+
+#include <vector>
+
+
+enum MonitorState {
+	MONITOR_NO_DISC = 0,
+	MONITOR_READY,
+	MONITOR_RIPPING,
+	MONITOR_QUEUED,		// waiting for the other drive on its controller
+	MONITOR_DONE,		// finished, everything verified or nothing to doubt
+	MONITOR_PROBLEMS,	// finished, but something failed or didn't verify
+	MONITOR_TRAY_OPEN,
+	MONITOR_STALLED		// ripping, but nothing has moved for a long time
+};
+
+
+// What one drive's tab has to say, for the monitor.
+struct MonitorRow {
+	BString			device;
+	BString			name;		// the drive, as its tab calls it
+	BString			album;
+	BString			summary;	// "Reading track 3, encoding 2, ..."
+	MonitorState	state = MONITOR_NO_DISC;
+	float			progress = 0;		// 0 to 1
+	double			readX = 0;			// how fast the disc is being read now, in times playback
+	double			encodeX = 0;		// the latest encode, in times playback
+	int32			encoders = 0;		// encodes running
+	bigtime_t		elapsed = 0;
+	int32			finished = 0;		// tracks done, of total
+	int32			total = 0;
+};
+
+
+// How the rows are drawn: the window uses the panel's colours, the desktop widget has no
+// background and text that is light or dark, with a shadow so it reads on any wallpaper.
+struct MonitorLook {
+	rgb_color	text;
+	rgb_color	dim;
+	rgb_color	track;		// the empty part of a bar
+	rgb_color	border;
+	bool		shadow = false;
+	rgb_color	shadowColor;
+	bool		alpha = false;
+};
+
+// the room the rows need, and drawing them into a view
+BSize MonitorSize(size_t rowCount, float width);
+void DrawMonitorRows(BView* view, const std::vector<MonitorRow>& rows, const MonitorLook& look);
+
+// The desktop widget: the same rows on the desktop, as a replicant. The app pushes the rows to
+// every widget that has registered, once a second.
+const uint32 kMsgMonitorWidgetRegister = 'mwRg';
+const uint32 kMsgMonitorWidgetRows = 'mwRw';
+const uint32 kMsgMonitorWidgetAction = 'mwAc';	// "action": show, style0, style1, style2, ...
+
+void MonitorWidgetRegister(const BMessenger& widget);
+bool MonitorWidgetsExist();
+void MonitorWidgetPush(const std::vector<MonitorRow>& rows);
+
+
+// One window with a row for every drive, and a totals row: progress and speeds at a glance
+// while several discs are ripping. Clicking a row sends the drive to the target.
+class RipMonitor : public BWindow {
+public:
+								RipMonitor(const BMessenger& target);
+
+			void				SetRows(const std::vector<MonitorRow>& rows);
+	virtual	bool				QuitRequested();
+			void				Dismiss();
+
+private:
+			class MonitorWidgetHolder;
+			class MonitorWidget* fWidget;
+			bool				fDismissed = false;
+};
+
+
+const uint32 kMsgMonitorPick = 'mnPk';		// "device"
+
+
+#endif

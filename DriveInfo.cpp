@@ -1,6 +1,9 @@
 #include "DriveInfo.h"
 
 #include <atomic>
+#include <map>
+#include <mutex>
+#include <set>
 
 #include <Directory.h>
 #include <Drivers.h>
@@ -26,20 +29,128 @@ Field(const uint8* data, int length)
 }
 
 
-static std::atomic<bool> sDriveClaimed(false);
+static std::set<BString> sClaimedDrives;
+static std::mutex sClaimLock;
 
 
 bool
-ClaimDrive()
+ClaimDrive(const BString& device)
 {
-	return !sDriveClaimed.exchange(true);
+	std::lock_guard<std::mutex> lock(sClaimLock);
+	return sClaimedDrives.insert(device).second;
+}
+
+
+bool
+DriveClaimed(const BString& device)
+{
+	std::lock_guard<std::mutex> lock(sClaimLock);
+	return sClaimedDrives.count(device) > 0;
 }
 
 
 void
-ReleaseDrive()
+ReleaseDrive(const BString& device)
 {
-	sDriveClaimed = false;
+	std::lock_guard<std::mutex> lock(sClaimLock);
+	sClaimedDrives.erase(device);
+}
+
+
+// START STOP UNIT with the load bit: pulls a tray in. Drives with no motor for it, such as
+// a laptop's, ignore it or refuse.
+static status_t
+StartStopUnit(const char* path, uint8 flags)
+{
+	int device = open(path, O_RDONLY | O_CLOEXEC);
+	if (device < 0)
+		return errno;
+	uint8 sense[32] = {};
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command[0] = 0x1b;
+	command.command[4] = flags;
+	command.command_length = 6;
+	command.flags = B_RAW_DEVICE_REPORT_RESIDUAL;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 20000000;
+	status_t status = B_OK;
+	if (ioctl(device, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) != 0)
+		status = B_IO_ERROR;
+	else if (command.scsi_status != 0) {
+		// illegal request: this drive has no motor to pull its tray in
+		status = (sense[2] & 0x0f) == 5 ? B_NOT_SUPPORTED : B_IO_ERROR;
+	}
+	close(device);
+	return status;
+}
+
+
+status_t
+LoadTray(const char* path)
+{
+	return StartStopUnit(path, 0x03);		// load, and start
+}
+
+
+status_t
+OpenTray(const char* path)
+{
+	return StartStopUnit(path, 0x02);		// eject
+}
+
+
+TrayCondition
+DriveTray(const char* path)
+{
+	int device = open(path, O_RDONLY | O_CLOEXEC);
+	if (device < 0)
+		return TRAY_UNKNOWN;
+	uint8 sense[32] = {};
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command_length = 6;		// all zero: TEST UNIT READY
+	command.flags = B_RAW_DEVICE_REPORT_RESIDUAL;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 4000000;
+	TrayCondition condition = TRAY_UNKNOWN;
+	if (ioctl(device, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) == 0) {
+		if (command.scsi_status == 0)
+			condition = TRAY_HAS_DISC;
+		else if ((sense[2] & 0x0f) == 2) {
+			// not ready: 3A is no medium (01 closed, 02 open), 04 is a disc getting ready
+			if (sense[12] == 0x3a)
+				condition = sense[13] == 0x02 ? TRAY_OPENED : TRAY_EMPTY;
+			else if (sense[12] == 0x04)
+				condition = TRAY_HAS_DISC;
+		}
+	}
+	close(device);
+	return condition;
+}
+
+
+// Whether a disc is in the drive and ready: TEST UNIT READY.
+bool
+DriveHasMedia(const char* path)
+{
+	int device = open(path, O_RDONLY | O_CLOEXEC);
+	if (device < 0)
+		return false;
+	uint8 sense[32] = {};
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command_length = 6;		// all zero: TEST UNIT READY
+	command.flags = B_RAW_DEVICE_REPORT_RESIDUAL;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 10000000;
+	bool ready = ioctl(device, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) == 0
+		&& command.scsi_status == 0;
+	close(device);
+	return ready;
 }
 
 
@@ -105,6 +216,12 @@ IdentifyDrive(const char* path, DriveInfo& info)
 }
 
 
+// Asking a drive who it is, again and again, can collide with a tray that is moving, so each
+// device is asked once and remembered: its DriveInfo if it is an optical drive, nothing if not.
+static std::map<BString, std::pair<bool, DriveInfo>> sKnown;
+static std::set<BString> sSeen;
+
+
 static void
 Search(const char* folder, std::vector<DriveInfo>& drives)
 {
@@ -118,9 +235,16 @@ Search(const char* folder, std::vector<DriveInfo>& drives)
 		if (S_ISDIR(st.st_mode))
 			Search(path.Path(), drives);
 		else if (strcmp(path.Leaf(), "raw") == 0) {
-			DriveInfo info;
-			if (IdentifyDrive(path.Path(), info) == B_OK)
-				drives.push_back(info);
+			BString key(path.Path());
+			sSeen.insert(key);
+			auto known = sKnown.find(key);
+			if (known == sKnown.end()) {
+				DriveInfo info;
+				bool optical = IdentifyDrive(path.Path(), info) == B_OK;
+				known = sKnown.insert({ key, { optical, info } }).first;
+			}
+			if (known->second.first)
+				drives.push_back(known->second.second);
 		}
 	}
 }
@@ -129,7 +253,16 @@ Search(const char* folder, std::vector<DriveInfo>& drives)
 std::vector<DriveInfo>
 FindOpticalDrives()
 {
+	std::lock_guard<std::mutex> lock(sClaimLock);
 	std::vector<DriveInfo> drives;
+	sSeen.clear();
 	Search("/dev/disk", drives);
+	// a device that has gone is asked again if it comes back
+	for (auto it = sKnown.begin(); it != sKnown.end();) {
+		if (sSeen.count(it->first) == 0)
+			it = sKnown.erase(it);
+		else
+			++it;
+	}
 	return drives;
 }

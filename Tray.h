@@ -23,8 +23,10 @@ const uint32 kMsgTrayAction = 'cdAc';	// "action": show, rip or eject
 
 // app side
 void TrayRegister(const BMessenger& view);
-void TraySetDisc(bool present, const BString& artist, const BString& title);
-void TraySetProgress(TrayState state, float fraction);
+// each disc reports under its own key; the tray shows them together
+void TraySetDisc(const void* owner, bool present, const BString& artist, const BString& title);
+void TraySetProgress(const void* owner, TrayState state, float fraction);
+void TrayForget(const void* owner);
 void TrayAppQuit();
 
 // what the Deskbar and Tracker menus in the app use

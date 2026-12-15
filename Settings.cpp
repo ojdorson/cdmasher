@@ -102,6 +102,13 @@ Settings::Load()
 	applyLayout = message.GetBool("apply layout", true);
 	ejectWhenDone = message.GetBool("eject when done", true);
 	carefulRead = message.GetBool("careful read", false);
+	mergeDisc = message.GetString("merge disc", "");
+	mergeOrigin = message.GetString("merge origin", "");
+	mergeDrives = message.GetInt32("merge drives", 0);
+	mergeTracks.clear();
+	int32 mergeTrack;
+	for (int32 i = 0; message.FindInt32("merge track", i, &mergeTrack) == B_OK; i++)
+		mergeTracks.push_back(mergeTrack);
 	ripWhenInserted = message.GetBool("rip when inserted", false);
 	warmUp = message.GetBool("warm up", false);
 	cueSheet = message.GetBool("cue sheet", false);
@@ -113,6 +120,7 @@ Settings::Load()
 	checkAccurateRip = message.GetBool("accuraterip", true);
 	checkCTDB = message.GetBool("ctdb", true);
 	repairCTDB = message.GetBool("ctdb repair", true);
+	recheckUnverified = message.GetBool("recheck unverified", true);
 	preferredSource = message.GetInt32("preferred source", 0);
 	useMusicBrainz = message.GetBool("use musicbrainz", true);
 	useCDText = message.GetBool("use cdtext", true);
@@ -122,6 +130,11 @@ Settings::Load()
 	message.FindMessage("drive offsets", &driveOffsets);
 	message.FindMessage("offset sources", &offsetSources);
 	message.FindMessage("drive warm up", &driveWarmUp);
+	message.FindMessage("drive names", &driveNames);
+	message.FindMessage("drive eject", &driveEject);
+	message.FindMessage("drive speed", &driveSpeed);
+	message.FindMessage("drive calibration", &driveCalibration);
+	message.FindMessage("drive no close", &driveNoClose);
 	message.FindMessage("releases", &fReleases);
 }
 
@@ -142,6 +155,57 @@ Settings::SetWarmUp(const BString& drive, bool on)
 	}
 	driveWarmUp.RemoveName(drive.String());
 	driveWarmUp.AddBool(drive.String(), on);
+}
+
+
+int32
+Settings::SpeedFor(const BString& drive) const
+{
+	return drive.IsEmpty() ? 0 : driveSpeed.GetInt32(drive.String(), 0);
+}
+
+
+void
+Settings::SetSpeed(const BString& drive, int32 speed)
+{
+	if (drive.IsEmpty())
+		return;
+	driveSpeed.RemoveName(drive.String());
+	if (speed > 0)
+		driveSpeed.AddInt32(drive.String(), speed);
+}
+
+
+bool
+Settings::EjectFor(const BString& drive) const
+{
+	return drive.IsEmpty() ? ejectWhenDone : driveEject.GetBool(drive.String(), ejectWhenDone);
+}
+
+
+void
+Settings::SetEject(const BString& drive, bool on)
+{
+	if (drive.IsEmpty())
+		return;
+	driveEject.RemoveName(drive.String());
+	driveEject.AddBool(drive.String(), on);
+}
+
+
+bool
+Settings::CanCloseTray(const BString& drive) const
+{
+	return !driveNoClose.GetBool(drive.String(), false);
+}
+
+
+void
+Settings::SetCanCloseTray(const BString& drive, bool can)
+{
+	driveNoClose.RemoveName(drive.String());
+	if (!can)
+		driveNoClose.AddBool(drive.String(), true);
 }
 
 
@@ -188,6 +252,13 @@ Settings::Save() const
 	message.AddBool("apply layout", applyLayout);
 	message.AddBool("eject when done", ejectWhenDone);
 	message.AddBool("careful read", carefulRead);
+	if (!mergeDisc.IsEmpty()) {
+		message.AddString("merge disc", mergeDisc);
+		message.AddString("merge origin", mergeOrigin);
+		message.AddInt32("merge drives", mergeDrives);
+		for (int32 track : mergeTracks)
+			message.AddInt32("merge track", track);
+	}
 	message.AddBool("rip when inserted", ripWhenInserted);
 	message.AddBool("warm up", warmUp);
 	message.AddBool("cue sheet", cueSheet);
@@ -199,6 +270,7 @@ Settings::Save() const
 	message.AddBool("accuraterip", checkAccurateRip);
 	message.AddBool("ctdb", checkCTDB);
 	message.AddBool("ctdb repair", repairCTDB);
+	message.AddBool("recheck unverified", recheckUnverified);
 	message.AddInt32("preferred source", preferredSource);
 	message.AddBool("use musicbrainz", useMusicBrainz);
 	message.AddBool("use cdtext", useCDText);
@@ -208,6 +280,11 @@ Settings::Save() const
 	message.AddMessage("drive offsets", &driveOffsets);
 	message.AddMessage("offset sources", &offsetSources);
 	message.AddMessage("drive warm up", &driveWarmUp);
+	message.AddMessage("drive names", &driveNames);
+	message.AddMessage("drive eject", &driveEject);
+	message.AddMessage("drive speed", &driveSpeed);
+	message.AddMessage("drive calibration", &driveCalibration);
+	message.AddMessage("drive no close", &driveNoClose);
 	message.AddMessage("releases", &fReleases);
 
 	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);

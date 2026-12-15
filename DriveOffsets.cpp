@@ -177,13 +177,14 @@ status_t
 CheckOffset(const DriveInfo& drive, int32 offset, bool& consistent, bool& applied)
 {
 	consistent = applied = false;
-	if (!ClaimDrive())
+	if (!ClaimDrive(drive.device))
 		return B_BUSY;
 	struct Claim {
-		~Claim() { ReleaseDrive(); }
-	} claim;
+		BString device;
+		~Claim() { ReleaseDrive(device); }
+	} claim{ drive.device };
 	Disc disc;
-	if (FindDisc(disc) != B_OK || disc.device != drive.device)
+	if (FindDisc(disc, drive.device) != B_OK)
 		return B_ENTRY_NOT_FOUND;
 
 	// ten seconds from the middle of the disc

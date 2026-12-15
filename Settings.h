@@ -25,6 +25,15 @@ public:
 			// the drive's own choice, or the general one while it has none
 			bool				WarmUpFor(const BString& drive) const;
 			void				SetWarmUp(const BString& drive, bool on);
+			// the speed a drive is set to before reading; 0 leaves its own default
+			int32				SpeedFor(const BString& drive) const;
+			void				SetSpeed(const BString& drive, int32 speed);
+			// eject when a rip is done: each drive's own choice, on until it has one
+			bool				EjectFor(const BString& drive) const;
+			void				SetEject(const BString& drive, bool on);
+			// a drive found to refuse "close the tray" (a laptop drive) is remembered
+			bool				CanCloseTray(const BString& drive) const;
+			void				SetCanCloseTray(const BString& drive, bool can);
 
 			BString				ChosenRelease(const BString& discID) const;
 			void				SetChosenRelease(const BString& discID,
@@ -61,12 +70,19 @@ public:
 			bool				applyLayout = true;
 			bool				ejectWhenDone = true;
 			bool				carefulRead = false;
+			// a track whose readings from several drives are being combined, kept so a restart
+			// doesn't forget it
+			BString				mergeDisc;
+			std::vector<int32>	mergeTracks;		// track numbers
+			BString				mergeOrigin;		// the drive that read it last
+			int32				mergeDrives = 0;
 			bool				ripWhenInserted = false;
 			bool				warmUp = false;		// read ahead of a rip, to wake the drive
 			bool				cueSheet = false;	// in each album folder
 			bool				albumLog = false;	// likewise, a short rip log
 			bool				checkAccurateRip = true;	// ask AccurateRip about each rip
 			bool				checkCTDB = true;			// and the CUETools Database
+			bool				recheckUnverified = true;	// look again, now and then, at tracks that never verified
 			bool				repairCTDB = true;			// and mend damaged tracks with its recovery data
 			bool				bothNames = true;	// attributes under both Audio: and Media: names
 			bool				extraTags = true;	// MusicBrainz IDs and label details in the files
@@ -78,6 +94,11 @@ public:
 			BString				gnudbEmail;		// sent to gnudb, and nowhere else
 			BMessage			driveOffsets;		// read offset in samples, per drive
 			BMessage			offsetSources;		// where each came from
+			BMessage			driveSpeed;			// read speed in times playback, by model name
+			BMessage			driveCalibration;	// what the last calibration found, as text
+			BMessage			driveEject;
+			BMessage			driveNoClose;
+			BMessage			driveNames;			// a name the user gave a drive, by its model name
 			BMessage			driveWarmUp;		// a drive that has no choice saved uses warmUp
 			BRect				frame;
 

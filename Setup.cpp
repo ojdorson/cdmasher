@@ -56,6 +56,7 @@ static const Attribute kAttributes[] = {
 	{ "Rip:CTDB", B_TRANSLATE_MARK("CTDB verification"), B_STRING_TYPE, 120, true, false },
 	{ "Rip:CTDBConfidence", B_TRANSLATE_MARK("CTDB confidence"), B_INT32_TYPE, 100, true, false },
 	{ "Rip:Repaired", B_TRANSLATE_MARK("Repaired sectors"), B_INT32_TYPE, 100, true, false },
+	{ "Rip:DrivesAgree", B_TRANSLATE_MARK("Drives agreeing"), B_INT32_TYPE, 110, true, false },
 	{ "Rip:Date", B_TRANSLATE_MARK("Rip date"), B_TIME_TYPE, 130, true, false },
 	{ "Rip:Drive", B_TRANSLATE_MARK("Ripping drive"), B_STRING_TYPE, 150, true, false },
 	{ "Rip:Method", B_TRANSLATE_MARK("Rip method"), B_STRING_TYPE, 100, true, false },
@@ -64,7 +65,9 @@ static const Attribute kAttributes[] = {
 	{ "Rip:Tool", B_TRANSLATE_MARK("Ripped with"), B_STRING_TYPE, 120, true, false },
 	// debugging only: found in Find, never offered as columns
 	{ "Rip:Offset", B_TRANSLATE_MARK("Drive offset"), B_INT32_TYPE, 80, false, false },
-	{ "Rip:CRC", B_TRANSLATE_MARK("Track CRC-32"), B_STRING_TYPE, 90, false, false }
+	{ "Rip:CRC", B_TRANSLATE_MARK("Track CRC-32"), B_STRING_TYPE, 90, false, false },
+	{ "Rip:TOC", B_TRANSLATE_MARK("Disc layout"), B_STRING_TYPE, 200, false, false },
+	{ "Rip:Source", B_TRANSLATE_MARK("Audio taken from"), B_STRING_TYPE, 220, true, false }
 };
 
 

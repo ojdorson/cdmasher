@@ -280,6 +280,10 @@ CoverWindow::CoverWindow(const BMessenger& owner, const std::vector<BString>& re
 
 	fView = new ZoomView();
 	fZoomLabel = new BStringView("zoom level", "");
+	fSizes = new BButton("sizes", B_TRANSLATE("Cover sizes" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgCoverSizes));
+	fSizes->SetToolTip(B_TRANSLATE("How big the cover is saved and embedded: Preferences, "
+		"Artwork tab."));
 	fSourceLabel = new BStringView("source label", "");
 	fSourceLabel->SetFont(be_bold_font);
 	fPosition = new BStringView("position", "");
@@ -305,6 +309,8 @@ CoverWindow::CoverWindow(const BMessenger& owner, const std::vector<BString>& re
 			.Add(new BButton("actual size", "100%", new BMessage(kMsgZoomActual)))
 			.AddGlue()
 			.Add(fZoomLabel)
+			.AddStrut(B_USE_BIG_SPACING)
+			.Add(fSizes)
 		.End();
 
 	BRect screen = BScreen().Frame();
@@ -413,6 +419,10 @@ CoverWindow::MessageReceived(BMessage* message)
 		case kMsgZoomFit:
 			fView->Fit();
 			break;
+		case kMsgCoverSizes:
+			fOwner.SendMessage(kMsgCoverSizes);
+			break;
+
 		case kMsgZoomActual:
 			fView->SetZoom(1);
 			break;

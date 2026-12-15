@@ -21,6 +21,7 @@ public:
 	virtual						~WrappedText();
 
 			void				SetText(const char* text);
+			const char*			Text() const { return fText.String(); }
 			// the first occurrence of italicText is set in italics
 			void				SetItalic(const char* italicText);
 			// the first occurrence of linkText is drawn as a link; clicking it sends

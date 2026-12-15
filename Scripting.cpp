@@ -4,6 +4,7 @@
 // `hey CDMasher getsuites of Window 0` for the list.
 
 #include "MainWindow.h"
+#include "WrappedText.h"
 #include "NamesPage.h"
 #include "PreferencesWindow.h"
 
@@ -25,6 +26,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <stdio.h>
 #include <set>
 #include <vector>
 
@@ -163,8 +165,26 @@ MainWindow::ResolveSpecifier(BMessage* message, int32 index, BMessage* specifier
 	const char* property)
 {
 	if (IsScriptingProperty(message, index, specifier, what, property))
-		return this;
+		return _Current();
 	return BWindow::ResolveSpecifier(message, index, specifier, what, property);
+}
+
+
+status_t
+DiscPanel::GetSupportedSuites(BMessage* data)
+{
+	AddScriptingSuite(data);
+	return BView::GetSupportedSuites(data);
+}
+
+
+BHandler*
+DiscPanel::ResolveSpecifier(BMessage* message, int32 index, BMessage* specifier, int32 what,
+	const char* property)
+{
+	if (IsScriptingProperty(message, index, specifier, what, property))
+		return this;
+	return BView::ResolveSpecifier(message, index, specifier, what, property);
 }
 
 
@@ -228,7 +248,7 @@ ParseSelection(const BString& text, const std::vector<int32>& numbers, std::set<
 
 
 bool
-MainWindow::_HandleScript(BMessage* message)
+DiscPanel::_HandleScript(BMessage* message)
 {
 	int32 index;
 	BMessage specifier;
@@ -338,10 +358,10 @@ MainWindow::_HandleScript(BMessage* message)
 		}
 	} else if (name == "SizeLimits") {
 		float minWidth, maxWidth, minHeight, maxHeight;
-		GetSizeLimits(&minWidth, &maxWidth, &minHeight, &maxHeight);
+		Window()->GetSizeLimits(&minWidth, &maxWidth, &minHeight, &maxHeight);
 		BString text;
 		text.SetToFormat("frame %.0f x %.0f, smallest %.0f x %.0f (without the title bar)",
-			Frame().Width() + 1, Frame().Height() + 1, minWidth + 1, minHeight + 1);
+			Window()->Frame().Width() + 1, Window()->Frame().Height() + 1, minWidth + 1, minHeight + 1);
 		answer(text);
 	} else if (name == "Sources") {
 		BString list;
@@ -376,10 +396,11 @@ MainWindow::_HandleScript(BMessage* message)
 			if (!ParseSelection(value, numbers, chosen)) {
 				fail(B_BAD_VALUE, "use all, none, or track numbers such as 6 or 1-3,5");
 			} else {
-				for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
-					fAlbum.tracks[i].selected = chosen.count(fAlbum.tracks[i].number) > 0;
-					_UpdateRow(i);
-				}
+				// a choice made by hand, even when it is every track
+				std::vector<bool> picked;
+				for (const Track& track : fAlbum.tracks)
+					picked.push_back(chosen.count(track.number) > 0);
+				_ChooseTracks(picked, false);
 				_UpdatePreview();
 				_UpdateControls();
 			}

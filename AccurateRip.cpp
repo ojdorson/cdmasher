@@ -2,6 +2,7 @@
 
 #include <File.h>
 
+#include <cstdlib>
 #include <string.h>
 
 #include <string>
@@ -77,7 +78,9 @@ FetchAccurateRip(const std::vector<uint32>& offsets, int32 firstTrack, uint32 cd
 			| (uint32)data[position + 2] << 16 | (uint32)data[position + 3] << 24;
 	};
 	// each response is the disc's header, then a confidence and two checksums per track
+	int32 responseNumber = 0;
 	while (at + 13 <= body.size()) {
+		responseNumber++;
 		const int32 tracks = data[at];
 		const bool same = tracks == count && word(at + 1) == id1 && word(at + 5) == id2;
 		at += 13;
@@ -89,6 +92,8 @@ FetchAccurateRip(const std::vector<uint32>& offsets, int32 firstTrack, uint32 cd
 			ARSubmission submission;
 			submission.confidence = data[at];
 			submission.crc = word(at + 1);
+			submission.crc450 = word(at + 5);
+			submission.set = responseNumber;
 			disc.tracks[t].push_back(submission);
 			disc.found = true;
 		}
@@ -147,4 +152,68 @@ AccurateRipMatch(const ARDisc& disc, int32 track, uint32 v1, uint32 v2, int32& v
 		}
 	}
 	return best;
+}
+
+
+int32
+AccurateRipMatchSet(const ARDisc& disc, int32 track, uint32 v1, uint32 v2, int32& version,
+	int32& set)
+{
+	int32 best = -1;
+	set = -1;
+	if (track < 0 || track >= (int32)disc.tracks.size())
+		return -1;
+	for (const ARSubmission& submission : disc.tracks[track]) {
+		const int32 matched = submission.crc == v2 ? 2 : submission.crc == v1 ? 1 : 0;
+		if (matched != 0 && submission.confidence > best) {
+			best = submission.confidence;
+			version = matched;
+			set = submission.set;
+		}
+	}
+	return best;
+}
+
+
+bool
+AccurateRipFindOffset(const ARDisc& disc, int32 track, const BString& wav, int32 range,
+	int32& shift, int32& set)
+{
+	if (track < 0 || track >= (int32)disc.tracks.size() || disc.tracks[track].empty())
+		return false;
+	const int64 first = 450 * (int64)kSectorSamples - range;
+	const int64 count = kSectorSamples + 2 * (int64)range;
+	BFile file(wav.String(), B_READ_ONLY);
+	off_t size;
+	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK
+			|| 44 + (first + count) * 4 > size)
+		return false;
+	std::vector<uint32> samples(count);
+	if (file.ReadAt(44 + first * 4, samples.data(), count * 4) != (ssize_t)(count * 4))
+		return false;
+	// the window moves one sample at a time; the checksum is each sample times its place in it
+	int32 bestAt = 0;
+	bool found = false;
+	for (int32 k = -range; k <= range; k++) {
+		if (found && std::abs(k) >= std::abs(bestAt))
+			continue;
+		uint32 sum = 0;
+		bool silent = true;
+		for (int32 i = 0; i < kSectorSamples; i++) {
+			const uint32 value = samples[(size_t)(range + k + i)];
+			sum += value * (uint32)(i + 1);
+			silent = silent && value == 0;
+		}
+		if (silent)
+			continue;
+		for (const ARSubmission& submission : disc.tracks[track]) {
+			if (submission.crc450 == sum) {
+				bestAt = k;
+				shift = k;
+				set = submission.set;
+				found = true;
+			}
+		}
+	}
+	return found;
 }

@@ -20,6 +20,11 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "AccurateRip.h"
+#include "Disc.h"
+#include "OffsetDetect.h"
+#include "DriveCalibration.h"
+#include "DriveLog.h"
 #include "DriveOffsets.h"
 #include "Ripper.h"
 #include "WrappedText.h"
@@ -34,10 +39,17 @@ enum {
 	kMsgOpenURL = 'caUr',
 	kMsgCommit = 'caCm',
 	kMsgLookUpDrive = 'caLu',
+	kMsgDetectOffset = 'caDt',
+	kMsgDetected = 'caDd',
 	kMsgRefresh = 'caRf',
 	kMsgDrivesFound = 'caDf',
 	kMsgOption = 'caOn',
-	kMsgLookedUp = 'caLd'
+	kMsgLookedUp = 'caLd',
+	kMsgNameTyped = 'caNm',
+	kMsgSpeedChosen = 'caSp',
+	kMsgCalibrate = 'caCb',
+	kMsgCalibrateProgress = 'caCp',
+	kMsgCalibrateDone = 'caCd'
 };
 
 // a person reads this page in the browser; the app doesn't fetch from it
@@ -65,11 +77,12 @@ ParseOffset(const char* text, int32& offset)
 
 
 DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
-	const BMessage& sources, const BMessage& warmUpChoices, bool warmUpDefault, bool careful)
+	const BMessage& names, const BMessage& sources, const BMessage& warmUpChoices, bool warmUpDefault, bool careful)
 	:
 	BGroupView(B_TRANSLATE("Drive"), B_VERTICAL, B_USE_SMALL_SPACING),
 	fOwner(owner),
 	fOffsets(offsets),
+	fNames(names),
 	fSources(sources),
 	fWarmUpChoices(warmUpChoices),
 	fWarmUpDefault(warmUpDefault),
@@ -80,6 +93,11 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 	fRefresh = new BButton("refresh", B_TRANSLATE("Refresh"), new BMessage(kMsgRefresh));
 	fDetails = new BStringView("details", "");
 	fDetails->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fName = new BTextControl("name", B_TRANSLATE("Name:"), "", new BMessage(kMsgNameTyped));
+	fName->SetModificationMessage(new BMessage(kMsgNameTyped));
+	fName->TextView()->SetMaxBytes(20);
+	fName->SetToolTip(B_TRANSLATE("What the tab for this drive is called, up to 20 letters. "
+		"Leave it empty to use the drive's model."));
 	fOffset = new BTextControl("offset", NULL, "", NULL);
 	fOffset->SetExplicitMinSize(BSize(be_plain_font->Size() * 10, B_SIZE_UNSET));
 	fOffset->SetExplicitMaxSize(BSize(be_plain_font->Size() * 14, B_SIZE_UNSET));
@@ -93,11 +111,13 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 	fLookUp->SetToolTip(B_TRANSLATE("Fetches AccurateRip's public drive list, applies your "
 		"drive's entry and, with an audio CD in, checks that the drive reads "
 		"consistently."));
+	fDetect = new BButton("detect", B_TRANSLATE("Detect from a disc"),
+		new BMessage(kMsgDetectOffset));
+	fDetect->SetToolTip(B_TRANSLATE("For a drive the list doesn't have: reads a short stretch of "
+		"each track of an audio CD in the drive and finds the offset at which it matches "
+		"what other people's rips of that disc contain. Needs a disc AccurateRip knows."));
 	fWarmUp = new BCheckBox("warm up", B_TRANSLATE("Warm up the drive before ripping"),
 		new BMessage(kMsgOption));
-	fCareful = new BCheckBox("careful", B_TRANSLATE("Careful reading"),
-		new BMessage(kMsgOption));
-	fCareful->SetValue(careful);
 
 	auto paragraph = [](const char* text) {
 		return new WrappedText(text);
@@ -122,17 +142,31 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 
 	// the option's name stands out; what it does lines up under its words
 	fWarmUp->SetFont(be_bold_font);
-	fCareful->SetFont(be_bold_font);
 	font_height height;
 	be_plain_font->GetHeight(&height);
 	const float indent = ceilf(height.ascent + height.descent)
 		+ be_control_look->DefaultLabelSpacing();
 
-	// a routine that measures a drive's offset, speed and read errors is still to come
-	BButton* evaluate = new BButton("evaluate", B_TRANSLATE("Evaluate this drive" B_UTF8_ELLIPSIS),
-		NULL);
-	evaluate->SetEnabled(false);
-	evaluate->SetToolTip(B_TRANSLATE("Coming later: an automatic test of this drive."));
+	// the speed is chosen by hand or by calibrating, which reads from the disc in the drive
+	BPopUpMenu* speedMenu = new BPopUpMenu("");
+	{
+		BMessage* none = new BMessage(kMsgSpeedChosen);
+		none->AddInt32("speed", 0);
+		speedMenu->AddItem(new BMenuItem(B_TRANSLATE("The drive's own default"), none));
+		for (int32 speed : { 4, 8, 12, 16, 24, 32, 40, 48 }) {
+			BMessage* message = new BMessage(kMsgSpeedChosen);
+			message->AddInt32("speed", speed);
+			BString label;
+			label.SetToFormat("%d×", (int)speed);
+			speedMenu->AddItem(new BMenuItem(label, message));
+		}
+	}
+	fSpeed = new BMenuField("speed", B_TRANSLATE("Read speed:"), speedMenu);
+	fCalibrate = new BButton("calibrate", B_TRANSLATE("Calibrate this drive" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgCalibrate));
+	fCalibrate->SetToolTip(B_TRANSLATE("Reads part of the disc in the drive at a series of speeds "
+		"and picks the fastest that runs cleanly, every time. Takes about a minute."));
+	fCalibration = new WrappedText("");
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(B_USE_WINDOW_SPACING)
@@ -142,6 +176,7 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 			.AddGlue()
 		.End()
 		.Add(fDetails)
+		.Add(fName)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(heading(B_TRANSLATE("Read offset")))
 		.Add(paragraph(B_TRANSLATE("Each drive starts reading a little early or late. The "
@@ -152,10 +187,23 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 			.AddGroup(B_HORIZONTAL)
 				.Add(fOffset, 0)
 				.Add(fLookUp)
+				.Add(fDetect)
 				.AddGlue()
 			.End()
 		.End()
 		.Add(fState)
+		.Add(new BSeparatorView(B_HORIZONTAL))
+		.Add(heading(B_TRANSLATE("Read speed")))
+		.Add(paragraph(B_TRANSLATE("A drive left to its own default can swing between speeds and "
+			"stall. Calibrating finds the fastest speed this drive reads without stalling or "
+			"changing the audio; it is set before each rip and put back after. Put an audio CD "
+			"in the drive first.")))
+		.AddGroup(B_HORIZONTAL)
+			.Add(fSpeed)
+			.Add(fCalibrate)
+			.AddGlue()
+		.End()
+		.Add(fCalibration)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.AddGroup(B_VERTICAL, 0)
 			.Add(fWarmUp)
@@ -165,18 +213,9 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 					"read gets those pauses out of the way before the rip begins.")))
 			.End()
 		.End()
-		.AddGroup(B_VERTICAL, 0)
-			.Add(fCareful)
-			.AddGroup(B_VERTICAL, 0)
-				.SetInsets(indent, 0, 0, 0)
-				.Add(careless)
-			.End()
-		.End()
-		.AddGlue()
-		.AddGroup(B_HORIZONTAL)
-			.Add(evaluate)
-			.AddGlue()
-		.End();
+		.AddGlue();
+	// careful reading is chosen in Preferences and on each drive's tab, not here
+	delete careless;
 }
 
 
@@ -186,9 +225,12 @@ DrivePage::AttachedToWindow()
 	BGroupView::AttachedToWindow();
 	fRefresh->SetTarget(this);
 	fOffset->SetTarget(this);
+	fName->SetTarget(this);
+	fCalibrate->SetTarget(this);
+	fSpeed->Menu()->SetTargetForItems(this);
 	fLookUp->SetTarget(this);
+	fDetect->SetTarget(this);
 	fWarmUp->SetTarget(this);
-	fCareful->SetTarget(this);
 	_FillDrives();
 }
 
@@ -196,7 +238,6 @@ DrivePage::AttachedToWindow()
 void
 DrivePage::SetCareful(bool careful)
 {
-	fCareful->SetValue(careful ? B_CONTROL_ON : B_CONTROL_OFF);
 }
 
 
@@ -219,6 +260,22 @@ DrivePage::MessageReceived(BMessage* message)
 
 		case kMsgOption:
 			_OptionChanged();
+			break;
+
+		case kMsgSpeedChosen:
+			_SpeedChosen(message->GetInt32("speed", 0));
+			break;
+
+		case kMsgCalibrate:
+			_Calibrate();
+			break;
+
+		case kMsgCalibrateProgress:
+			_CalibrationProgress(message);
+			break;
+
+		case kMsgCalibrateDone:
+			_Calibrated(message);
 			break;
 
 		case kMsgDriveChosen:
@@ -253,9 +310,34 @@ DrivePage::MessageReceived(BMessage* message)
 			_LookedUp(message);
 			break;
 
+		case kMsgDetectOffset:
+			_Detect();
+			break;
+
+		case kMsgDetected:
+			_Detected(message);
+			break;
+
 		case kMsgCommit:
 			Commit();
 			break;
+
+		case kMsgNameTyped:
+		{
+			if (fDrives.empty())
+				break;
+			BString drive = fDrives[fDrive].Name();
+			BString label(fName->Text());
+			label.Trim();
+			fNames.RemoveName(drive.String());
+			if (!label.IsEmpty())
+				fNames.AddString(drive.String(), label);
+			BMessage named(kMsgDriveName);
+			named.AddString("drive", drive);
+			named.AddString("label", label);
+			fOwner.SendMessage(&named);
+			break;
+		}
 
 		default:
 			BGroupView::MessageReceived(message);
@@ -331,10 +413,53 @@ DrivePage::_ShowOptions()
 {
 	bool any = !fDrives.empty();
 	fWarmUp->SetEnabled(any);
+	const bool running = any && _Running(fDrives[fDrive].device);
+	fSpeed->SetEnabled(any && !running);
+	fCalibrate->SetEnabled(any);
+	fCalibrate->SetLabel(running ? B_TRANSLATE("Stop")
+		: B_TRANSLATE("Calibrate this drive" B_UTF8_ELLIPSIS));
 	if (!any)
 		return;
 	BString name = fDrives[fDrive].Name();
 	fWarmUp->SetValue(fWarmUpChoices.GetBool(name.String(), fWarmUpDefault));
+	int32 speed = fWarmUpChoices.GetInt32((BString("speed:") << name).String(), 0);
+	BMenu* speeds = fSpeed->Menu();
+	for (int32 i = 0; i < speeds->CountItems(); i++) {
+		int32 value = 0;
+		speeds->ItemAt(i)->Message()->FindInt32("speed", &value);
+		speeds->ItemAt(i)->SetMarked(value == speed);
+	}
+	_SetCalibrationText(running ? fRuns[fDrives[fDrive].device].progress.String()
+		: fWarmUpChoices.GetString((BString("calib:") << name).String(), ""));
+}
+
+
+bool
+DrivePage::_Running(const BString& device) const
+{
+	return fRuns.find(device) != fRuns.end();
+}
+
+
+void
+DrivePage::_SetCalibrationText(const char* text)
+{
+	fCalibration->SetText(text);
+	if (Window() != NULL)
+		FitWindowToText(Window());
+}
+
+
+void
+DrivePage::_CalibrationProgress(BMessage* message)
+{
+	const BString device = message->GetString("device", "");
+	auto run = fRuns.find(device);
+	if (run == fRuns.end())
+		return;
+	run->second.progress = message->GetString("text", "");
+	if (!fDrives.empty() && fDrives[fDrive].device == device)
+		_SetCalibrationText(run->second.progress);
 }
 
 
@@ -344,19 +469,22 @@ DrivePage::_OptionChanged()
 {
 	if (fDrives.empty()) {
 		BMessage changed(kMsgDriveOptions);
-		changed.AddBool("careful", fCareful->Value() == B_CONTROL_ON);
 		fOwner.SendMessage(&changed);
 		return;
 	}
-	BString name = fDrives[fDrive].Name();
-	bool warmUp = fWarmUp->Value() == B_CONTROL_ON;
+	_StoreWarmUp(fDrives[fDrive].Name(), fWarmUp->Value() == B_CONTROL_ON);
+}
+
+
+void
+DrivePage::_StoreWarmUp(const BString& name, bool warmUp)
+{
 	fWarmUpChoices.RemoveName(name.String());
 	fWarmUpChoices.AddBool(name.String(), warmUp);
 
 	BMessage changed(kMsgDriveOptions);
 	changed.AddString("drive", name);
 	changed.AddBool("warm up", warmUp);
-	changed.AddBool("careful", fCareful->Value() == B_CONTROL_ON);
 	fOwner.SendMessage(&changed);
 }
 
@@ -365,7 +493,10 @@ void
 DrivePage::_ShowDrive()
 {
 	_ShowOptions();
-	fLookUp->SetEnabled(!fBusy && !fDrives.empty());
+	fLookUp->SetEnabled(!fBusy && !fDrives.empty() && !_Running(fDrives[fDrive].device));
+	fName->SetEnabled(!fDrives.empty());
+	fName->SetText(fDrives.empty() ? ""
+		: fNames.GetString(fDrives[fDrive].Name().String(), ""));
 	if (fDrives.empty()) {
 		fDetails->SetText(B_TRANSLATE("No CD or DVD drive was found."));
 		fOffset->SetText("");
@@ -483,15 +614,101 @@ DrivePage::_LookUp()
 {
 	if (fBusy || fDrives.empty())
 		return;
-	if (RipInProgress()) {
-		(new BAlert("busy", B_TRANSLATE("Wait for the rip to finish; the check needs the "
-			"drive."), B_TRANSLATE("OK")))->Go(NULL);
+	if (ControllerHeldByRip(fDrives[fDrive].device)) {
+		(new BAlert("busy", B_TRANSLATE("A rip has this drive's controller to itself, because "
+			"it also holds the disk the rip writes to. Wait for it to finish."),
+			B_TRANSLATE("OK")))->Go(NULL);
 		return;
 	}
 	fBusy = true;
 	fLookUp->SetEnabled(false);
 	_SetState(B_TRANSLATE("Looking up the drive" B_UTF8_ELLIPSIS));
 	StartOffsetLookup(fDrives[fDrive], BMessenger(this), kMsgLookedUp);
+}
+
+
+struct DetectJob {
+	BString		device;
+	BString		name;
+	BMessenger	page;
+};
+
+
+static int32
+DetectThread(void* data)
+{
+	DetectJob* job = static_cast<DetectJob*>(data);
+	BMessage done(kMsgDetected);
+	done.AddString("name", job->name);
+	OffsetDetection detection;
+	Disc disc;
+	if (FindDisc(disc, job->device) != B_OK) {
+		detection.note = B_TRANSLATE("Put an audio CD in this drive first.");
+	} else {
+		ARDisc answer;
+		if (FetchAccurateRip(disc.offsets, disc.firstTrack, disc.cddbID, answer) != B_OK)
+			detection.note = B_TRANSLATE("AccurateRip couldn't be asked.");
+		else
+			detection = DetectDriveOffset(job->device, disc.offsets, disc.firstTrack, answer);
+	}
+	done.AddBool("found", detection.found);
+	done.AddInt32("offset", detection.offset);
+	done.AddInt32("agreeing", detection.agreeing);
+	done.AddInt32("tried", detection.tried);
+	done.AddString("note", detection.note);
+	ReleaseDrive(job->device);
+	job->page.SendMessage(&done);
+	delete job;
+	return 0;
+}
+
+
+void
+DrivePage::_Detect()
+{
+	if (fBusy || fDrives.empty())
+		return;
+	const BString device = fDrives[fDrive].device;
+	if (ControllerHeldByRip(device)) {
+		(new BAlert("busy", B_TRANSLATE("A rip has this drive's controller to itself, because "
+			"it also holds the disk the rip writes to. Wait for it to finish."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	if (!ClaimDrive(device)) {
+		(new BAlert("busy", B_TRANSLATE("The drive is in use just now. Try again in a moment."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	fBusy = true;
+	fLookUp->SetEnabled(false);
+	fDetect->SetEnabled(false);
+	_SetState(B_TRANSLATE("Reading the disc and comparing it with AccurateRip" B_UTF8_ELLIPSIS));
+	DetectJob* job = new DetectJob{ device, fDrives[fDrive].Name(), BMessenger(this) };
+	resume_thread(spawn_thread(DetectThread, "detect offset", B_NORMAL_PRIORITY, job));
+}
+
+
+void
+DrivePage::_Detected(BMessage* message)
+{
+	fBusy = false;
+	fDetect->SetEnabled(true);
+	const BString name = message->GetString("name", "");
+	BString text;
+	if (message->GetBool("found", false)) {
+		const int32 offset = message->GetInt32("offset", 0);
+		const int32 agreeing = message->GetInt32("agreeing", 0);
+		BString source;
+		source.SetToFormat("detected from AccurateRip's records (%d of %d tracks)",
+			(int)agreeing, (int)message->GetInt32("tried", 0));
+		_Store(name, &offset, source);
+		text.SetToFormat(B_TRANSLATE("Found: %+d samples, matched by %d of %d tracks. Applied."),
+			(int)offset, (int)agreeing, (int)message->GetInt32("tried", 0));
+	} else
+		text = message->GetString("note", "");
+	_ShowDrive();
+	_SetState(text);
 }
 
 
@@ -512,4 +729,203 @@ DrivePage::_LookedUp(BMessage* message)
 		text << "\n" << outcome.candidates;
 		(new BAlert("entries", text, B_TRANSLATE("OK")))->Go(NULL);
 	}
+}
+
+
+void
+DrivePage::_SpeedChosen(int32 speed)
+{
+	if (fDrives.empty())
+		return;
+	BString name = fDrives[fDrive].Name();
+	BString key = BString("speed:") << name;
+	fWarmUpChoices.RemoveName(key.String());
+	if (speed > 0)
+		fWarmUpChoices.AddInt32(key.String(), speed);
+	BMessage chosen(kMsgDriveSpeed);
+	chosen.AddString("drive", name);
+	chosen.AddInt32("speed", speed);
+	fOwner.SendMessage(&chosen);
+}
+
+
+struct CalibrateJob {
+	BString					device;
+	BString					drive;		// name and firmware, for the log
+	BString					name;		// as the page lists it
+	BMessenger				page;
+	std::shared_ptr<std::atomic<bool> >	stop;
+};
+
+
+// Haiku can lose track of a disc that was read around its back; this puts it back.
+static void
+RestoreMount(const BString& device)
+{
+	auto mounted = [&]() {
+		for (const auto& disc : MountedDiscs()) {
+			if (disc.first == device)
+				return true;
+		}
+		return false;
+	};
+	MountAudioCD();
+	if (mounted())
+		return;
+	OpenTray(device.String());
+	snooze(6000000);
+	if (LoadTray(device.String()) != B_OK)
+		return;
+	for (int tries = 0; tries < 20 && !DriveHasMedia(device.String()); tries++)
+		snooze(2000000);
+	MountAudioCD();
+}
+
+
+static int32
+CalibrateThread(void* data)
+{
+	CalibrateJob* job = static_cast<CalibrateJob*>(data);
+	bool wasMounted = false;
+	for (const auto& disc : MountedDiscs())
+		wasMounted = wasMounted || disc.first == job->device;
+	CalibrationResult result;
+	BMessenger page = job->page;
+	status_t status = CalibrateDrive(job->device.String(), [&](const BString& line) {
+		BMessage progress(kMsgCalibrateProgress);
+		progress.AddString("text", line);
+		progress.AddString("device", job->device);
+		page.SendMessage(&progress);
+	}, *job->stop, result);
+	if (status == B_OK) {
+		BString steps;
+		double chosenAchieved = 0, defaultAchieved = 0;
+		int32 defaultStalls = 0;
+		for (const SpeedStep& step : result.steps) {
+			BString one;
+			one.SetToFormat("%d:%.1f/%d%s", (int)step.speed, step.achieved, (int)step.stalls,
+				step.clean() ? "" : "!");
+			steps << (steps.IsEmpty() ? "" : ",") << one;
+			if (step.speed == result.speed)
+				chosenAchieved = step.achieved;
+			if (step.speed == 0) {
+				defaultAchieved = step.achieved;
+				defaultStalls = step.stalls;
+			}
+		}
+		BString text;
+		std::vector<std::pair<BString, BString>> facts;
+		facts.push_back({ BString("drive"), job->drive });
+		text << (int)result.speed;
+		facts.push_back({ BString("speed chosen"), text });
+		text.SetToFormat("%.1f", chosenAchieved);
+		facts.push_back({ BString("achieved x"), text });
+		text.SetToFormat("%.1f/%d", defaultAchieved, (int)defaultStalls);
+		facts.push_back({ BString("default x/stalls"), text });
+		text.SetToFormat("%.0f", result.spinUp);
+		facts.push_back({ BString("spin-up ms"), text });
+		facts.push_back({ BString("cache"), BString(result.cache ? "yes" : "no") });
+		facts.push_back({ BString("overread"), BString(result.overread ? "yes" : "no") });
+		facts.push_back({ BString("steps (x:achieved/stalls)"), steps });
+		LogDriveEvent("calibration", facts);
+	}
+	if (wasMounted)
+		RestoreMount(job->device);
+	ReleaseDrive(job->device);
+	BMessage done(kMsgCalibrateDone);
+	done.AddString("device", job->device);
+	done.AddString("name", job->name);
+	done.AddInt32("status", status);
+	done.AddString("error", result.error);
+	done.AddInt32("speed", result.speed);
+	done.AddBool("warm up", result.warmUp);
+	done.AddString("summary", result.summary);
+	page.SendMessage(&done);
+	delete job;
+	return 0;
+}
+
+
+void
+DrivePage::_Calibrate()
+{
+	if (fDrives.empty())
+		return;
+	// the drive chosen at the top: Stop if it is being calibrated, else start it. Other drives
+	// go on with theirs.
+	const BString device = fDrives[fDrive].device;
+	auto run = fRuns.find(device);
+	if (run != fRuns.end()) {
+		*run->second.stop = true;
+		return;
+	}
+	if (fBusy)
+		return;
+	if (ControllerHeldByRip(device)) {
+		(new BAlert("busy", B_TRANSLATE("A rip has this drive's controller to itself, because "
+			"it also holds the disk the rip writes to. Wait for it to finish."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	if (!ClaimDrive(device)) {
+		(new BAlert("busy", B_TRANSLATE("The drive is in use just now. Try again in a moment."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	Run started;
+	started.stop = std::make_shared<std::atomic<bool> >(false);
+	started.progress = B_TRANSLATE("Starting" B_UTF8_ELLIPSIS);
+	fRuns[device] = started;
+	BString label = fDrives[fDrive].Name();
+	label << ", firmware " << fDrives[fDrive].firmware;
+	CalibrateJob* job = new CalibrateJob{ device, label, fDrives[fDrive].Name(), BMessenger(this),
+		started.stop };
+	resume_thread(spawn_thread(CalibrateThread, "calibrate drive", B_NORMAL_PRIORITY, job));
+	_ShowDrive();
+}
+
+
+void
+DrivePage::_Calibrated(BMessage* message)
+{
+	const BString device = message->GetString("device", "");
+	const BString name = message->GetString("name", "");
+	fRuns.erase(device);
+	const bool shown = !fDrives.empty() && fDrives[fDrive].device == device;
+	status_t status = message->GetInt32("status", B_ERROR);
+	if (status != B_OK) {
+		const BString error = message->GetString("error", B_TRANSLATE("Calibration didn't finish."));
+		_ShowDrive();
+		// a failure on the page goes unseen: say it, unless the user stopped it
+		if (error != B_TRANSLATE("Stopped.")) {
+			BString text(name);
+			text << ":\n" << error;
+			(new BAlert("calibration", text, B_TRANSLATE("OK")))->Go(NULL);
+		}
+		return;
+	}
+	int32 speed = message->GetInt32("speed", 0);
+	BString text = message->GetString("summary", "");
+	time_t now = time(NULL);
+	char stamp[32];
+	strftime(stamp, sizeof(stamp), "%Y-%m-%d", localtime(&now));
+	text.Prepend(BString(B_TRANSLATE("Calibrated ")) << stamp << ". ");
+	BString key = BString("speed:") << name;
+	fWarmUpChoices.RemoveName(key.String());
+	if (speed > 0)
+		fWarmUpChoices.AddInt32(key.String(), speed);
+	key = BString("calib:") << name;
+	fWarmUpChoices.RemoveName(key.String());
+	fWarmUpChoices.AddString(key.String(), text);
+	BMessage chosen(kMsgDriveSpeed);
+	chosen.AddString("drive", name);
+	chosen.AddInt32("speed", speed);
+	chosen.AddString("calibration", text);
+	fOwner.SendMessage(&chosen);
+	// a drive that was slow to wake gets its warm-up read
+	_StoreWarmUp(name, message->GetBool("warm up", false));
+	_ShowDrive();
+	// a drive with no offset yet gets it looked up too, so one click sets the drive up
+	if (shown && !fOffsets.HasInt32(name.String()) && !fBusy)
+		_LookUp();
 }

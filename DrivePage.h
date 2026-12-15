@@ -6,6 +6,9 @@
 #include <Message.h>
 #include <Messenger.h>
 
+#include <atomic>
+#include <map>
+#include <memory>
 #include <vector>
 
 #include "DriveInfo.h"
@@ -23,6 +26,11 @@ class WrappedText;
 const uint32 kMsgDriveOffset = 'drOf';
 // sent to the owner when a reading option changes: "drive" name, "warm up" bool, and "careful" bool, which isn't per drive
 const uint32 kMsgDriveOptions = 'drOp';
+// sent to the owner with "drive" name and "label": what the person calls the drive, or empty
+const uint32 kMsgDriveName = 'drNm';
+// sent to the owner with "drive" name, "speed" int32 (0 for the drive's default) and, after a
+// calibration, "calibration" text: the read speed chosen for the drive
+const uint32 kMsgDriveSpeed = 'drSp';
 
 
 // The Drive tab of Preferences: each optical drive's read offset and how it reads.
@@ -32,7 +40,7 @@ public:
 	// offsets holds an int32 per drive name, sources a string saying where from; the
 	// choice holds a bool per drive, and the default stands for a drive with none
 								DrivePage(const BMessenger& owner, const BMessage& offsets,
-									const BMessage& sources, const BMessage& warmUpChoices,
+									const BMessage& names, const BMessage& sources, const BMessage& warmUpChoices,
 									bool warmUpDefault, bool careful);
 
 	virtual	void				AttachedToWindow();
@@ -56,16 +64,26 @@ private:
 			void				_LookedUp(BMessage* message);
 			void				_ShowOptions();
 			void				_OptionChanged();
+			void				_SpeedChosen(int32 speed);
+			void				_Calibrate();
+			void				_Calibrated(BMessage* message);
+			void				_Detect();
+			void				_Detected(BMessage* message);
+			void				_CalibrationProgress(BMessage* message);
+			bool				_Running(const BString& device) const;
+			void				_SetCalibrationText(const char* text);
+			void				_StoreWarmUp(const BString& name, bool warmUp);
 
 			BMessenger			fOwner;
 			BMessage			fOffsets;
+			BMessage			fNames;
 			BMessage			fSources;
 			BMessage			fWarmUpChoices;
 			bool				fWarmUpDefault;
 			BCheckBox*			fWarmUp;
-			BCheckBox*			fCareful;
 			bool				fBusy;
 			BButton*			fLookUp;
+			BButton*			fDetect;
 			BButton*			fRefresh;
 			std::vector<DriveInfo> fDrives;
 			int32				fDrive;
@@ -73,6 +91,16 @@ private:
 			BMenuField*			fDriveMenu;
 			BStringView*		fDetails;
 			BTextControl*		fOffset;
+			BTextControl*		fName;
+			BMenuField*			fSpeed;
+			BButton*			fCalibrate;
+			WrappedText*		fCalibration;
+			// calibrations under way, one for each drive that has one, by raw device
+			struct Run {
+				std::shared_ptr<std::atomic<bool> >	stop;
+				BString								progress;
+			};
+			std::map<BString, Run>	fRuns;
 			WrappedText*		fState;
 };
 

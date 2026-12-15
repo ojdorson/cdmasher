@@ -18,6 +18,8 @@ class ZoomView;
 const uint32 kMsgCoverChosen = 'cChs';
 // brings an open viewer to the front
 const uint32 kMsgActivateViewer = 'cvAc';
+// sent to the owner: open Preferences on the Artwork tab, where cover sizes are set
+const uint32 kMsgCoverSizes = 'cvSz';
 
 
 // Shows covers at full resolution, with zooming and panning, and steps through
@@ -40,6 +42,7 @@ private:
 
 			ZoomView*			fView;
 			BStringView*		fZoomLabel;
+			BButton*			fSizes;
 			BString				fDetails;
 			BButton*			fPrevious;
 			BButton*			fNext;

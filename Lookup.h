@@ -20,6 +20,8 @@ status_t LookUpDiscogs(const BString& artist, const BString& title, const BStrin
 void RankByDisc(std::vector<Album>& releases, const BString& barcode);
 
 status_t FetchCredits(const BString& releaseID, int32 disc, std::vector<Track>& tracks);
+// The titles (with year) of the releases MusicBrainz lists a recording on, one for each album.
+status_t FindReleasesOfRecording(const BString& recordingID, std::vector<BString>& releases);
 
 // Fetches a cover, at its original size, into the cache. The ID is a MusicBrainz
 // release, or a web address from FindCoverURLs().

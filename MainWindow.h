@@ -4,6 +4,7 @@
 
 #include <Messenger.h>
 #include <VolumeRoster.h>
+#include <View.h>
 #include <Window.h>
 
 #include <atomic>
@@ -12,6 +13,9 @@
 #include <vector>
 
 #include "Disc.h"
+#include "RipMonitor.h"
+#include "DriveInfo.h"
+#include "Record.h"
 #include "Settings.h"
 #include "Sources.h"
 
@@ -19,12 +23,18 @@
 class BButton;
 class BCheckBox;
 class BColumnListView;
+class BMessageFilter;
+class CheckColumn;
 class BFilePanel;
+class BMenu;
+class BMenuBar;
 class BMenuField;
 class BMessageRunner;
 class BRow;
 class BStatusBar;
 class BStringView;
+class SummaryView;
+class WrappedText;
 class BTextControl;
 class TrackWindow;
 class CoverView;
@@ -43,22 +53,81 @@ struct CoverEntry {
 };
 
 
-class MainWindow : public BWindow {
-public:
-								MainWindow();
-	virtual	void				Show();
-	virtual						~MainWindow();
+const uint32 kMsgSyncPanels = 'syPn';
+const uint32 kMsgBusFree = 'bsFr';
+const uint32 kMsgTrayRefused = 'trRf';
 
+// What the panels share: the windows that belong to the whole app, not to one disc. Their
+// messages come back to the main window, which passes them to the tab in front.
+struct PanelShared {
+	BMessenger	window;
+	BMessenger	preferences;
+	BMessenger	library;
+	BMessenger	setup;
+	BMessenger	guide;
+	bool		preferencesBuilding = false;	// on its own thread
+	bool		preferencesWanted = false;		// to open when built
+	int32		driveCount = 0;					// optical drives found; each has a tab
+	// a track several drives are being asked to read, to combine what each saw
+	struct {
+		bool			active = false;
+		BString			discID;
+		std::set<int32>	trackNumbers;
+		BString			origin;				// the drive that read it last
+		int32			drives = 0;			// drives whose reads of it are kept
+	}			merge;
+};
+
+
+class DiscPanel : public BView {
+public:
+	// the drive's raw device, or empty for whichever has a disc; settle waits for Haiku to
+	// name the tracks of a disc that was only just inserted
+								DiscPanel(Settings& settings, PanelShared& shared,
+									const BString& device, bool settle);
+	virtual						~DiscPanel();
+
+	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
-	virtual	bool				QuitRequested();
-	// scripting with `hey`, in Scripting.cpp
 	virtual	status_t			GetSupportedSuites(BMessage* data);
 	virtual	BHandler*			ResolveSpecifier(BMessage* message, int32 index,
 									BMessage* specifier, int32 what, const char* property);
-	virtual	void				DispatchMessage(BMessage* message, BHandler* target);
+
+			void				WindowShown();
+			void				SetDrive(const BString& device);
+			// the drive's model name, what its tray holds, and whether it can pull the tray in
+			void				SetDriveState(const BString& name, TrayCondition tray,
+									bool canClose);
+			void				ToggleAutoRip();
+			void				SelectAllTracks();
+			// a right-click at this screen point; true if it was on a track and is handled
+			bool				TrackMenuAt(BPoint screen);
+			MonitorRow			Snapshot() const;
+			bool				Ripping() const { return fRipThread >= 0; }
+			void				SetNickname(const BString& name) { fNickname = name; }
+			void				StartQueuedRip();
+			void				ToggleEject();
+			bool				AutoRipOn() const;
+			void				Eject() { _Eject(); }
+			bool				EjectOn() const;
+			const BString&		Drive() const { return fDriveChoice; }
+			void				Selected(bool selected);
+			bool				Busy() const;		// ripping, or showing how a rip went
+			bool				HasDisc() const;
+			float				Progress() const;	// 0 to 1 while ripping, else -1
+			BString				DiscTitle() const;
+			bool				PrepareToQuit();
+			void				NoteActivity(BMessage* message);
+			void				BuildQueriesMenu(BMenuBar* menuBar);
+			void				PostMessage(uint32 what);
+			void				PostMessage(BMessage* message);
 
 private:
+			friend class MainWindow;
 			bool				_HandleScript(BMessage* message);
+
+private:
+			void				_SetTargets(BView* parent);
 			void				_BuildLayout();
 			void				_ShowAbout();
 			void				_StartCountdown();
@@ -66,12 +135,18 @@ private:
 			void				_CountDown();
 			void				_PauseAutoRip();
 			void				_Eject();
+			const char*			_EmptyText() const;
+			bool				_AutoRipAllowed() const
+									{ return fSettings.ripWhenInserted && fShared.driveCount <= 1; }
 			void				_SpinUp();
 			void				_Scan();
+			bool				_AffectsChosenDrive(BMessage* message, int32 opcode);
 			void				_ClearDisc(const char* status);
 			void				_ShowMatch(int32 index);
 			void				_SwitchMatch(int32 step);
 			bool				_ReadFields();
+			void				_ApplyArtistChange();
+			void				_RipAlertAnswered(int32 choice);
 			void				_SourceArrived(BMessage* message);
 			void				_ShowSource(int32 source);
 			int32				_BestSource() const;
@@ -95,6 +170,9 @@ private:
 			void				_UpdateFolders();
 			void				_UpdatePreview();
 			void				_UpdateControls();
+			void				_ClickTrack(int32 index, int modifiersNow);
+			void				_ChooseTracks(const std::vector<bool>& chosen, bool byDefault);
+			void				_UpdateSummary();
 			void				_ChooseFolder(int32 format);
 			void				_SetFolder(int32 format, const entry_ref& ref);
 			Format				_RowFormat(int32 row) const;
@@ -114,7 +192,6 @@ private:
 			void				_RipFinished(BMessage* message);
 			void				_ShowStats();
 			void				_ForgetDone();
-			void				_BuildQueriesMenu(BMenuBar* menuBar);
 			std::vector<BString> _MusicFolders() const;
 			void				_AnimateRip(const BMessage* message);
 			void				_AnimateEnd(const BMessage* message, bool canceled);
@@ -123,7 +200,35 @@ private:
 			void				_StartUpdateCheck(bool manual);
 			void				_UpdateChecked(BMessage* message);
 
-			Settings			fSettings;
+			Settings&			fSettings;		// shared by every panel
+			PanelShared&		fShared;
+			bool				fSettle;
+			bool				fSelected = false;
+			bool				fStarted = false;
+			BString				fDriveModel;
+			// what the end-of-rip question needs once it is answered
+			struct {
+				std::set<int32>	troubled;
+				bool			canceled = false;
+				bool			canRetry = false;
+				bool			eject = false;
+				BString			summary;
+				bool			recover = false;
+				bool			merge = false;
+				int32			drives = 0;
+			}					fAsk;
+			bigtime_t			fLastProgress = 0;		// when the rip last reported anything
+			bool				fStalled = false;
+			BString				fLastSummary;		// the status line's "Reading track 3, ..."
+			BString				fNickname;			// what the drive's tab is called
+			int					fBusHeld = -1;			// the controller this rip has to itself, or -1
+			bool				fQueuedRip = false;		// Rip was pressed while the controller was busy
+			BString				fArtistAnchor;		// the album artist before this run of edits
+			BMessageRunner*		fArtistTimer = NULL;
+			BString				fRipDriveLabel;		// the drive of the rip in progress, with firmware
+			int32				fRipSpeed = 0;
+			TrayCondition		fTray = TRAY_UNKNOWN;
+			bool				fCanClose = true;
 			BVolumeRoster		fVolumes;		// watches only while it exists
 			Disc				fDisc;
 			// every source's matches; fMatches are the shown source's
@@ -161,15 +266,16 @@ private:
 			CoverView*			fCoverView;
 			RipAnimation*		fAnimation;
 			BMessenger			fCoverWindow;
-			BMessenger			fLibraryWindow;
-			BMessenger			fPreferencesWindow;
-			bool				fPreferencesBuilding = false;	// on its own thread
-			bool				fPreferencesWanted = false;	// to open when built
 			bool				fRipAfterFolder = false;	// Rip once it is chosen
 			BStringView*		fCoverInfo;
 			std::set<BString>	fCreditsRequested;
 			std::set<BString>	fCreditsPending;
 			BColumnListView*	fTracks;
+			CheckColumn*		fCheckColumn = NULL;
+			bool				fByDefault = true;		// every track is chosen only by default
+			int32				fAnchor = -1;			// the track a Shift-click extends from
+			BMessageFilter*		fMenuFilter = NULL;
+			BWindow*			fFilterWindow = NULL;
 			std::vector<BRow*>	fRows;
 			std::vector<BString> fStatuses;
 			BTextControl*		fTrackTitle;
@@ -191,11 +297,14 @@ private:
 			std::vector<CoverEntry>	fFolderCovers;
 			std::map<BString, BString>	fCoverLabels;	// where each cover came from
 			std::map<BString, BMessage>	fCoverCache;	// searches already made
-			BMessenger			fSetupWindow;
 			BStatusBar*			fProgress;
-			BStringView*		fStatus;
+			WrappedText*		fStatus;
 			BStringView*		fStats;
+			SummaryView*		fSummary;
+			BStringView*		fLive;
+			BStringView*		fLive2;		// the second line of live figures
 			bool				fCheckingUpdate = false;
+			BString				fDriveChoice;	// raw device of the drive this panel serves; empty for any
 			BMessageRunner*		fClock;			// ticks while ripping
 			bool				fScripted = false;		// a rip started by script asks nothing
 			bool				fScriptReplace = false;	// and replaces files that exist
@@ -221,6 +330,9 @@ private:
 			int32				fArLowest = 0;	// the lowest confidence among the matches
 			double				fEncodeSpeed;
 			int32				fEncodeFormat;
+			float				fReadPart = 0;			// of the track being read
+			int32				fReadingIndex = -1;
+			bool				fReadingDone = false;
 			double				fReadingNow;
 			double				fLatestEncode;
 			int32				fLatestFormat;
@@ -230,9 +342,24 @@ private:
 			// the last rip's tracks, and what to read carefully when offered again
 			std::vector<int32>	fRipped;
 			std::set<int32>		fAgain;
+			int32				fOffsetHint = 0;			// samples to add to the drive's offset, suggested
+			// what an earlier try left on record, offered when its disc goes in
+			class BGroupView*	fBanner = NULL;
+			class BStringView*	fBannerText = NULL;
+			std::vector<TrackRecord>	fBannerRecords;
+			void				_ShowRecordBanner();
+			void				_HideRecordBanner();
+			// a track being replaced by another release's copy of the same recording
+			int32				fSubIndex = -1;
+			BString				fSubPath;
+			BString				fSubDescription;
+			void				_StartSubstitute();
+			std::set<int32>		fMergeIndices;			// tracks to read here for the merge
+			bool				fMergeAsking = false;
+			void				_OfferMerge();
+			bool				fRecoverNext = false;	// the next rip recovers fAgain's tracks
 			BString				fStage;			// of careful reading, while ripping
 			BString				fDriveName;		// the drive the disc is in
-			BMessenger			fGuideWindow;
 			int32				fStageTrack;
 			bigtime_t			fStageStart;
 			BCheckBox*			fEject;
@@ -255,6 +382,69 @@ private:
 			BButton*			fStop;
 			BFilePanel*			fFolderPanel;
 			BFilePanel*			fLayoutPanel;
+};
+
+
+// The window: the menus, and a tab for each drive that has a disc. The tab strip only shows
+// when there is more than one. Messages the window has no use for go to the tab in front.
+class DriveTabView;
+
+struct DriveEntry {
+	BString			device;
+	BString			name;
+	TrayCondition	tray = TRAY_UNKNOWN;
+};
+
+class MainWindow : public BWindow {
+public:
+								MainWindow();
+	virtual						~MainWindow();
+	virtual	void				Show();
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				MenusBeginning();
+	virtual	void				FrameResized(float width, float height);
+	virtual	bool				QuitRequested();
+	virtual	void				DispatchMessage(BMessage* message, BHandler* target);
+	// scripting with `hey`, in Scripting.cpp
+	virtual	status_t			GetSupportedSuites(BMessage* data);
+	virtual	BHandler*			ResolveSpecifier(BMessage* message, int32 index,
+									BMessage* specifier, int32 what, const char* property);
+
+private:
+			BMenuBar*			_BuildMenus();
+			DiscPanel*			_Current() const;
+			DiscPanel*			_AddPanel(const BString& device, bool settle);
+			void				_SyncPanels();
+			void				_RemovePanel(DiscPanel* panel);
+			void				_AddTab(DiscPanel* panel);
+			void				_RemoveTab(int32 index, DiscPanel* panel);
+			void				_Arrange();
+			void				_UpdateTabs();
+			void				_SyncDrivesMenu();
+			BMenu*				fDrivesMenu = NULL;
+			void				_ShowMonitor();
+			void				_UpdateMonitor();
+			BString				_DriveLabel(const BString& device) const;
+
+			Settings			fSettings;
+			PanelShared			fShared;
+			DriveTabView*		fTabView;
+			std::vector<DiscPanel*>	fPanels;		// in tab order
+			std::vector<DriveEntry>	fDrives;
+			std::map<BString, int32>	fMisses;	// looks in a row that a drive was not found
+			bool				fDriveListBusy = false;
+			BVolumeRoster		fVolumes;		// watches only while it exists
+			BMessageRunner*		fClock = NULL;
+			class UnverifiedWindow*	fUnverified = NULL;
+			BMessageRunner*		fStartupChecks = NULL;
+			std::vector<TrackRecord>	fOldRecords;	// offered for removal
+			bool				fRecheckForced = false;
+			RipMonitor*			fMonitor = NULL;
+			bool				fMonitorShown = false;	// opened for this run of rips already
+			bool				fSyncPending = false;
+			bigtime_t			fLastEvent = 0;
+			int32				fTicks = 0;
+			bool				fForwarding = false;
 };
 
 

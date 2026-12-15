@@ -23,10 +23,31 @@ struct DriveInfo {
 };
 
 
-// Ripping and the offset check each claim the drive, so they never read it at
-// once. ClaimDrive() returns false if it's already claimed.
-bool ClaimDrive();
-void ReleaseDrive();
+// Ripping and the offset check each claim a drive (by its raw device), so they never read it
+// at once. ClaimDrive() returns false if it's already claimed.
+bool ClaimDrive(const BString& device);
+void ReleaseDrive(const BString& device);
+
+// Whether a disc is in the drive and ready.
+bool DriveHasMedia(const char* path);
+
+// What a drive is holding, from TEST UNIT READY.
+enum TrayCondition {
+	TRAY_UNKNOWN = 0,
+	TRAY_HAS_DISC,		// a disc is in and ready, or spinning up
+	TRAY_EMPTY,			// closed with nothing in it
+	TRAY_OPENED			// out
+};
+TrayCondition DriveTray(const char* path);
+
+// Whether a rip or offset check is reading the drive just now.
+bool DriveClaimed(const BString& device);
+
+// Pulls the tray in, for drives that can: B_NOT_SUPPORTED means the drive refuses (a laptop
+// drive, whose tray is pushed shut by hand).
+status_t LoadTray(const char* path);
+// Pushes the tray out, disc or no disc.
+status_t OpenTray(const char* path);
 
 // Asks the drive to start the disc spinning, and returns without waiting. Doing
 // this before reading keeps at least one drive (HL-DT-ST GUD0N) from stalling a

@@ -1,4 +1,9 @@
 #include "MainWindow.h"
+#include "TrackSelection.h"
+#include "BestDrive.h"
+#include "Substitute.h"
+#include "UnverifiedTracks.h"
+#include <mutex>
 
 #include <future>
 #include <thread>
@@ -25,13 +30,19 @@
 #include <FilePanel.h>
 #include <StringForSize.h>
 #include <LayoutBuilder.h>
+#include <Menu.h>
+#include <Invoker.h>
 #include <MenuBar.h>
+#include <TabView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <SeparatorItem.h>
 #include <MessageRunner.h>
 #include <Notification.h>
 #include <Url.h>
 #include <Path.h>
+#include <FindDirectory.h>
+#include <MessageFilter.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <StatusBar.h>
@@ -60,7 +71,9 @@
 #include "RipAnimation.h"
 #include "RipLog.h"
 #include "UserGuideWindow.h"
+#include "WrappedText.h"
 #include "DriveInfo.h"
+#include "DriveLog.h"
 #include "CoverWindow.h"
 #include "Layout.h"
 #include "LibraryWindow.h"
@@ -107,9 +120,31 @@ enum {
 	kMsgPreviousCover = 'cPrv',
 	kMsgNextCover = 'cNxt',
 	kMsgEdited = 'edit',
+	kMsgArtistSettled = 'arSt',
+	kMsgRipAlertAnswer = 'raAn',
+	kMsgShowMonitor = 'mnSh',
 	kMsgTrackSelected = 'tSel',
 	kMsgTrackEdited = 'tEdt',
 	kMsgToggleTrack = 'tTgl',
+	kMsgTrackOnly = 'trOn',
+	kMsgTrackAllBut = 'trBt',
+	kMsgSelectAllTracks = 'trAl',
+	kMsgMergeAnswer = 'mrgA',
+	kMsgRecoverTrack = 'rcTk',
+	kMsgOffsetAnswer = 'ofAn',
+	kMsgSubstitute = 'sbTr',
+	kMsgTestSpots = 'tsSp',
+	kMsgTestSpotsDone = 'tsDn',
+	kMsgSubstituteAnswer = 'sbAn',
+	kMsgSubstituteReleases = 'sbRl',
+	kMsgBannerTry = 'bnTr',
+	kMsgBannerCopy = 'bnCp',
+	kMsgBannerLater = 'bnLt',
+	kMsgBannerForget = 'bnFg',
+	kMsgGoToDrive = 'goDr',
+	kMsgShowUnverified = 'shUv',
+	kMsgStartupChecks = 'stCk',
+	kMsgRetentionAnswer = 'rtAn',
 	kMsgOpenTrack = 'tOpn',
 	kMsgTrackPrevious = 'tPrv',
 	kMsgTrackNext = 'tNxt',
@@ -215,25 +250,82 @@ public:
 		SetWantsEvents(true);
 	}
 
+	// every track is chosen only by default: the marks are drawn faintly
+	void SetByDefault(bool byDefault)
+	{
+		fByDefault = byDefault;
+	}
+
+	virtual void DrawField(BField* field, BRect rect, BView* parent)
+	{
+		if (!fByDefault) {
+			BStringColumn::DrawField(field, rect, parent);
+			return;
+		}
+		const rgb_color text = parent->HighColor();
+		const rgb_color back = parent->LowColor();
+		parent->SetHighColor(mix_color(text, back, 150));
+		BStringColumn::DrawField(field, rect, parent);
+		parent->SetHighColor(text);
+	}
+
 	virtual void MouseDown(BColumnListView* parent, BRow* row, BField* field,
 		BRect fieldRect, BPoint point, uint32 buttons)
 	{
 		if (buttons == B_PRIMARY_MOUSE_BUTTON) {
 			BMessage message(kMsgRipClicked);
 			message.AddPointer("row", row);
+			message.AddInt32("modifiers", modifiers());
 			parent->Window()->PostMessage(&message);
 		}
 	}
+
+private:
+	bool	fByDefault = true;
+};
+
+
+// a line saying what a rip will save; a click opens Preferences, where that is chosen
+class SummaryView : public BStringView {
+public:
+	SummaryView()
+		:
+		BStringView("summary", "")
+	{
+		SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		SetTruncation(B_TRUNCATE_END);
+		SetToolTip(B_TRANSLATE("What a rip will save. Click to change it in Preferences."));
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BStringView::AttachedToWindow();
+		SetFont(be_bold_font);
+	}
+
+	virtual void MouseDown(BPoint where)
+	{
+		if (Window() != NULL)
+		{
+			// the Ripping tab, which is where this is chosen
+			BMessage show(kMsgSetupPrefs);
+			show.AddInt32("tab", 0);
+			Window()->PostMessage(&show);
+		}
+	}
+
 };
 
 
 struct ScanRequest {
 	BMessenger	target;
 	int32		generation;
+	BString		device;			// the drive to read, or empty for the first with a disc
 	BString		gnudbEmail;		// empty unless gnudb is on
 	bool		useMusicBrainz = true;
 	bool		useCDText = true;
 	bool		useDiscogs = false;	// on, and the token is set
+	bool		mount = false;		// mount discs that nobody has mounted: only as the app opens
 };
 
 
@@ -276,10 +368,10 @@ ScanThread(void* data)
 	TraceScan("start");
 
 	Disc* disc = new Disc;
-	status_t status = FindDisc(*disc);
+	status_t status = FindDisc(*disc, request->device);
 	// only as the app opens, so a disc unmounted on purpose stays that way
-	if (status == B_ENTRY_NOT_FOUND && request->generation == 1 && MountAudioCD())
-		status = FindDisc(*disc);
+	if (status == B_ENTRY_NOT_FOUND && request->mount && MountAudioCD())
+		status = FindDisc(*disc, request->device);
 	if (status == B_OK) {
 		DriveInfo holder;
 		if (IdentifyDrive(disc->device, holder) == B_OK)
@@ -489,6 +581,7 @@ struct RipRequest {
 	BMessenger			target;
 	std::atomic<bool>*	cancel;
 	bool				claimed = true;	// a retry never touches the drive
+	BString				device;			// the drive that was claimed
 };
 
 
@@ -498,7 +591,7 @@ RipThread(void* data)
 	RipRequest* request = static_cast<RipRequest*>(data);
 	RunRipJob(request->job, request->target, *request->cancel);
 	if (request->claimed)
-		ReleaseDrive();
+		ReleaseDrive(request->device);
 	delete request;
 	return 0;
 }
@@ -591,6 +684,13 @@ public:
 		return false;
 	}
 
+	// closes without waiting for the window's thread
+	void DismissLater()
+	{
+		fDismissed = true;
+		PostMessage(B_QUIT_REQUESTED);
+	}
+
 	void Dismiss()
 	{
 		fDismissed = true;
@@ -616,10 +716,14 @@ Label(const char* name, uint32 truncation)
 }
 
 
-MainWindow::MainWindow()
+DiscPanel::DiscPanel(Settings& settings, PanelShared& shared, const BString& device,
+	bool settle)
 	:
-	BWindow(BRect(0, 0, 100, 100), B_TRANSLATE_SYSTEM_NAME("CD Masher"), B_TITLED_WINDOW,
-		B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE),
+	BView("disc panel", 0),
+	fSettings(settings),
+	fShared(shared),
+	fDriveChoice(device),
+	fSettle(settle),
 	fMatch(-1),
 	fTrackWindow(NULL),
 	fEdited(false),
@@ -643,60 +747,160 @@ MainWindow::MainWindow()
 	fFolderPanel(NULL),
 	fLayoutPanel(NULL)
 {
-	bigtime_t traced = system_time();
-	auto trace = [&](const char* step) {
-		if (getenv("CDMASHER_TRACE") == NULL)
-			return;
-		FILE* f = fopen("/tmp/cdm-trace.txt", "a");
-		if (f != NULL) {
-			fprintf(f, "startup: %s took %d ms\n", step, (int)((system_time() - traced) / 1000));
-			fclose(f);
-		}
-		traced = system_time();
-	};
-	fSettings.Load();
-	trace("settings");
-	PruneRipLogs();
-	trace("prune logs");
 	_BuildLayout();
-	trace("layout");
 	_UpdateFolders();
-	trace("folders");
-
-	float em = be_plain_font->Size();
-	if (fSettings.frame.IsValid()) {
-		MoveTo(fSettings.frame.LeftTop());
-		ResizeTo(fSettings.frame.Width(), fSettings.frame.Height());
-	} else {
-		ResizeTo(em * 68, em * 72);
-		CenterOnScreen();
-	}
-	MoveOnScreen();
-
-	// without this the layout caps the width and the window can't be widened
-	GetLayout()->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
-	SetDiscogsToken(fSettings.discogsToken);
-	_BuildPreferences(!fSettings.setupShown);
-	trace("window");
-	fVolumes.StartWatching(this);
-	trace("watching");
-	_Scan();
-	trace("scan start");
 }
 
 
-MainWindow::~MainWindow()
+static void Trace(const char* what);
+
+
+DiscPanel::~DiscPanel()
 {
+	if (fMenuFilter != NULL && fFilterWindow != NULL && fFilterWindow->Lock()) {
+		fFilterWindow->RemoveCommonFilter(fMenuFilter);
+		fFilterWindow->Unlock();
+		delete fMenuFilter;
+	}
+	if (fTrackWindow != NULL)
+		fTrackWindow->DismissLater();
+	fCoverWindow.SendMessage(B_QUIT_REQUESTED);
 	delete fFolderPanel;
 	delete fLayoutPanel;
 	delete fClock;
+	delete fCountdownClock;
+	delete fArtistTimer;
+	fVolumes.StopWatching();
+	TrayForget(this);
+}
+
+
+// Everything that needs a looper to send messages to waits until the panel is in a window.
+void
+DiscPanel::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	// moved between tabs, it attaches again; its set-up is done once
+	if (fStarted)
+		return;
+	fStarted = true;
+	_SetTargets(this);
+	// a right-click on a track opens its menu
+	class TrackMenuFilter : public BMessageFilter {
+	public:
+		TrackMenuFilter(DiscPanel* panel)
+			:
+			BMessageFilter(B_MOUSE_DOWN),
+			fPanel(panel)
+		{
+		}
+
+		virtual filter_result Filter(BMessage* message, BHandler** target)
+		{
+			int32 buttons = 0;
+			BPoint screen;
+			if (message->FindInt32("buttons", &buttons) != B_OK
+					|| (buttons & B_SECONDARY_MOUSE_BUTTON) == 0
+					|| message->FindPoint("screen_where", &screen) != B_OK)
+				return B_DISPATCH_MESSAGE;
+			return fPanel->TrackMenuAt(screen) ? B_SKIP_MESSAGE : B_DISPATCH_MESSAGE;
+		}
+
+	private:
+		DiscPanel*	fPanel;
+	};
+	fMenuFilter = new TrackMenuFilter(this);
+	fFilterWindow = Window();
+	fFilterWindow->AddCommonFilter(fMenuFilter);
+	fTrackWindow = new TrackWindow(BMessenger(this), fTrackTitle, fTrackArtist,
+		fTrackComposer, fOutputLabel, fPreview, fTrackInfo);
+	Window()->SetDefaultButton(fRip);
+	fVolumes.StartWatching(this);
+	if (fSettle)
+	{
+		BMessage scan(kMsgScan);
+		BMessageRunner::StartSending(BMessenger(this), &scan, 3000000, 1);
+	}
+	else {
+		_BuildPreferences(!fSettings.setupShown);
+		_Scan();
+	}
 }
 
 
 void
-MainWindow::Show()
+DiscPanel::SetDrive(const BString& device)
 {
-	BWindow::Show();
+	if (device == fDriveChoice)
+		return;
+	fDriveChoice = device;
+	fEjectedOutcome = "";
+	if (fRipThread < 0)
+		_Scan();
+}
+
+
+void
+DiscPanel::Selected(bool selected)
+{
+	fSelected = selected;
+	if (selected) {
+		Window()->SetDefaultButton(fRip);
+		_UpdateControls();
+	}
+}
+
+
+bool
+DiscPanel::Busy() const
+{
+	return fRipThread >= 0 || !fEjectedOutcome.IsEmpty();
+}
+
+
+bool
+DiscPanel::HasDisc() const
+{
+	return !fAlbum.tracks.empty();
+}
+
+
+float
+DiscPanel::Progress() const
+{
+	return fRipThread >= 0 ? fProgress->CurrentValue() : -1;
+}
+
+
+// What the tab says: the disc, and how far it is while ripping.
+BString
+DiscPanel::DiscTitle() const
+{
+	BString title = fAlbum.title;
+	if (title.IsEmpty())
+		title = B_TRANSLATE("No disc");
+	title.TruncateChars(24);
+	return title;
+}
+
+
+// Controls made without a target send to the panel, not to the window around it.
+void
+DiscPanel::_SetTargets(BView* parent)
+{
+	for (int32 i = 0; i < parent->CountChildren(); i++) {
+		BView* child = parent->ChildAt(i);
+		BControl* control = dynamic_cast<BControl*>(child);
+		if (control != NULL && !control->Messenger().IsValid())
+			control->SetTarget(this);
+		_SetTargets(child);
+	}
+}
+
+
+void
+DiscPanel::WindowShown()
+{
 	// the checklist introduces itself once; afterwards it's in the App menu
 	if (!fSettings.setupShown) {
 		fSettings.setupShown = true;
@@ -709,40 +913,22 @@ MainWindow::Show()
 
 
 void
-MainWindow::_BuildLayout()
+DiscPanel::PostMessage(uint32 what)
 {
-	BMenuBar* menuBar = new BMenuBar("menu");
-	BLayoutBuilder::Menu<>(menuBar)
-		.AddMenu(B_TRANSLATE("App"))
-			.AddItem(B_TRANSLATE("About CD Masher"), B_ABOUT_REQUESTED)
-			.AddItem(B_TRANSLATE("User Guide"), kMsgUserGuide)
-			.AddItem(B_TRANSLATE("Check for updates" B_UTF8_ELLIPSIS), kMsgUpdateNow)
-			.AddItem(B_TRANSLATE("Preferences" B_UTF8_ELLIPSIS), kMsgPreferences, ',')
-			.AddItem(B_TRANSLATE("Setup assistant" B_UTF8_ELLIPSIS), kMsgSetup)
-			.AddSeparator()
-			.AddItem(B_TRANSLATE("Show in Deskbar"), kMsgDeskbar)
-			.AddItem(B_TRANSLATE("Desktop replicant" B_UTF8_ELLIPSIS), kMsgDesktop)
-			.AddSeparator()
-			.AddItem(B_TRANSLATE("Quit"), B_QUIT_REQUESTED, 'Q')
-		.End()
-		.AddMenu(B_TRANSLATE("Disc"))
-			.AddItem(B_TRANSLATE("Look up Album again"), kMsgScan, 'R')
-			.AddItem(B_TRANSLATE("Eject disc"), kMsgEjectDisc, 'E')
-			.AddSeparator()
-			.AddItem(B_TRANSLATE("Retry failed encodes"), kMsgRetryEncodes)
-		.End();
+	BMessenger(this).SendMessage(what);
+}
 
-	BLayoutBuilder::Menu<>(menuBar)
-		.AddMenu(B_TRANSLATE("Library"))
-			.AddItem(B_TRANSLATE("Indexes and attributes" B_UTF8_ELLIPSIS), kMsgLibrary)
-			.AddItem(B_TRANSLATE("Apply music column layout" B_UTF8_ELLIPSIS),
-				kMsgApplyLayout)
-			.AddSeparator()
-			.AddItem(B_TRANSLATE("Open Pantry"), kMsgOpenPantry)
-		.End();
 
-	_BuildQueriesMenu(menuBar);
+void
+DiscPanel::PostMessage(BMessage* message)
+{
+	BMessenger(this).SendMessage(message);
+}
 
+
+void
+DiscPanel::_BuildLayout()
+{
 	fArtist = Field("album artist", B_TRANSLATE("Album artist:"), kMsgEdited);
 	fTitle = Field("album", B_TRANSLATE("Album:"), kMsgEdited);
 	fYear = Field("year", B_TRANSLATE("Year:"), kMsgEdited);
@@ -759,6 +945,14 @@ MainWindow::_BuildLayout()
 		disc->SetExplicitMaxSize(BSize(be_plain_font->Size() * 4, B_SIZE_UNSET));
 	}
 	fTitle->TextView()->SetExplicitMinSize(BSize(be_plain_font->Size() * 32, B_SIZE_UNSET));
+	// four digits is all the year needs, so its box is short and sits flush left under the
+	// album's; the release date is YYYY-MM-DD and mustn't be cut off
+	fYear->SetLabel("");
+	fYear->SetExplicitMinSize(BSize(be_plain_font->Size() * 6, B_SIZE_UNSET));
+	fYear->SetExplicitMaxSize(BSize(be_plain_font->Size() * 6, B_SIZE_UNSET));
+	BStringView* yearLabel = new BStringView("year label", B_TRANSLATE("Year:"));
+	yearLabel->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+	fReleased->TextView()->SetExplicitMinSize(BSize(be_plain_font->Size() * 11, B_SIZE_UNSET));
 	// labelled like the fields above it
 	fCompilation = new BCheckBox("compilation", B_TRANSLATE("Compilation"),
 		new BMessage(kMsgEdited));
@@ -789,7 +983,8 @@ MainWindow::_BuildLayout()
 
 	float em = be_plain_font->Size();
 	fTracks = new BColumnListView("tracks", B_NAVIGABLE, B_FANCY_BORDER);
-	fTracks->AddColumn(new CheckColumn(B_TRANSLATE("Rip"), em * 3), kColumnRip);
+	fCheckColumn = new CheckColumn(B_TRANSLATE("Rip"), em * 3);
+	fTracks->AddColumn(fCheckColumn, kColumnRip);
 	fTracks->AddColumn(new BStringColumn("#", em * 3, em * 3, em * 5, B_TRUNCATE_END,
 		B_ALIGN_RIGHT), kColumnNumber);
 	fTracks->AddColumn(new BStringColumn(B_TRANSLATE("Title"), em * 19, em * 8, em * 80,
@@ -898,6 +1093,7 @@ MainWindow::_BuildLayout()
 	fTrackInfo = Label("track info", B_TRUNCATE_END);
 
 	fAnimation = new RipAnimation();
+	fAnimation->SetTrayOwner(this);
 	BGridLayout* rows = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
 	BView* formats = new BView("formats", 0);
 	formats->SetLayout(rows);
@@ -908,17 +1104,21 @@ MainWindow::_BuildLayout()
 	rows->AddView(leftAligned({ fFormat[0], fQuality }), 1, 1, 2);
 	BGroupView* imageRow = leftAligned({ fImage, imageNote });
 	rows->AddView(imageRow, 0, 2, 3);
-	// as tall as everything beside it, to sit in the middle of that space
-	rows->AddView(fAnimation, 3, 0, 1, 3);
-	rows->SetColumnWeight(3, 10);
 	rows->SetHorizontalSpacing(B_USE_SMALL_SPACING);
+	// the choices live in Preferences now; these controls only hold them for the tab
+	formats->Hide();
+	fSummary = new SummaryView();
 
 	fProgress = new BStatusBar("progress");
 	fProgress->SetMaxValue(1);
 	fProgress->SetBarHeight(em);
-	fStatus = Label("status", B_TRUNCATE_END);
+	fStatus = new WrappedText("");
 	fStats = Label("stats", B_TRUNCATE_END);
-	fEject = new BCheckBox("eject", B_TRANSLATE("Eject disc when done"),
+	fStats->Hide();
+	// live figures while a rip runs, under the status
+	fLive = Label("live", B_TRUNCATE_END);
+	fLive2 = Label("live2", B_TRUNCATE_END);
+	fEject = new BCheckBox("eject", B_TRANSLATE("Eject when done"),
 		new BMessage(kMsgOutputChanged));
 	fEject->SetValue(fSettings.ejectWhenDone);
 	fCareful = new BCheckBox("careful", B_TRANSLATE("Careful reading"),
@@ -934,11 +1134,31 @@ MainWindow::_BuildLayout()
 	fCareful->SetToolTip(B_TRANSLATE("Reads through paranoia, compares each track with a "
 		"separate read and flags what it can't vouch for.\nMuch slower. It can't catch a "
 		"drive that returns the same wrong audio every time."));
+	BGroupView* held = new BGroupView(B_HORIZONTAL);
+	held->GroupLayout()->AddView(fAutoRip);
+	held->GroupLayout()->AddView(fStats);
+	held->Hide();
 	fRip = new BButton("rip", B_TRANSLATE("Rip"), new BMessage(kMsgRip));
 	fStop = new BButton("stop", B_TRANSLATE("Stop"), new BMessage(kMsgStop));
 
+	// the strip that offers to go on with a track that never verified
+	fBanner = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	fBanner->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	fBanner->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
+		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
+	fBannerText = new BStringView("banner text", "");
+	fBannerText->SetFont(be_bold_font);
+	fBanner->AddChild(fBannerText);
+	fBanner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	for (const auto& button : { std::make_pair(kMsgBannerTry, B_TRANSLATE("Try again")),
+			std::make_pair(kMsgBannerCopy, B_TRANSLATE("Different copy")),
+			std::make_pair(kMsgBannerLater, B_TRANSLATE("Not now")),
+			std::make_pair(kMsgBannerForget, B_TRANSLATE("Forget it")) })
+		fBanner->AddChild(new BButton("banner", button.second, new BMessage(button.first)));
+	fBanner->Hide();
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.Add(menuBar)
+		.Add(fBanner)
 		// kept close, so the window fits a screen 768 pixels tall
 		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.SetInsets(B_USE_WINDOW_SPACING)
@@ -954,7 +1174,11 @@ MainWindow::_BuildLayout()
 						.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
 							.AddTextControl(fArtist, 0, 0, B_ALIGN_RIGHT, 1, 3)
 							.AddTextControl(fTitle, 0, 1, B_ALIGN_RIGHT, 1, 3)
-							.AddTextControl(fYear, 0, 2, B_ALIGN_RIGHT)
+							.Add(yearLabel, 0, 2)
+							.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1, 2)
+								.Add(fYear)
+								.AddGlue()
+							.End()
 							.AddTextControl(fReleased, 2, 2, B_ALIGN_RIGHT)
 							.AddTextControl(fGenre, 0, 3, B_ALIGN_RIGHT, 1, 3)
 							.Add(discLabel, 0, 4)
@@ -979,31 +1203,35 @@ MainWindow::_BuildLayout()
 			.End()
 			.Add(fTracks, 10)
 			.Add(formats)
+			.Add(held)
+			.AddGroup(B_HORIZONTAL)
+				// two lines of status, so the disc beside it has room to slide
+				.AddGroup(B_VERTICAL, B_USE_HALF_ITEM_SPACING, 5)
+					.Add(fSummary)
+					// the status before and during a rip, the statistics after
+					.Add(fStatus)
+					.Add(fLive)
+					.Add(fLive2)
+					.AddGlue()
+				.End()
+				.Add(fAnimation, 5)
+			.End()
 			.Add(fProgress)
 			.AddGroup(B_HORIZONTAL)
-				.Add(fStatus, 10)
-				.Add(fAutoRip)
-				.Add(fCareful)
-				.Add(fEject)
-			.End()
-			// the speed line takes the room between the buttons
-			.AddGroup(B_HORIZONTAL)
 				.Add(fEjectButton)
-				.Add(fStats, 10)
+				.Add(fEject)
+				.AddGlue()
+				.Add(fCareful)
 				.Add(fStop)
 				.Add(fRip)
 			.End()
 		.End();
 
-	SetDefaultButton(fRip);
-	fTrackWindow = new TrackWindow(BMessenger(this), fTrackTitle, fTrackArtist,
-		fTrackComposer, fOutputLabel, fPreview, fTrackInfo);
-	for (BTextControl* control : { fTrackTitle, fTrackArtist, fTrackComposer })
-		control->SetTarget(this);
 	// as wide as Rip at its widest, with Eject to match at the other end
 	float width = 0;
 	for (const char* label : { B_TRANSLATE("Rip again"), B_TRANSLATE("Ripping" B_UTF8_ELLIPSIS),
-			B_TRANSLATE("⏏ Eject") }) {
+			B_TRANSLATE("⏏ Eject"), B_TRANSLATE("Rip whole album"),
+			B_TRANSLATE("Rip 99 tracks") }) {
 		width = std::max(width, fRip->StringWidth(label) + be_plain_font->Size() * 3);
 	}
 	for (BButton* button : { fRip, fEjectButton })
@@ -1012,7 +1240,7 @@ MainWindow::_BuildLayout()
 
 
 void
-MainWindow::MessageReceived(BMessage* message)
+DiscPanel::MessageReceived(BMessage* message)
 {
 	// CDMASHER_TRACE=1 notes every message that kept the window busy for over 40 ms
 	struct Timer {
@@ -1043,7 +1271,7 @@ MainWindow::MessageReceived(BMessage* message)
 		{
 			int32 opcode = message->GetInt32("opcode", 0);
 			if ((opcode == B_DEVICE_MOUNTED || opcode == B_DEVICE_UNMOUNTED)
-				&& fRipThread < 0) {
+				&& fRipThread < 0 && _AffectsChosenDrive(message, opcode)) {
 				fDiscInserted = fDiscInserted || opcode == B_DEVICE_MOUNTED;
 				// give Haiku a moment to name the tracks
 				BMessage scan(kMsgScan);
@@ -1064,8 +1292,9 @@ MainWindow::MessageReceived(BMessage* message)
 				break;
 			if (message->GetInt32("generation", 0) == fScanGeneration) {
 				if (message->GetInt32("status", B_ERROR) != B_OK) {
-					_ClearDisc(B_TRANSLATE("Insert an audio CD."));
+					_ClearDisc(_EmptyText());
 				} else {
+					fTray = TRAY_HAS_DISC;
 					if (!fEjectedOutcome.IsEmpty()) {
 						// a new disc starts afresh
 						fEjectedOutcome = "";
@@ -1075,7 +1304,7 @@ MainWindow::MessageReceived(BMessage* message)
 					// a disc that has just arrived, not one looked at again
 					if (fDiscInserted && disc->id != fDisc.id) {
 						_PauseAutoRip();
-						fAutoGeneration = fSettings.ripWhenInserted ? fScanGeneration : 0;
+						fAutoGeneration = _AutoRipAllowed() ? fScanGeneration : 0;
 						fPreferredAnswered = false;
 					}
 					fDiscInserted = false;
@@ -1103,6 +1332,8 @@ MainWindow::MessageReceived(BMessage* message)
 					fCovers.clear();
 					_ShowMatch(0);
 					fStatus->SetText(B_TRANSLATE("Looking up the disc" B_UTF8_ELLIPSIS));
+					_OfferMerge();
+					_ShowRecordBanner();
 				}
 			}
 			delete disc;
@@ -1159,12 +1390,12 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgUserGuide:
-			if (!fGuideWindow.IsValid()) {
+			if (!fShared.guide.IsValid()) {
 				UserGuideWindow* window = new UserGuideWindow();
-				fGuideWindow = BMessenger(window);
+				fShared.guide = BMessenger(window);
 				window->Show();
 			}
-			fGuideWindow.SendMessage(kMsgGuideShow);
+			fShared.guide.SendMessage(kMsgGuideShow);
 			break;
 
 		case kMsgPreferences:
@@ -1192,11 +1423,21 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgFirstRun:
 		case kMsgSetup:
 		{
-			if (fSetupWindow.IsValid())
-				fSetupWindow.SendMessage(B_QUIT_REQUESTED);
-			SetupWindow* window = new SetupWindow(BMessenger(this));
-			fSetupWindow = BMessenger(window);
+			if (fShared.setup.IsValid())
+				fShared.setup.SendMessage(B_QUIT_REQUESTED);
+			SetupWindow* window = new SetupWindow(fShared.window);
+			fShared.setup = BMessenger(window);
 			window->Show();
+			break;
+		}
+
+		case kMsgCoverSizes:
+		{
+			// the Artwork tab
+			_ShowPreferences();
+			BMessage show(kMsgPrefsShow);
+			show.AddInt32("tab", 3);
+			fShared.preferences.SendMessage(&show);
 			break;
 		}
 
@@ -1205,15 +1446,15 @@ MainWindow::MessageReceived(BMessage* message)
 			_ShowPreferences();
 			BMessage show(kMsgPrefsShow);
 			show.AddInt32("tab", message->GetInt32("tab", 0));
-			fPreferencesWindow.SendMessage(&show);
+			fShared.preferences.SendMessage(&show);
 			break;
 		}
 
 		case kMsgPrefsBuilt:
-			message->FindMessenger("window", &fPreferencesWindow);
-			fPreferencesBuilding = false;
-			if (fPreferencesWanted) {
-				fPreferencesWanted = false;
+			message->FindMessenger("window", &fShared.preferences);
+			fShared.preferencesBuilding = false;
+			if (fShared.preferencesWanted) {
+				fShared.preferencesWanted = false;
 				_ShowPreferences();
 			}
 			break;
@@ -1393,6 +1634,178 @@ MainWindow::MessageReceived(BMessage* message)
 			}
 			break;
 
+		case kMsgArtistSettled:
+			_ApplyArtistChange();
+			break;
+
+		case kMsgSubstitute:
+		{
+			const int32 index = message->GetInt32("index", -1);
+			if (fRipThread >= 0 || index < 0 || index >= (int32)fAlbum.tracks.size())
+				break;
+			const Track& track = fAlbum.tracks[index];
+			if (track.recordingID.IsEmpty()) {
+				(new BAlert("substitute", B_TRANSLATE("MusicBrainz doesn't say which recording "
+					"this track is, so there's nothing to look for in your library."),
+					B_TRANSLATE("OK")))->Go(NULL);
+				break;
+			}
+			const std::vector<SubstituteSource> sources = FindSubstituteSources(
+				track.recordingID, track.title, fAlbum.releaseID, fDisc.id);
+			if (sources.empty()) {
+				// not ripped yet: say where it is, so that disc can be ripped
+				struct Ask {
+					BMessenger	target;
+					BString		recordingID;
+					BString		title;
+				};
+				StartThread([](void* data) -> int32 {
+					Ask* ask = static_cast<Ask*>(data);
+					std::vector<BString> releases;
+					BMessage found('sbRl');
+					found.AddString("title", ask->title);
+					if (FindReleasesOfRecording(ask->recordingID, releases) == B_OK) {
+						for (const BString& release : releases)
+							found.AddString("release", release);
+					}
+					ask->target.SendMessage(&found);
+					delete ask;
+					return 0;
+				}, "releases of a recording", new Ask{ BMessenger(this), track.recordingID,
+					track.title });
+				fStatus->SetFont(be_plain_font);
+				fStatus->SetText(B_TRANSLATE("Looking for other releases of this recording"
+					B_UTF8_ELLIPSIS));
+				break;
+			}
+			const SubstituteSource& best = sources[0];
+			fSubIndex = index;
+			fSubPath = best.path;
+			fSubDescription = best.album;
+			fSubDescription << ", " << B_TRANSLATE("verified by ") << best.vouchedBy;
+			BString text;
+			text.SetToFormat(B_TRANSLATE("%s is also on %s, which you have ripped. That copy "
+				"verified (%s, %d). It is the same recording, but may be a different master "
+				"or length, so it isn't this release's own audio.\n\nReplace this track's "
+				"files with it? The new files get this album's tags and are marked "
+				"\"Substituted\"."), track.title.String(), best.album.String(),
+				best.vouchedBy.String(), (int)best.confidence);
+			BAlert* alert = new BAlert("substitute", text, B_TRANSLATE("Cancel"),
+				B_TRANSLATE("Replace"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetShortcut(0, B_ESCAPE);
+			alert->Go(new BInvoker(new BMessage(kMsgSubstituteAnswer), BMessenger(this)));
+			break;
+		}
+
+		case kMsgSubstituteAnswer:
+			if (message->GetInt32("which", 0) == 1)
+				_StartSubstitute();
+			break;
+
+		case kMsgSubstituteReleases:
+		{
+			BString text;
+			const BString title = message->GetString("title", "");
+			BString release;
+			if (message->FindString("release", &release) != B_OK) {
+				text.SetToFormat(B_TRANSLATE("%s isn't in your library from another release, "
+					"and MusicBrainz lists no other."), title.String());
+			} else {
+				text.SetToFormat(B_TRANSLATE("%s isn't in your library from another release. "
+					"It is on:"), title.String());
+				for (int32 i = 0; message->FindString("release", i, &release) == B_OK && i < 8;
+						i++)
+					text << "\n  " << release;
+				text << "\n\n" << B_TRANSLATE("Rip one of those discs, then try again.");
+			}
+			fStatus->SetText("");
+			(new BAlert("substitute", text, B_TRANSLATE("OK")))->Go(NULL);
+			break;
+		}
+
+		case kMsgBannerTry:
+		{
+			std::set<int32> indices;
+			for (const TrackRecord& record : fBannerRecords) {
+				for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
+					if (fAlbum.tracks[t].number == record.trackNumber)
+						indices.insert(t);
+				}
+			}
+			_HideRecordBanner();
+			if (indices.empty() || fRipThread >= 0)
+				break;
+			std::vector<bool> chosen(fAlbum.tracks.size(), false);
+			for (int32 index : indices)
+				chosen[index] = true;
+			_ChooseTracks(chosen, false);
+			fAgain = indices;
+			fRecoverNext = true;
+			PostMessage(kMsgRipAgain);
+			break;
+		}
+
+		case kMsgBannerCopy:
+		{
+			// another physical disc: its damage is its own, but what the others read still counts
+			for (TrackRecord record : fBannerRecords) {
+				record.copy++;
+				record.updated = time(NULL);
+				SaveRecord(record);
+			}
+			_HideRecordBanner();
+			fStatus->SetFont(be_plain_font);
+			fStatus->SetText(B_TRANSLATE("Noted as another copy. Rip it as usual: if a track still "
+				"doesn't verify, what the other drives read is combined with this."));
+			break;
+		}
+
+		case kMsgBannerLater:
+			_HideRecordBanner();
+			break;
+
+		case kMsgBannerForget:
+		{
+			BAlert* alert = new BAlert("forget", B_TRANSLATE("Forget what was learned about "
+				"these tracks? The ripped files are not touched."), B_TRANSLATE("Cancel"),
+				B_TRANSLATE("Forget"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetShortcut(0, B_ESCAPE);
+			if (alert->Go() == 1) {
+				for (const TrackRecord& record : fBannerRecords)
+					RemoveRecord(record.discID, record.trackNumber);
+				_HideRecordBanner();
+			}
+			break;
+		}
+
+		case kMsgOffsetAnswer:
+			if (message->GetInt32("which", 0) == 1 && !fDriveModel.IsEmpty()) {
+				BMessage offset(kMsgDriveOffset);
+				offset.AddString("drive", fDriveModel);
+				offset.AddInt32("offset", fRipOffset + fOffsetHint);
+				offset.AddString("source", "from AccurateRip's records for this disc");
+				fShared.window.SendMessage(&offset);
+			}
+			break;
+
+		case kMsgMergeAnswer:
+			fMergeAsking = false;
+			if (message->GetInt32("which", 0) == 1 && !fMergeIndices.empty()) {
+				// only these tracks are read, and the list shows it
+				std::vector<bool> chosen(fAlbum.tracks.size(), false);
+				for (int32 index : fMergeIndices)
+					chosen[index] = true;
+				_ChooseTracks(chosen, false);
+				fAgain = fMergeIndices;
+				fRecoverNext = true;
+				PostMessage(kMsgRipAgain);
+			}
+			break;
+
+		case kMsgRipAlertAnswer:
+			_RipAlertAnswered(message->GetInt32("which", 0));
+			break;
+
 		case kMsgTrackSelected:
 			_ShowTrack();
 			_UpdatePreview();
@@ -1432,11 +1845,8 @@ MainWindow::MessageReceived(BMessage* message)
 			if (fRipThread < 0)
 				_ForgetDone();
 			int32 index = _SelectedTrack();
-			if (index >= 0 && fRipThread < 0) {
-				fAlbum.tracks[index].selected = !fAlbum.tracks[index].selected;
-				_UpdateRow(index);
-				_UpdateControls();
-			}
+			if (index >= 0 && fRipThread < 0)
+				_ClickTrack(index, 0);
 			break;
 		}
 
@@ -1448,12 +1858,46 @@ MainWindow::MessageReceived(BMessage* message)
 				break;
 			for (size_t i = 0; i < fRows.size(); i++) {
 				if (fRows[i] == row) {
-					fAlbum.tracks[i].selected = !fAlbum.tracks[i].selected;
-					_UpdateRow(i);
-					_UpdateControls();
+					_ClickTrack(i, message->GetInt32("modifiers", 0));
 					break;
 				}
 			}
+			break;
+		}
+
+		case kMsgTrackOnly:
+		case kMsgTrackAllBut:
+		{
+			if (fRipThread >= 0)
+				break;
+			_ForgetDone();
+			const int32 index = message->GetInt32("index", -1);
+			std::vector<bool> chosen(fAlbum.tracks.size(), message->what == kMsgTrackAllBut);
+			if (index < 0 || index >= (int32)chosen.size())
+				break;
+			chosen[index] = message->what == kMsgTrackOnly;
+			// all but the only track is nothing, which is the default
+			_ChooseTracks(chosen, fAlbum.tracks.size() == 1 && message->what == kMsgTrackAllBut);
+			break;
+		}
+
+		case kMsgSelectAllTracks:
+			SelectAllTracks();
+			break;
+
+		case kMsgRecoverTrack:
+		{
+			// read it again and again, together with what other drives saw of it
+			const int32 index = message->GetInt32("index", -1);
+			if (fRipThread >= 0 || index < 0 || index >= (int32)fAlbum.tracks.size())
+				break;
+			std::vector<bool> chosen(fAlbum.tracks.size(), false);
+			chosen[index] = true;
+			_ChooseTracks(chosen, false);
+			fAgain.clear();
+			fAgain.insert(index);
+			fRecoverNext = true;
+			PostMessage(kMsgRipAgain);
 			break;
 		}
 
@@ -1532,11 +1976,18 @@ MainWindow::MessageReceived(BMessage* message)
 				fStatuses[index] = message->GetString("status", "");
 				_UpdateRow(index);
 				fProgress->SetTo(message->GetFloat("done", 0));
-				fStatus->SetText(message->GetString("summary", ""));
+				fLastProgress = system_time();
+				fStalled = false;
+				fLastSummary = message->GetString("summary", "");
+				fStatus->SetText(fLastSummary);
+				fStatus->SetToolTip((const char*)NULL);
 				fReadSpeed = message->GetDouble("read speed", 0);
 				fEncodeSpeed = message->GetDouble("encode speed", 0);
 				fEncodeFormat = message->GetInt32("encode format", -1);
 				fReadingNow = message->GetDouble("reading now", 0);
+				fReadPart = std::min(1.0f, std::max(0.0f, message->GetFloat("read part", 0)));
+				fReadingIndex = message->GetInt32("reading index", -1);
+				fReadingDone = message->GetBool("reading done", false);
 				fLatestEncode = message->GetDouble("latest encode", 0);
 				fLatestFormat = message->GetInt32("latest format", -1);
 				fActiveEncoders = message->GetInt32("active encoders", 0);
@@ -1570,16 +2021,49 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case kMsgTrayRefused:
+			fSettings.SetCanCloseTray(message->GetString("name", ""), false);
+			fCanClose = false;
+			_SaveSettings();
+			_UpdateControls();
+			break;
+
+		case kMsgDriveName:
+		{
+			BString drive = message->GetString("drive", "");
+			BString label = message->GetString("label", "");
+			fSettings.driveNames.RemoveName(drive.String());
+			if (!label.IsEmpty())
+				fSettings.driveNames.AddString(drive.String(), label);
+			_SaveSettings();
+			break;
+		}
+
+		case kMsgDriveSpeed:
+		{
+			BString drive = message->GetString("drive", "");
+			fSettings.SetSpeed(drive, message->GetInt32("speed", 0));
+			BString calibration;
+			if (message->FindString("calibration", &calibration) == B_OK) {
+				fSettings.driveCalibration.RemoveName(drive.String());
+				fSettings.driveCalibration.AddString(drive.String(), calibration);
+			}
+			_SaveSettings();
+			break;
+		}
+
 		case kMsgDriveOptions:
 		{
 			BString drive = message->GetString("drive", "");
 			if (!drive.IsEmpty()) {
 				fSettings.SetWarmUp(drive, message->GetBool("warm up", false));
+				bool eject;
+				if (message->FindBool("eject", &eject) == B_OK) {
+					fSettings.SetEject(drive, eject);
+					if (drive == fDriveModel)
+						fEject->SetValue(eject);
+				}
 			}
-			bool careful = message->GetBool("careful", false);
-			fCareful->SetValue(careful ? B_CONTROL_ON : B_CONTROL_OFF);
-			fCarefulForNow = false;
-			fSettings.carefulRead = careful;
 			_SaveSettings();
 			break;
 		}
@@ -1653,6 +2137,8 @@ MainWindow::MessageReceived(BMessage* message)
 			if (message->FindBool("careful", &value) == B_OK) {
 				fCareful->SetValue(value);
 				fCarefulForNow = false;
+				fSettings.carefulRead = value;
+				_SaveSettings();
 			}
 			if (message->FindBool("eject", &value) == B_OK)
 				fEject->SetValue(value);
@@ -1676,6 +2162,8 @@ MainWindow::MessageReceived(BMessage* message)
 				fSettings.checkCTDB = value;
 			if (message->FindBool("ctdb repair", &value) == B_OK)
 				fSettings.repairCTDB = value;
+			if (message->FindBool("recheck unverified", &value) == B_OK)
+				fSettings.recheckUnverified = value;
 			if (message->FindBool("save cover", &value) == B_OK)
 				fSettings.saveCover = value;
 			if (message->FindBool("lossy on", &value) == B_OK)
@@ -1769,11 +2257,16 @@ MainWindow::MessageReceived(BMessage* message)
 		case B_SET_PROPERTY:
 		case B_EXECUTE_PROPERTY:
 			if (!_HandleScript(message))
-				BWindow::MessageReceived(message);
+				BView::MessageReceived(message);
 			break;
 
 		case kMsgPrefsCTDBRepair:
 			fSettings.repairCTDB = message->GetInt32("be:value", 0) != 0;
+			_SaveSettings();
+			break;
+
+		case kMsgPrefsRecheck:
+			fSettings.recheckUnverified = message->GetInt32("be:value", 0) != 0;
 			_SaveSettings();
 			break;
 
@@ -1806,7 +2299,47 @@ MainWindow::MessageReceived(BMessage* message)
 				fStatus->SetText(text);
 				// the disc may have been unmounted before ejecting failed
 				_Scan();
+			} else {
+				// the tray is out now; the window finds out for itself a little later
+				fTray = TRAY_OPENED;
+				_UpdateControls();
 			}
+			break;
+		}
+
+		case kMsgTestSpots:
+		{
+			if (fRipThread >= 0 || fDisc.device.IsEmpty() || !ClaimDrive(fDisc.device))
+				break;
+			struct Test {
+				BMessenger	target;
+				BString		device, drive, id;
+			};
+			fStatus->SetFont(be_plain_font);
+			fStatus->SetText(B_TRANSLATE("Reading this disc's trouble spots" B_UTF8_ELLIPSIS));
+			StartThread([](void* data) -> int32 {
+				Test* test = static_cast<Test*>(data);
+				bool tested = false;
+				BString text = TestTroubleSpots(test->device, test->drive, test->id, tested);
+				ReleaseDrive(test->device);
+				BMessage done('tsDn');
+				done.AddString("text", text);
+				test->target.SendMessage(&done);
+				delete test;
+				return 0;
+			}, "test trouble spots", new Test{ BMessenger(this), fDisc.device,
+				fDisc.driveName, fDisc.id });
+			break;
+		}
+
+		case kMsgTestSpotsDone:
+		{
+			fStatus->SetText("");
+			BString text = message->GetString("text", "");
+			if (text.IsEmpty())
+				text = B_TRANSLATE("No track of this disc is waiting to be verified, so there "
+					"are no trouble spots to read.");
+			(new BAlert("spots", text, B_TRANSLATE("OK")))->Go(NULL);
 			break;
 		}
 
@@ -1823,12 +2356,23 @@ MainWindow::MessageReceived(BMessage* message)
 			_StartRip();
 			// whether or not it started, the next Rip is an ordinary one
 			fAgain.clear();
+			fRecoverNext = false;
 			break;
 
 		case kMsgClock:
 			if (fRipThread >= 0) {
 				fRipTime = system_time() - fRipStarted;
 				_ShowStats();
+				// nothing has moved for a minute and a half: say so, and that Stop is there
+				const bigtime_t quiet = system_time() - fLastProgress;
+				if (quiet > 90000000 && !fCancel) {
+					fStalled = true;
+					BString text;
+					text.SetToFormat(B_TRANSLATE("Nothing has happened for %d minutes: the drive "
+						"may have stopped responding. Stop ends the rip."), (int)(quiet / 60000000));
+					fStatus->SetFont(be_plain_font);
+					fStatus->SetText(text);
+				}
 			}
 			break;
 
@@ -1841,13 +2385,13 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		default:
-			BWindow::MessageReceived(message);
+			BView::MessageReceived(message);
 	}
 }
 
 
 bool
-MainWindow::QuitRequested()
+DiscPanel::PrepareToQuit()
 {
 	if (fRipThread >= 0) {
 		BAlert* alert = new BAlert("quit",
@@ -1860,8 +2404,8 @@ MainWindow::QuitRequested()
 		status_t result;
 		wait_for_thread(fRipThread, &result);
 	}
-	ForgetRetainedEncodes();
-	fSettings.frame = Frame();
+	ForgetRetainedEncodes(fDisc.device);
+	fSettings.frame = Window()->Frame();
 	_SaveSettings();
 	fTrackWindow->Dismiss();
 	return true;
@@ -1869,7 +2413,7 @@ MainWindow::QuitRequested()
 
 
 void
-MainWindow::_ShowAbout()
+DiscPanel::_ShowAbout()
 {
 	BAboutWindow* about = new BAboutWindow(B_TRANSLATE_SYSTEM_NAME("CD Masher"),
 		"application/x-vnd.OJDorson-CDMasher");
@@ -1908,7 +2452,7 @@ MainWindow::_ShowAbout()
 // Any click or key press in the window means someone is looking, so the disc
 // waits for them.
 void
-MainWindow::DispatchMessage(BMessage* message, BHandler* target)
+DiscPanel::NoteActivity(BMessage* message)
 {
 	if ((message->what == B_MOUSE_DOWN || message->what == B_KEY_DOWN)
 		&& (fAutoGeneration != 0 || fCountdownClock != NULL)) {
@@ -1917,14 +2461,13 @@ MainWindow::DispatchMessage(BMessage* message, BHandler* target)
 		if (counting)
 			fStatus->SetText(B_TRANSLATE("Automatic rip paused. Click Rip when you're ready."));
 	}
-	BWindow::DispatchMessage(message, target);
 }
 
 
 void
-MainWindow::_StartCountdown()
+DiscPanel::_StartCountdown()
 {
-	if (!fSettings.ripWhenInserted || fRipThread >= 0 || fAlbum.tracks.empty() || fEdited
+	if (!_AutoRipAllowed() || fRipThread >= 0 || fAlbum.tracks.empty() || fEdited
 		|| fSourcePicked)
 		return;
 	// without a match the files would be badly named
@@ -1943,7 +2486,7 @@ MainWindow::_StartCountdown()
 
 
 void
-MainWindow::_CountDown()
+DiscPanel::_CountDown()
 {
 	if (fCountdownClock == NULL)
 		return;
@@ -1974,7 +2517,7 @@ MainWindow::_CountDown()
 
 
 void
-MainWindow::_PauseAutoRip()
+DiscPanel::_PauseAutoRip()
 {
 	fAutoGeneration = 0;
 	delete fCountdownClock;
@@ -1983,18 +2526,197 @@ MainWindow::_PauseAutoRip()
 
 
 void
-MainWindow::_SpinUp()
+DiscPanel::_SpinUp()
 {
 	if (fRipThread < 0 && !fDisc.device.IsEmpty())
 		StartThread(SpinUpThread, "spin up", new BString(fDisc.device));
 }
 
 
-void
-MainWindow::_Eject()
+// ---- one rip at a time per controller that holds the music disk
+//
+// Haiku's AHCI driver lets a controller have a single command in flight, so two drives reading
+// on the controller that also holds the disk the files are saved to can starve that disk of
+// writes: every encode waits on it and nothing finishes. Rips whose drive shares a controller
+// with an output disk therefore take turns; others run together.
+
+static std::mutex sBusLock;
+static std::map<int, BString> sBusOwner;
+
+
+// "/dev/disk/scsi/0/2/0/raw" or "/dev/disk/scsi/0/0/0/0" is on bus 0; anything else on none
+static int
+BusOf(const BString& path)
 {
-	if (fRipThread >= 0 || fDisc.id.IsEmpty())
+	int32 at = path.FindFirst("/scsi/");
+	if (at < 0)
+		return -1;
+	return atoi(path.String() + at + 6);
+}
+
+
+bool
+ControllerHeldByRip(const BString& device)
+{
+	const int bus = BusOf(device);
+	if (bus < 0)
+		return false;
+	std::lock_guard<std::mutex> lock(sBusLock);
+	auto owner = sBusOwner.find(bus);
+	return owner != sBusOwner.end() && owner->second != device;
+}
+
+
+static bool
+TakeBus(int bus, const BString& device)
+{
+	std::lock_guard<std::mutex> lock(sBusLock);
+	auto owner = sBusOwner.find(bus);
+	if (owner != sBusOwner.end() && owner->second != device)
+		return false;
+	sBusOwner[bus] = device;
+	return true;
+}
+
+
+static void
+FreeBus(int bus, const BString& device)
+{
+	std::lock_guard<std::mutex> lock(sBusLock);
+	auto owner = sBusOwner.find(bus);
+	if (owner != sBusOwner.end() && owner->second == device)
+		sBusOwner.erase(owner);
+}
+
+
+struct TrayRequest {
+	BString		device;
+	BString		name;
+	BMessenger	target;
+	bool		close;
+	bool		mount;		// the disc is in but Haiku hasn't mounted it
+	bool		canClose;
+};
+
+
+static int32
+TrayThread(void* data)
+{
+	TrayRequest* request = static_cast<TrayRequest*>(data);
+	if (request->mount) {
+		MountAudioCD();
+		bool mounted = false;
+		for (const auto& disc : MountedDiscs())
+			mounted = mounted || disc.first == request->device;
+		// Haiku can lose track of a disc; taking it out and back in makes it look again
+		if (!mounted && request->canClose) {
+			OpenTray(request->device.String());
+			snooze(6000000);
+			if (LoadTray(request->device.String()) == B_OK) {
+				for (int tries = 0; tries < 20 && !DriveHasMedia(request->device.String());
+						tries++)
+					snooze(2000000);
+				MountAudioCD();
+			}
+		}
+	} else if (request->close) {
+		status_t status = LoadTray(request->device.String());
+		if (status == B_NOT_SUPPORTED) {
+			BMessage refused(kMsgTrayRefused);
+			refused.AddString("name", request->name);
+			request->target.SendMessage(&refused);
+		} else if (status == B_OK) {
+			for (int tries = 0; tries < 20 && !DriveHasMedia(request->device.String()); tries++)
+				snooze(2000000);
+			MountAudioCD();
+		}
+	} else
+		OpenTray(request->device.String());
+	request->target.SendMessage(kMsgSyncPanels);
+	delete request;
+	return 0;
+}
+
+
+// What an empty tab says, by what its drive is holding.
+const char*
+DiscPanel::_EmptyText() const
+{
+	if (fTray == TRAY_HAS_DISC)
+		return B_TRANSLATE("A disc is in the drive but Haiku hasn't mounted it. Click Mount.");
+	if (fTray == TRAY_OPENED)
+		return B_TRANSLATE("The tray is open.");
+	return B_TRANSLATE("Insert an audio CD.");
+}
+
+
+void
+DiscPanel::SetDriveState(const BString& name, TrayCondition tray, bool canClose)
+{
+	bool changed = name != fDriveModel || tray != fTray || canClose != fCanClose;
+	fDriveModel = name;
+	fTray = tray;
+	fCanClose = canClose;
+	if (changed) {
+		fEject->SetValue(fSettings.EjectFor(fDriveModel));
+		_UpdateControls();
+		if (fAlbum.tracks.empty() && fRipThread < 0 && fEjectedOutcome.IsEmpty()) {
+			fStatus->SetFont(be_plain_font);
+			fStatus->SetText(_EmptyText());
+		}
+	}
+}
+
+
+void
+DiscPanel::ToggleAutoRip()
+{
+	fAutoRip->SetValue(fAutoRip->Value() == B_CONTROL_ON ? B_CONTROL_OFF : B_CONTROL_ON);
+	_SaveSettings();
+}
+
+
+void
+DiscPanel::ToggleEject()
+{
+	fEject->SetValue(fEject->Value() == B_CONTROL_ON ? B_CONTROL_OFF : B_CONTROL_ON);
+	_SaveSettings();
+}
+
+
+bool
+DiscPanel::AutoRipOn() const
+{
+	return fAutoRip->Value() == B_CONTROL_ON;
+}
+
+
+bool
+DiscPanel::EjectOn() const
+{
+	return fEject->Value() == B_CONTROL_ON;
+}
+
+
+// Eject, or with nothing in the drive, open or close its tray.
+void
+DiscPanel::_Eject()
+{
+	if (fRipThread >= 0)
 		return;
+	if (fDisc.id.IsEmpty()) {
+		if (fDriveChoice.IsEmpty())
+			return;
+		bool close = fTray == TRAY_OPENED && fCanClose;
+		bool mount = fTray == TRAY_HAS_DISC;
+		fStatus->SetFont(be_plain_font);
+		fStatus->SetText(mount ? B_TRANSLATE("Mounting the disc" B_UTF8_ELLIPSIS)
+			: close ? B_TRANSLATE("Closing the tray" B_UTF8_ELLIPSIS)
+			: B_TRANSLATE("Opening the tray" B_UTF8_ELLIPSIS));
+		StartThread(TrayThread, "tray", new TrayRequest{ fDriveChoice, fDriveModel,
+			BMessenger(this), close, mount, fCanClose });
+		return;
+	}
 	_PauseAutoRip();
 	fEjectedOutcome = "";
 	fStatus->SetFont(be_plain_font);
@@ -2004,29 +2726,56 @@ MainWindow::_Eject()
 }
 
 
-void
-MainWindow::_Scan()
+// With a drive chosen, discs coming and going in the others change nothing.
+bool
+DiscPanel::_AffectsChosenDrive(BMessage* message, int32 opcode)
 {
+	if (fDriveChoice.IsEmpty())
+		return true;
+	dev_t volume = message->GetInt32(opcode == B_DEVICE_MOUNTED ? "new device" : "device", -1);
+	fs_info info;
+	return volume < 0 || fs_stat_dev(volume, &info) != B_OK
+		|| fDriveChoice == info.device_name;
+}
+
+
+void
+DiscPanel::_Scan()
+{
+
 	if (fEjectedOutcome.IsEmpty())
 		fStatus->SetText(B_TRANSLATE("Reading the disc" B_UTF8_ELLIPSIS));
 	fEdited = false;
 	BString email;
 	if (fSettings.useGnudb && ValidEmail(fSettings.gnudbEmail))
 		email = fSettings.gnudbEmail;
-	ScanRequest* request = new ScanRequest{ BMessenger(this), ++fScanGeneration, email,
+	static bool sMounted = false;
+	bool mount = !sMounted;
+	sMounted = true;
+	ScanRequest* request = new ScanRequest{ BMessenger(this), ++fScanGeneration, fDriveChoice, email,
 		fSettings.useMusicBrainz, fSettings.useCDText,
-		fSettings.useDiscogsInfo && DiscogsReady() };
+		fSettings.useDiscogsInfo && DiscogsReady(), mount };
 	StartThread(ScanThread, "disc scan", request);
 	_UpdateControls();
 }
 
 
 void
-MainWindow::_ClearDisc(const char* status)
+DiscPanel::StartQueuedRip()
 {
+	if (fQueuedRip && fRipThread < 0 && !fAlbum.tracks.empty())
+		_StartRip();
+}
+
+
+void
+DiscPanel::_ClearDisc(const char* status)
+{
+	fQueuedRip = false;
+	_HideRecordBanner();
 	fDisc = Disc();
 	fDriveName = "";
-	TraySetDisc(false, "", "");
+	TraySetDisc(this, false, "", "");
 	bool ejected = !fEjectedOutcome.IsEmpty();
 	if (!ejected) {
 		fRipDone = false;
@@ -2070,7 +2819,7 @@ MainWindow::_ClearDisc(const char* status)
 
 // The preferred source if it has anything, or else the first that does.
 int32
-MainWindow::_BestSource() const
+DiscPanel::_BestSource() const
 {
 	int32 preferred = fSettings.preferredSource;
 	if (preferred >= 0 && preferred < SOURCE_COUNT && !fSources[preferred].empty()
@@ -2085,7 +2834,7 @@ MainWindow::_BestSource() const
 
 
 void
-MainWindow::_ShowSource(int32 source)
+DiscPanel::_ShowSource(int32 source)
 {
 	fSource = source;
 	fMatches = fSources[source];
@@ -2096,7 +2845,7 @@ MainWindow::_ShowSource(int32 source)
 
 // whether the preferences have this source turned on
 bool
-MainWindow::_SourceOn(int32 source) const
+DiscPanel::_SourceOn(int32 source) const
 {
 	switch (source) {
 		case SOURCE_MUSICBRAINZ:
@@ -2115,7 +2864,7 @@ MainWindow::_SourceOn(int32 source) const
 
 // The menu lists the sources that are turned on, and the one being shown.
 void
-MainWindow::_UpdateSources()
+DiscPanel::_UpdateSources()
 {
 	BMenu* menu = fSourceMenu->Menu();
 	menu->RemoveItems(0, menu->CountItems(), true);
@@ -2140,7 +2889,7 @@ MainWindow::_UpdateSources()
 
 
 void
-MainWindow::_SourceArrived(BMessage* message)
+DiscPanel::_SourceArrived(BMessage* message)
 {
 	std::vector<Album>* found = NULL;
 	if (message->FindPointer("releases", (void**)&found) != B_OK)
@@ -2163,8 +2912,8 @@ MainWindow::_SourceArrived(BMessage* message)
 			fStatus->SetText(status == B_ENTRY_NOT_FOUND
 				? B_TRANSLATE("gnudb has no match.")
 				: status == B_NOT_ALLOWED
-					? B_TRANSLATE("gnudb turned the request down. Check your email in "
-						"Preferences.")
+					? B_TRANSLATE("gnudb turned the request down: it doesn't know this "
+						"version of CD Masher yet.")
 					: B_TRANSLATE("Couldn't reach gnudb."));
 		}
 		_StartCountdownIfSettled();
@@ -2240,7 +2989,7 @@ MainWindow::_SourceArrived(BMessage* message)
 // preferred source has found something, or it has found nothing and another
 // source has. Slower sources carry on without holding it up.
 void
-MainWindow::_StartCountdownIfSettled()
+DiscPanel::_StartCountdownIfSettled()
 {
 	if (fAutoGeneration != fScanGeneration || !fPreferredAnswered)
 		return;
@@ -2256,7 +3005,7 @@ MainWindow::_StartCountdownIfSettled()
 
 
 void
-MainWindow::_ShowMatch(int32 index)
+DiscPanel::_ShowMatch(int32 index)
 {
 	std::vector<bool> selected;
 	for (const Track& track : fAlbum.tracks)
@@ -2269,12 +3018,16 @@ MainWindow::_ShowMatch(int32 index)
 	if (sameDisc) {
 		for (size_t i = 0; i < selected.size(); i++)
 			fAlbum.tracks[i].selected = selected[i];
+	} else {
+		fByDefault = true;
+		fAnchor = -1;
 	}
 	fEdited = false;
+	fArtistAnchor = "";
 
 	fArtist->SetText(fAlbum.artist);
 	fTitle->SetText(fAlbum.title);
-	TraySetDisc(!fDisc.id.IsEmpty(), fAlbum.artist, fAlbum.title);
+	TraySetDisc(this, !fDisc.id.IsEmpty(), fAlbum.artist, fAlbum.title);
 	fYear->SetText(fAlbum.year);
 	fReleased->SetText(fAlbum.releaseDate);
 	fGenre->SetText(fAlbum.genre);
@@ -2307,7 +3060,7 @@ MainWindow::_ShowMatch(int32 index)
 
 
 void
-MainWindow::_SwitchMatch(int32 step)
+DiscPanel::_SwitchMatch(int32 step)
 {
 	int32 count = fMatches.size();
 	if (count < 2 || fRipThread >= 0)
@@ -2331,8 +3084,45 @@ MainWindow::_SwitchMatch(int32 step)
 }
 
 
+// When the album artist is changed, the old name is replaced by the new one inside each track's
+// artist, so "Name feat. Someone" becomes "New Name feat. Someone" and nothing else changes.
+void
+DiscPanel::_ApplyArtistChange()
+{
+	delete fArtistTimer;
+	fArtistTimer = NULL;
+	BString from(fArtistAnchor);
+	fArtistAnchor = "";
+	const BString& to = fAlbum.artist;
+	if (from.IsEmpty() || to.IsEmpty() || from == to || fRipThread >= 0 || fMatch < 0)
+		return;
+	int32 changed = 0;
+	for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
+		BString artist(fAlbum.tracks[i].artist);
+		// one that already says the new name (it may contain the old one) stays as it is
+		if (artist.FindFirst(from) < 0 || artist.FindFirst(to) >= 0)
+			continue;
+		artist.ReplaceAll(from, to);
+		fAlbum.tracks[i].artist = artist;
+		if (i < fMatches[fMatch].tracks.size())
+			fMatches[fMatch].tracks[i].artist = artist;
+		changed++;
+		if (i < fRows.size())
+			_UpdateRow(i);
+	}
+	if (changed > 0) {
+		BString text;
+		text.SetToFormat(B_TRANSLATE("The artist changed on %d tracks too."), (int)changed);
+		fStatus->SetFont(be_plain_font);
+		fStatus->SetText(text);
+		_ShowTrack();
+		_UpdatePreview();
+	}
+}
+
+
 bool
-MainWindow::_ReadFields()
+DiscPanel::_ReadFields()
 {
 	if (fMatch < 0)
 		return false;
@@ -2344,7 +3134,18 @@ MainWindow::_ReadFields()
 			changed = true;
 		}
 	};
-	text(fAlbum.artist, fArtist);
+	{
+		BString before(fAlbum.artist);
+		text(fAlbum.artist, fArtist);
+		if (fAlbum.artist != before) {
+			// the first name of this run of edits is what the tracks' artists are changed from
+			if (fArtistAnchor.IsEmpty())
+				fArtistAnchor = before;
+			BMessage settled(kMsgArtistSettled);
+			delete fArtistTimer;
+			fArtistTimer = new BMessageRunner(BMessenger(this), &settled, 1500000, 1);
+		}
+	}
 	text(fAlbum.title, fTitle);
 	text(fAlbum.year, fYear);
 	text(fAlbum.releaseDate, fReleased);
@@ -2364,11 +3165,15 @@ MainWindow::_ReadFields()
 
 
 void
-MainWindow::_FillTracks()
+DiscPanel::_FillTracks()
 {
 	int32 current = _SelectedTrack();
 	fTracks->Clear();
 	fRows.clear();
+	if (fAlbum.tracks.empty())
+		fByDefault = true;
+	if (fCheckColumn != NULL)
+		fCheckColumn->SetByDefault(fByDefault);
 	for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
 		BRow* row = new BRow();
 		for (int32 column = kColumnRip; column <= kColumnISRC; column++)
@@ -2385,8 +3190,209 @@ MainWindow::_FillTracks()
 }
 
 
+// Prepares the other release's audio like kept audio, and encodes it as this track.
 void
-MainWindow::_UpdateRow(int32 index)
+DiscPanel::_StartSubstitute()
+{
+	if (fSubIndex < 0 || fSubIndex >= (int32)fAlbum.tracks.size() || fRipThread >= 0)
+		return;
+	std::vector<Format> formats;
+	for (int32 row = 0; row < kRows; row++) {
+		if (fEnabled[row]->Value() == B_CONTROL_ON)
+			formats.push_back(_RowFormat(row));
+	}
+	if (formats.empty()) {
+		(new BAlert("substitute", B_TRANSLATE("Choose a format to save in first."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	fStatus->SetFont(be_plain_font);
+	fStatus->SetText(B_TRANSLATE("Preparing the other release's audio" B_UTF8_ELLIPSIS));
+	BString wav(RetryWorkFolder());
+	wav << "/substitute-" << fAlbum.tracks[fSubIndex].number << ".wav";
+	RetryEntry base;
+	base.index = fSubIndex;
+	base.method = BString("substituted from ") << fSubDescription;
+	if (!PrepareSubstitute(fSubPath, wav, base, fCancel)) {
+		fStatus->SetText("");
+		(new BAlert("substitute", B_TRANSLATE("That file couldn't be read."),
+			B_TRANSLATE("OK")))->Go(NULL);
+		return;
+	}
+	fRetry.clear();
+	for (Format format : formats) {
+		RetryEntry entry = base;
+		entry.format = format;
+		fRetry.push_back(entry);
+	}
+	// the track is as long as the audio that stands in for it
+	fAlbum.tracks[fSubIndex].length = base.length * 1000000LL / (44100 * 4);
+	fRetrying = true;
+	_StartRip();
+	if (fRipThread < 0)
+		fRetrying = false;
+}
+
+
+void
+DiscPanel::_HideRecordBanner()
+{
+	fBannerRecords.clear();
+	if (fBanner != NULL && !fBanner->IsHidden())
+		fBanner->Hide();
+}
+
+
+// A disc that went in has tracks that never verified, and what its drives read of them is kept.
+void
+DiscPanel::_ShowRecordBanner()
+{
+	fBannerRecords.clear();
+	if (fBanner == NULL || fDisc.id.IsEmpty() || fRipThread >= 0)
+		return;
+	for (const Track& track : fAlbum.tracks) {
+		TrackRecord record;
+		if (LoadRecord(fDisc.id, track.number, record))
+			fBannerRecords.push_back(record);
+	}
+	if (fBannerRecords.empty()) {
+		_HideRecordBanner();
+		return;
+	}
+	const TrackRecord& first = fBannerRecords[0];
+	const int32 days = (time(NULL) - first.updated) / (24 * 60 * 60);
+	BString text;
+	if (fBannerRecords.size() == 1) {
+		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d drives tried, %d days ago)."),
+			first.title.String(), (int)first.drives.size(), (int)days);
+	} else {
+		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s."),
+			(int)fBannerRecords.size(), first.title.String());
+	}
+	fBannerText->SetText(text);
+	if (fBanner->IsHidden())
+		fBanner->Show();
+}
+
+
+// The disc being combined across drives has just arrived in another drive: offer its track.
+void
+DiscPanel::_OfferMerge()
+{
+	if (!fShared.merge.active || fRipThread >= 0 || fMergeAsking
+			|| fDisc.id != fShared.merge.discID || fDriveChoice == fShared.merge.origin
+			|| fDriveChoice.IsEmpty())
+		return;
+	fMergeIndices.clear();
+	BString names;
+	for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
+		if (fShared.merge.trackNumbers.count(fAlbum.tracks[i].number) == 0)
+			continue;
+		fMergeIndices.insert(i);
+		names << (names.IsEmpty() ? "" : ", ") << fAlbum.tracks[i].title;
+	}
+	if (fMergeIndices.empty())
+		return;
+	BString text;
+	text.SetToFormat(B_TRANSLATE("This is the disc whose doubtful tracks are being combined "
+		"across drives. %d drive(s) have read it so far. Read %s here too? Only that track is "
+		"read, and what the other drives saw is added to it."), (int)fShared.merge.drives,
+		names.String());
+	fMergeAsking = true;
+	BAlert* alert = new BAlert("merge", text, B_TRANSLATE("No"), B_TRANSLATE("Read it here"),
+		NULL, B_WIDTH_AS_USUAL, B_INFO_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	alert->Go(new BInvoker(new BMessage(kMsgMergeAnswer), BMessenger(this)));
+}
+
+
+// Shift extends from the last track clicked, Command or Control flips one track.
+void
+DiscPanel::_ClickTrack(int32 index, int modifiersNow)
+{
+	if (fRipThread >= 0)
+		return;
+	_ForgetDone();
+	std::vector<bool> chosen;
+	for (const Track& track : fAlbum.tracks)
+		chosen.push_back(track.selected);
+	bool byDefault = fByDefault;
+	const ClickKind kind = (modifiersNow & B_SHIFT_KEY) != 0 ? CLICK_RANGE
+		: (modifiersNow & (B_COMMAND_KEY | B_CONTROL_KEY)) != 0 ? CLICK_TOGGLE : CLICK_PLAIN;
+	ApplyTrackClick(chosen, byDefault, fAnchor, index, kind);
+	_ChooseTracks(chosen, byDefault);
+}
+
+
+void
+DiscPanel::_ChooseTracks(const std::vector<bool>& chosen, bool byDefault)
+{
+	fByDefault = byDefault;
+	if (fByDefault)
+		fAnchor = -1;
+	for (size_t i = 0; i < chosen.size() && i < fAlbum.tracks.size(); i++)
+		fAlbum.tracks[i].selected = chosen[i];
+	for (size_t i = 0; i < fRows.size(); i++)
+		_UpdateRow(i);
+	if (fCheckColumn != NULL)
+		fCheckColumn->SetByDefault(fByDefault);
+	fTracks->Invalidate();
+	_UpdateControls();
+}
+
+
+void
+DiscPanel::SelectAllTracks()
+{
+	if (fRipThread >= 0)
+		return;
+	_ForgetDone();
+	_ChooseTracks(std::vector<bool>(fAlbum.tracks.size(), true), false);
+}
+
+
+// The menu on a track: which tracks to rip.
+bool
+DiscPanel::TrackMenuAt(BPoint screen)
+{
+	if (fTracks == NULL || fTracks->IsHidden() || fRipThread >= 0 || fRows.empty())
+		return false;
+	BView* list = fTracks->ScrollView();
+	BPoint where = list->ConvertFromScreen(screen);
+	if (!list->Bounds().Contains(where))
+		return false;
+	int32 index = -1;
+	for (size_t i = 0; i < fRows.size(); i++) {
+		BRect rect;
+		if (fTracks->GetRowRect(fRows[i], &rect) && rect.Contains(where))
+			index = i;
+	}
+	if (index < 0)
+		return false;
+	BPopUpMenu* menu = new BPopUpMenu("track", false, false);
+	const int32 kinds[] = { kMsgTrackOnly, kMsgTrackAllBut, kMsgSelectAllTracks, 0,
+		kMsgRecoverTrack, kMsgSubstitute };
+	const char* labels[] = { B_TRANSLATE("Only this track"), B_TRANSLATE("All except this track"),
+		B_TRANSLATE("Select all tracks"), "", B_TRANSLATE("Recover this track"),
+		B_TRANSLATE("Use another release's copy" B_UTF8_ELLIPSIS) };
+	for (int k = 0; k < 6; k++) {
+		if (kinds[k] == 0) {
+			menu->AddSeparatorItem();
+			continue;
+		}
+		BMessage* message = new BMessage(kinds[k]);
+		message->AddInt32("index", index);
+		BMenuItem* item = new BMenuItem(labels[k], message);
+		item->SetTarget(this);
+		menu->AddItem(item);
+	}
+	menu->Go(screen, true, true, true);
+	return true;
+}
+
+
+void
+DiscPanel::_UpdateRow(int32 index)
 {
 	const Track& track = fAlbum.tracks[index];
 	BRow* row = fRows[index];
@@ -2410,7 +3416,7 @@ MainWindow::_UpdateRow(int32 index)
 
 
 int32
-MainWindow::_SelectedTrack() const
+DiscPanel::_SelectedTrack() const
 {
 	BRow* row = fTracks->CurrentSelection();
 	for (size_t i = 0; row != NULL && i < fRows.size(); i++) {
@@ -2422,13 +3428,13 @@ MainWindow::_SelectedTrack() const
 
 
 void
-MainWindow::_OpenTrackWindow()
+DiscPanel::_OpenTrackWindow()
 {
 	if (_SelectedTrack() < 0)
 		return;
 	if (fTrackWindow->IsHidden()) {
 		if (fTrackWindow->Frame().left < 1)
-			fTrackWindow->MoveTo(Frame().left + 60, Frame().top + 100);
+			fTrackWindow->MoveTo(Window()->Frame().left + 60, Window()->Frame().top + 100);
 		fTrackWindow->Show();
 	}
 	fTrackWindow->Activate();
@@ -2436,7 +3442,7 @@ MainWindow::_OpenTrackWindow()
 
 
 void
-MainWindow::_StepTrack(int32 step)
+DiscPanel::_StepTrack(int32 step)
 {
 	int32 index = _SelectedTrack() + step;
 	if (index < 0 || index >= (int32)fRows.size())
@@ -2448,7 +3454,7 @@ MainWindow::_StepTrack(int32 step)
 
 
 void
-MainWindow::_ShowTrack()
+DiscPanel::_ShowTrack()
 {
 	BAutolock trackLock(fTrackWindow);
 	int32 index = _SelectedTrack();
@@ -2476,7 +3482,7 @@ MainWindow::_ShowTrack()
 
 
 void
-MainWindow::_SelectCover(const BString& releaseID)
+DiscPanel::_SelectCover(const BString& releaseID)
 {
 	fCover = -1;
 	for (size_t i = 0; i < fCovers.size(); i++) {
@@ -2499,7 +3505,7 @@ MainWindow::_SelectCover(const BString& releaseID)
 
 
 void
-MainWindow::_StepCover(int32 step)
+DiscPanel::_StepCover(int32 step)
 {
 	int32 count = fCovers.size();
 	if (count == 0 || fRipThread >= 0)
@@ -2511,7 +3517,7 @@ MainWindow::_StepCover(int32 step)
 
 
 void
-MainWindow::_ShowCover(const BString& path)
+DiscPanel::_ShowCover(const BString& path)
 {
 	BBitmap* bitmap = path.IsEmpty() ? NULL : BTranslationUtils::GetBitmap(path.String());
 	BString info;
@@ -2552,7 +3558,7 @@ MainWindow::_ShowCover(const BString& path)
 // Every cover on offer, in the order set in Preferences: the shown album's own first
 // within its source, and the preferred source ahead of the others.
 void
-MainWindow::_RebuildCovers()
+DiscPanel::_RebuildCovers()
 {
 	std::vector<CoverEntry> groups[5];
 	for (const CoverEntry& entry : fCaaCovers) {
@@ -2597,7 +3603,7 @@ MainWindow::_RebuildCovers()
 // The cover follows the album-info match shown: its own picture if it has one, or else the
 // best from the preferred source. Only a pick made by hand stays until the match changes.
 void
-MainWindow::_ChooseDefaultCover()
+DiscPanel::_ChooseDefaultCover()
 {
 	if (fCoverPinned)
 		return;
@@ -2613,7 +3619,7 @@ MainWindow::_ChooseDefaultCover()
 
 
 void
-MainWindow::_ApplyCoverHits(const BMessage* found)
+DiscPanel::_ApplyCoverHits(const BMessage* found)
 {
 	fWebCovers.clear();
 	for (int32 i = 0; found->HasString("url", i); i++) {
@@ -2628,7 +3634,7 @@ MainWindow::_ApplyCoverHits(const BMessage* found)
 // Asks the other cover services about the album shown, and looks for a picture already in
 // its folder.
 void
-MainWindow::_FindMoreCovers()
+DiscPanel::_FindMoreCovers()
 {
 	fFolderCovers.clear();
 	if (!fAlbum.tracks.empty()) {
@@ -2680,7 +3686,7 @@ MainWindow::_FindMoreCovers()
 
 
 void
-MainWindow::_LoadCredits()
+DiscPanel::_LoadCredits()
 {
 	const BString& release = fAlbum.releaseID;
 	if (release.IsEmpty() || !fCreditsRequested.insert(release).second)
@@ -2694,7 +3700,7 @@ MainWindow::_LoadCredits()
 
 // Arrives after the match is on screen, so it only fills what is still empty.
 void
-MainWindow::_CreditsLoaded(BMessage* message)
+DiscPanel::_CreditsLoaded(BMessage* message)
 {
 	BString release = message->GetString("release", "");
 	fCreditsPending.erase(release);
@@ -2728,14 +3734,46 @@ MainWindow::_CreditsLoaded(BMessage* message)
 
 
 Format
-MainWindow::_RowFormat(int32 row) const
+DiscPanel::_RowFormat(int32 row) const
 {
 	return row == 0 ? fSettings.lossyFormat : fSettings.losslessFormat;
 }
 
 
+// What a rip will save, from the choices in Preferences.
 void
-MainWindow::_FillQualities()
+DiscPanel::_UpdateSummary()
+{
+	BString text;
+	auto add = [&](const BString& part) {
+		if (!text.IsEmpty())
+			text << "  ·  ";
+		text << part;
+	};
+	for (int32 row = kRows - 1; row >= 0; row--) {
+		if (fEnabled[row]->Value() != B_CONTROL_ON)
+			continue;
+		BString part(FormatName(_RowFormat(row)));
+		if (row == 0) {
+			BMenuItem* marked = fQuality->Menu()->FindMarked();
+			if (marked != NULL)
+				part << " " << marked->Label();
+		}
+		add(part);
+	}
+	if (fImage->Value() == B_CONTROL_ON)
+		add(B_TRANSLATE("whole-disc image"));
+	if (text.IsEmpty())
+		text = B_TRANSLATE("Nothing is chosen to save. Click to choose.");
+	else
+		text.Prepend(BString(B_TRANSLATE("Saving: ")));
+	if (text != fSummary->Text())
+		fSummary->SetText(text);
+}
+
+
+void
+DiscPanel::_FillQualities()
 {
 	BMenu* menu = fQuality->Menu();
 	while (menu->CountItems() > 0)
@@ -2756,7 +3794,7 @@ MainWindow::_FillQualities()
 
 
 void
-MainWindow::_UpdateFolders()
+DiscPanel::_UpdateFolders()
 {
 	for (int32 row = 0; row < kRows; row++) {
 		const BString& folder = fSettings.formats[_RowFormat(row)].folder;
@@ -2770,9 +3808,10 @@ MainWindow::_UpdateFolders()
 
 
 void
-MainWindow::_UpdatePreview()
+DiscPanel::_UpdatePreview()
 {
 	BAutolock trackLock(fTrackWindow);
+	_UpdateSummary();
 	BString text;
 	int32 index = std::max((int32)0, _SelectedTrack());
 	// lossless first, as in the window
@@ -2796,7 +3835,7 @@ MainWindow::_UpdatePreview()
 
 
 void
-MainWindow::_UpdateControls()
+DiscPanel::_UpdateControls()
 {
 	BAutolock trackLock(fTrackWindow);
 	bool ripping = fRipThread >= 0;
@@ -2812,15 +3851,25 @@ MainWindow::_UpdateControls()
 	tracks = tracks || (fImage->Value() == B_CONTROL_ON && fEnabled[0]->Value() != B_CONTROL_ON
 		&& fEnabled[1]->Value() != B_CONTROL_ON);
 	fImage->SetEnabled(!ripping);
+	_UpdateSummary();
 
 	fSourceMenu->SetEnabled(!ripping && disc);
-	fEjectButton->SetEnabled(!ripping && disc);
-	BMenuItem* eject = KeyMenuBar()->FindItem(kMsgEjectDisc);
-	if (eject != NULL)
-		eject->SetEnabled(!ripping && disc);
-	BMenuItem* retry = KeyMenuBar()->FindItem(kMsgRetryEncodes);
-	if (retry != NULL)
-		retry->SetEnabled(!ripping && disc && !fRetry.empty() && fRetryDisc == fDisc.id);
+	// Eject, or Load for an empty drive with its tray out, if that drive can pull it in
+	bool load = !disc && fTray == TRAY_OPENED && fCanClose;
+	bool mount = !disc && fTray == TRAY_HAS_DISC;
+	fEjectButton->SetLabel(mount ? B_TRANSLATE("Mount")
+		: load ? B_TRANSLATE("Load") : B_TRANSLATE("⏏ Eject"));
+	fEjectButton->SetEnabled(!ripping && !fDriveChoice.IsEmpty()
+		&& (disc || fTray != TRAY_OPENED || fCanClose));
+	// the Disc menu belongs to the tab in front
+	if (fSelected) {
+		BMenuItem* eject = Window()->KeyMenuBar()->FindItem(kMsgEjectDisc);
+		if (eject != NULL)
+			eject->SetEnabled(!ripping && disc);
+		BMenuItem* retry = Window()->KeyMenuBar()->FindItem(kMsgRetryEncodes);
+		if (retry != NULL)
+			retry->SetEnabled(!ripping && disc && !fRetry.empty() && fRetryDisc == fDisc.id);
+	}
 	fPreviousMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	fNextMatch->SetEnabled(!ripping && fMatches.size() > 1);
 	// a lone cover is only somewhere to go when another picture is showing
@@ -2843,13 +3892,23 @@ MainWindow::_UpdateControls()
 	fCareful->SetEnabled(!ripping);
 	fRip->SetEnabled(!ripping && !fCoverLoading && disc && tracks && formats);
 	fStop->SetEnabled(ripping);
+	int32 chosenCount = 0;
+	for (const Track& track : fAlbum.tracks)
+		chosenCount += track.selected ? 1 : 0;
+	BString ripLabel(B_TRANSLATE("Rip"));
+	if (chosenCount > 0 && (fByDefault || chosenCount == (int32)fAlbum.tracks.size()))
+		ripLabel = B_TRANSLATE("Rip whole album");
+	else if (chosenCount == 1)
+		ripLabel = B_TRANSLATE("Rip 1 track");
+	else if (chosenCount > 1)
+		ripLabel.SetToFormat(B_TRANSLATE("Rip %d tracks"), (int)chosenCount);
 	fRip->SetLabel(ripping ? B_TRANSLATE("Ripping" B_UTF8_ELLIPSIS)
-		: fRipDone ? B_TRANSLATE("Rip again") : B_TRANSLATE("Rip"));
+		: fRipDone ? B_TRANSLATE("Rip again") : ripLabel.String());
 }
 
 
 void
-MainWindow::_ChooseFolder(int32 format)
+DiscPanel::_ChooseFolder(int32 format)
 {
 	delete fFolderPanel;
 	BMessage message(kMsgFolderChosen);
@@ -2863,7 +3922,7 @@ MainWindow::_ChooseFolder(int32 format)
 
 
 void
-MainWindow::_SetFolder(int32 format, const entry_ref& ref)
+DiscPanel::_SetFolder(int32 format, const entry_ref& ref)
 {
 	BEntry entry(&ref, true);
 	if (!entry.IsDirectory())
@@ -2879,7 +3938,7 @@ MainWindow::_SetFolder(int32 format, const entry_ref& ref)
 
 
 void
-MainWindow::_HandleDrop(BMessage* message)
+DiscPanel::_HandleDrop(BMessage* message)
 {
 	entry_ref ref;
 	if (message->FindRef("refs", &ref) != B_OK || fRipThread >= 0)
@@ -2899,7 +3958,7 @@ MainWindow::_HandleDrop(BMessage* message)
 // A missing folder may mean a missing drive, so only folders in the home
 // directory are ever created here.
 bool
-MainWindow::_PrepareFolders(const RipJob& job)
+DiscPanel::_PrepareFolders(const RipJob& job)
 {
 	// AAC and Apple Lossless files have the same names
 	for (size_t a = 0; a < job.outputs.size(); a++) {
@@ -2984,14 +4043,14 @@ MainWindow::_PrepareFolders(const RipJob& job)
 
 
 void
-MainWindow::_ShowLibrary()
+DiscPanel::_ShowLibrary()
 {
-	if (!fLibraryWindow.IsValid()) {
-		LibraryWindow* window = new LibraryWindow(BMessenger(this), fSettings.skippedDrives);
-		fLibraryWindow = BMessenger(window);
+	if (!fShared.library.IsValid()) {
+		LibraryWindow* window = new LibraryWindow(fShared.window, fSettings.skippedDrives);
+		fShared.library = BMessenger(window);
 		window->Show();
 	}
-	fLibraryWindow.SendMessage(kMsgLibraryShow);
+	fShared.library.SendMessage(kMsgLibraryShow);
 }
 
 
@@ -3001,6 +4060,7 @@ struct PreferencesBuild {
 	BMessenger	target;
 	bool		welcome;
 	BMessage	offsets;
+	BMessage	names;
 	BMessage	sources;
 	BMessage	warmUpChoices;
 	bool		warmUp;
@@ -3013,7 +4073,7 @@ BuildPreferencesThread(void* data)
 {
 	PreferencesBuild* build = static_cast<PreferencesBuild*>(data);
 	PreferencesWindow* window = new PreferencesWindow(build->target, build->welcome,
-		build->offsets, build->sources, build->warmUpChoices, build->warmUp, build->careful);
+		build->offsets, build->names, build->sources, build->warmUpChoices, build->warmUp, build->careful);
 	// starts its thread without showing it; the creating thread otherwise keeps it locked
 	window->Hide();
 	window->Show();
@@ -3026,36 +4086,56 @@ BuildPreferencesThread(void* data)
 
 
 void
-MainWindow::_BuildPreferences(bool welcome)
+DiscPanel::_BuildPreferences(bool welcome)
 {
-	if (fPreferencesWindow.IsValid() || fPreferencesBuilding)
+	if (fShared.preferences.IsValid() || fShared.preferencesBuilding)
 		return;
-	fPreferencesBuilding = true;
-	PreferencesBuild* build = new PreferencesBuild{ BMessenger(this), welcome,
-		fSettings.driveOffsets, fSettings.offsetSources, fSettings.driveWarmUp,
+	fShared.preferencesBuilding = true;
+	// each drive's eject choice rides with its warm-up one, as "eject:" and the drive's name
+	BMessage merged(fSettings.driveWarmUp);
+	merged.AddBool("eject default", fSettings.ejectWhenDone);
+	char* driveName;
+	type_code driveType;
+	for (int32 i = 0; fSettings.driveEject.GetInfo(B_BOOL_TYPE, i, &driveName, &driveType) == B_OK;
+			i++) {
+		BString key = BString("eject:") << driveName;
+		merged.RemoveName(key.String());
+		merged.AddBool(key.String(), fSettings.driveEject.GetBool(driveName, true));
+	}
+	for (int32 i = 0; fSettings.driveSpeed.GetInfo(B_INT32_TYPE, i, &driveName, &driveType) == B_OK;
+			i++)
+		merged.AddInt32((BString("speed:") << driveName).String(),
+			fSettings.driveSpeed.GetInt32(driveName, 0));
+	for (int32 i = 0;
+			fSettings.driveCalibration.GetInfo(B_STRING_TYPE, i, &driveName, &driveType) == B_OK;
+			i++)
+		merged.AddString((BString("calib:") << driveName).String(),
+			fSettings.driveCalibration.GetString(driveName, ""));
+	PreferencesBuild* build = new PreferencesBuild{ fShared.window, welcome,
+		fSettings.driveOffsets, fSettings.driveNames, fSettings.offsetSources, merged,
 		fSettings.warmUp, fSettings.carefulRead };
 	StartThread(BuildPreferencesThread, "build preferences", build);
 }
 
 
 void
-MainWindow::_ShowPreferences(bool welcome)
+DiscPanel::_ShowPreferences(bool welcome)
 {
-	if (!fPreferencesWindow.IsValid()) {
+	if (!fShared.preferences.IsValid()) {
 		// still being built: it opens the moment it is ready
-		fPreferencesWanted = true;
+		fShared.preferencesWanted = true;
 		_BuildPreferences(welcome);
 		return;
 	}
 	_SendPreferences();
-	fPreferencesWindow.SendMessage(kMsgPrefsShow);
+	fShared.preferences.SendMessage(kMsgPrefsShow);
 }
 
 
 void
-MainWindow::_SendPreferences()
+DiscPanel::_SendPreferences()
 {
-	if (!fPreferencesWindow.IsValid())
+	if (!fShared.preferences.IsValid())
 		return;
 	BMessage message(kMsgPrefsUpdate);
 	for (const FormatSettings& format : fSettings.formats)
@@ -3088,6 +4168,7 @@ MainWindow::_SendPreferences()
 	message.AddBool("accuraterip", fSettings.checkAccurateRip);
 	message.AddBool("ctdb", fSettings.checkCTDB);
 	message.AddBool("ctdb repair", fSettings.repairCTDB);
+	message.AddBool("recheck unverified", fSettings.recheckUnverified);
 	message.AddInt32("preferred", fSettings.preferredSource);
 	message.AddBool("gnudb", fSettings.useGnudb);
 	message.AddBool("musicbrainz", fSettings.useMusicBrainz);
@@ -3107,6 +4188,7 @@ MainWindow::_SendPreferences()
 	}
 	message.AddBool("eject", fSettings.ejectWhenDone);
 	message.AddBool("autorip", fSettings.ripWhenInserted);
+	message.AddInt32("drive count", fShared.driveCount);
 	message.AddBool("image", fSettings.formats[FORMAT_IMAGE].enabled);
 	message.AddBool("id3v1", fSettings.id3v1);
 	message.AddInt32("mp3 cover", fSettings.mp3CoverEdge);
@@ -3124,12 +4206,12 @@ MainWindow::_SendPreferences()
 	message.AddBool("use folder cover", fSettings.useFolderCover);
 	message.AddString("discogs token", fSettings.discogsToken);
 	message.AddInt32("preferred cover", fSettings.preferredCover);
-	fPreferencesWindow.SendMessage(&message);
+	fShared.preferences.SendMessage(&message);
 }
 
 
 void
-MainWindow::_ChooseLayoutFolder(uint32 what, const char* label)
+DiscPanel::_ChooseLayoutFolder(uint32 what, const char* label)
 {
 	delete fLayoutPanel;
 	BMessage message(what);
@@ -3142,7 +4224,7 @@ MainWindow::_ChooseLayoutFolder(uint32 what, const char* label)
 
 
 void
-MainWindow::_CopyLayout(const entry_ref& ref)
+DiscPanel::_CopyLayout(const entry_ref& ref)
 {
 	BEntry entry(&ref, true);
 	BPath path(&entry);
@@ -3174,7 +4256,7 @@ MainWindow::_CopyLayout(const entry_ref& ref)
 
 
 void
-MainWindow::_ApplyLayoutBelow(const entry_ref& ref)
+DiscPanel::_ApplyLayoutBelow(const entry_ref& ref)
 {
 	BEntry entry(&ref, true);
 	BPath path(&entry);
@@ -3209,7 +4291,7 @@ MainWindow::_ApplyLayoutBelow(const entry_ref& ref)
 
 
 bool
-MainWindow::_CheckTools(const RipJob& job)
+DiscPanel::_CheckTools(const RipJob& job)
 {
 	BString missing;
 	auto need = [&](const char* command) {
@@ -3240,7 +4322,7 @@ MainWindow::_CheckTools(const RipJob& job)
 
 // New files are only searchable if their drive already has the indexes.
 bool
-MainWindow::_CheckIndexes(const RipJob& job)
+DiscPanel::_CheckIndexes(const RipJob& job)
 {
 	std::set<dev_t> checked;
 	for (const Output& output : job.outputs) {
@@ -3315,16 +4397,18 @@ MainWindow::_CheckIndexes(const RipJob& job)
 
 
 void
-MainWindow::_StartRip()
+DiscPanel::_StartRip()
 {
 	if (fRipThread >= 0 || fAlbum.tracks.empty())
 		return;
+	_HideRecordBanner();
 	_ReadFields();
+	_ApplyArtistChange();
 
 	// Haiku renames tracks once it has looked a disc up, so refresh the paths
 	Disc current;
 	if (!fRetrying) {
-		if (FindDisc(current) != B_OK || current.id != fDisc.id) {
+		if (FindDisc(current, fDisc.device) != B_OK || current.id != fDisc.id) {
 			_Scan();
 			return;
 		}
@@ -3357,8 +4441,20 @@ MainWindow::_StartRip()
 	const bool knownDrive = !fRetrying && IdentifyDrive(current.device, ripDrive) == B_OK;
 	const BString driveName = knownDrive ? ripDrive.Name() : BString();
 	job.directRead = true;
-	job.careful = fSettings.carefulRead || again;
+	job.recover = fRecoverNext && again;
+	// reads of a drive whose offset isn't set can't be lined up with the others'
+	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {
+		(new BAlert("offset", B_TRANSLATE("This drive's offset isn't set, so what it reads "
+			"can't be combined with the other drives' reads. Set it in Preferences > Drive "
+			"(Look up & apply), then try again."), B_TRANSLATE("OK")))->Go(NULL);
+		fAgain.clear();
+		fRecoverNext = false;
+		return;
+	}
+	job.careful = (fCareful->Value() == B_CONTROL_ON || again) && !job.recover;
 	job.warmUp = fSettings.WarmUpFor(driveName);
+	job.readSpeed = fSettings.SpeedFor(driveName);
+	fRipSpeed = job.readSpeed;
 	job.cueSheet = fSettings.cueSheet;
 	job.albumLog = fSettings.albumLog;
 	job.extraTags = fSettings.extraTags;
@@ -3369,7 +4465,7 @@ MainWindow::_StartRip()
 	job.replace = again || fRetrying;
 	if (fRetrying)
 		job.cueSheet = false;	// the first rip's is right, and this one has only some tracks
-	if ((job.directRead || job.careful) && knownDrive)
+	if ((job.directRead || job.careful || job.recover) && knownDrive)
 		job.readOffset = fSettings.driveOffsets.GetInt32(ripDrive.Name(), 0);
 	fRipOffset = job.readOffset;
 	job.mp3CoverEdge = fSettings.mp3CoverEdge;
@@ -3388,6 +4484,7 @@ MainWindow::_StartRip()
 	job.cddbID = fDisc.cddbID;
 	if (knownDrive) {
 		job.driveName = BString(ripDrive.Name()) << ", firmware " << ripDrive.firmware;
+		fRipDriveLabel = job.driveName;
 		if (job.readOffset != 0)
 			job.offsetSource = fSettings.offsetSources.GetString(ripDrive.Name(), "");
 	}
@@ -3469,8 +4566,39 @@ MainWindow::_StartRip()
 		fSettings.formats[output.format].volume = VolumeName(output.folder);
 	_SaveSettings();
 
+	// drives that share a controller with the disk being saved to take turns
+	fBusHeld = -1;
+	if (!fRetrying) {
+		const int bus = BusOf(fDisc.device);
+		bool shared = false;
+		for (const Output& output : job.outputs) {
+			BEntry entry(output.folder.String());
+			entry_ref ref;
+			fs_info info;
+			if (bus >= 0 && entry.GetRef(&ref) == B_OK && fs_stat_dev(ref.device, &info) == B_OK
+				&& BusOf(info.device_name) == bus)
+				shared = true;
+		}
+		if (shared) {
+			if (!TakeBus(bus, fDisc.device)) {
+				fQueuedRip = true;
+				fStatus->SetFont(be_plain_font);
+				fStatus->SetText(B_TRANSLATE("Waiting for the other drive on this controller: "
+					"it also holds the disk the files are saved to. This rip starts when that "
+					"one is done."));
+				_UpdateControls();
+				return;
+			}
+			fBusHeld = bus;
+		}
+	}
+	fQueuedRip = false;
+
 	// claimed last, after every question; the rip thread releases it
-	if (!fRetrying && !ClaimDrive()) {
+	if (!fRetrying && !ClaimDrive(fDisc.device)) {
+		if (fBusHeld >= 0)
+			FreeBus(fBusHeld, fDisc.device);
+		fBusHeld = -1;
 		(new BAlert("busy", B_TRANSLATE("The drive offset check is still reading the disc. "
 			"Try again in a moment."), B_TRANSLATE("OK")))->Go(NULL);
 		return;
@@ -3497,7 +4625,7 @@ MainWindow::_StartRip()
 	}
 	fProgress->SetTo(0);
 
-	RipRequest* request = new RipRequest{ job, BMessenger(this), &fCancel, !fRetrying };
+	RipRequest* request = new RipRequest{ job, BMessenger(this), &fCancel, !fRetrying, fDisc.device };
 	fRipStarted = system_time();
 	fRipTime = 0;
 	fStage = "";
@@ -3528,16 +4656,24 @@ MainWindow::_StartRip()
 	fReadShare.assign(job.album.tracks.size(), 0);
 	fCheckShare.assign(job.album.tracks.size(), 0);
 	fAnimation->Start();
+	fLastProgress = system_time();
+	fStalled = false;
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
+
 	resume_thread(fRipThread);
 	_UpdateControls();
 }
 
 
 void
-MainWindow::_RipFinished(BMessage* message)
+DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
+	if (fBusHeld >= 0) {
+		FreeBus(fBusHeld, fDisc.device);
+		fBusHeld = -1;
+		fShared.window.SendMessage(kMsgBusFree);
+	}
 	if (fCarefulForNow) {
 		fCareful->SetValue(fSettings.carefulRead);
 		fCarefulForNow = false;
@@ -3608,8 +4744,10 @@ MainWindow::_RipFinished(BMessage* message)
 		outcome = BString("✔ ") << B_TRANSLATE("Done.");
 	if (!outcome.IsEmpty())
 		summary.Prepend(outcome << " ");
-	fStatus->SetFont(be_bold_font);
-	fStatus->SetText(summary);
+	// how it went is the tooltip and the animation; the line shows the figures
+	fStatus->SetFont(be_plain_font);
+	fStatus->SetText(fStats->Text());
+	fStatus->SetToolTip(summary.String());
 	fLastRipDisc = fDisc.id;
 	fLastRip.SetToFormat("%s saved=%d failed=%d skipped=%d uncertain=%d accuraterip=%d/%d "
 		"ctdb=%d/%d repaired=%d seconds=%d retryable=%d image=%s", canceled ? "stopped" : failed > 0 || uncertain > 0 ? "problems" : "done",
@@ -3617,6 +4755,42 @@ MainWindow::_RipFinished(BMessage* message)
 		(int)uncertain, (int)fArVerified, (int)fArTotal, (int)fCtdbVerified, (int)fCtdbTotal, (int)fRepairedTracks,
 		(int)(fRipTime / 1000000), (int)fRetry.size(),
 		message->HasString("image") ? "yes" : "no");
+	{
+		// the history of each drive, to compare them later
+		BString number;
+		std::vector<std::pair<BString, BString>> facts;
+		auto add = [&](const char* name, const BString& value) {
+			facts.push_back({ BString(name), value });
+		};
+		auto count = [&](int32 value) { return BString() << (int)value; };
+		auto real = [&](double value, const char* format) {
+			BString text;
+			text.SetToFormat(format, value);
+			return text;
+		};
+		add("drive", fRipDriveLabel);
+		add("speed set", fRipSpeed > 0 ? count(fRipSpeed) : BString("default"));
+		add("careful", fRipCareful ? "yes" : "no");
+		add("offset", count(fRipOffset));
+		add("album", BString(fAlbum.artist) << " - " << fAlbum.title);
+		add("disc", fDisc.id);
+		add("tracks", count(fAlbum.tracks.size()));
+		add("result", canceled ? "stopped" : failed > 0 ? "failed" : uncertain > 0 ? "uncertain"
+			: "done");
+		add("seconds", count(fRipTime / 1000000));
+		add("max read x", real(fReadSpeed / (44100 * 4), "%.1f"));
+		add("max encode x", real(fEncodeSpeed, "%.0f"));
+		add("saved", count(message->GetInt32("ok", 0)));
+		add("failed", count(failed));
+		add("uncertain", count(uncertain));
+		BString verified;
+		verified.SetToFormat("%d/%d", (int)fArVerified, (int)fArTotal);
+		add("accuraterip", verified);
+		verified.SetToFormat("%d/%d", (int)fCtdbVerified, (int)fCtdbTotal);
+		add("ctdb", verified);
+		add("repaired", count(fRepairedTracks));
+		LogDriveEvent("rip", facts);
+	}
 	if (succeeded)
 		fProgress->SetTo(1);
 	fRipDone = succeeded;
@@ -3638,6 +4812,47 @@ MainWindow::_RipFinished(BMessage* message)
 	_UpdateControls();
 	_AnimateEnd(message, canceled);
 
+	// tracks that don't match what several other rips of their pressing have, on a disc whose
+	// other tracks do, were probably misread without the drive noticing: read them again
+	// carefully at once, as one try; after that the usual questions are asked
+	std::set<int32> autoRedo;
+	int32 redoNumber;
+	for (int32 i = 0; message->FindInt32("auto redo", i, &redoNumber) == B_OK; i++) {
+		for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
+			if (fAlbum.tracks[t].number == redoNumber)
+				autoRedo.insert(t);
+		}
+	}
+	if (!autoRedo.empty() && !canceled && !fRipScripted && !message->GetBool("careful", false)
+			&& fRipThread < 0) {
+		BString text;
+		text.SetToFormat(B_TRANSLATE("%d track(s) don't match what other rips of this disc "
+			"have, though the rest do: reading again, carefully."), (int)autoRedo.size());
+		fStatus->SetFont(be_plain_font);
+		fStatus->SetText(text);
+		fAgain = autoRedo;
+		fRecoverNext = false;
+		PostMessage(kMsgRipAgain);
+		return;
+	}
+
+	// nothing on the disc matched, but the audio lines up with a record when moved: if the drive's
+	// offset wasn't taken from AccurateRip's list, it may simply be wrong
+	if (message->GetBool("offset hint valid", false) && !canceled && !fRipScripted
+			&& !fDriveModel.IsEmpty()
+			&& !BString(fSettings.offsetSources.GetString(fDriveModel, "")).StartsWith("from AccurateRip")) {
+		fOffsetHint = message->GetInt32("offset hint", 0);
+		BString text;
+		text.SetToFormat(B_TRANSLATE("None of the tracks matched AccurateRip, but their audio "
+			"lines up with its records when moved by %d samples. This drive's offset (%+d) "
+			"may be off by that much. Use %+d, then rip again?"), (int)fOffsetHint,
+			(int)fRipOffset, (int)(fRipOffset + fOffsetHint));
+		BAlert* alert = new BAlert("offset", text, B_TRANSLATE("Not now"),
+			B_TRANSLATE("Use the new offset"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		alert->Go(new BInvoker(new BMessage(kMsgOffsetAnswer), BMessenger(this)));
+	}
+
 	if (!canceled) {
 		BNotification notification(failed > 0 || uncertain > 0
 			? B_ERROR_NOTIFICATION : B_INFORMATION_NOTIFICATION);
@@ -3651,12 +4866,37 @@ MainWindow::_RipFinished(BMessage* message)
 	int32 index;
 	for (int32 i = 0; message->FindInt32("troubled", i, &index) == B_OK; i++)
 		troubled.insert(index);
+	// a careful read that still didn't match AccurateRip can be settled by rereading
+	std::set<int32> unmatched;
+	int32 unmatchedNumber;
+	for (int32 i = 0; message->FindInt32("ar mismatch", i, &unmatchedNumber) == B_OK; i++) {
+		for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
+			if (fAlbum.tracks[t].number == unmatchedNumber)
+				unmatched.insert(t);
+		}
+	}
+	// a track that the reads of every drive together matched needs no more drives
+	if (fShared.merge.active && message->GetBool("recovered", false) && unmatched.empty()) {
+		fShared.merge.active = false;
+		fSettings.mergeDisc = "";
+		_SaveSettings();
+	}
+	// another drive may read what this one couldn't, and the reads are combined
+	const bool mergeOffer = !canceled && message->GetBool("recovered", false)
+		&& !unmatched.empty() && troubled.empty() && !fRipScripted
+		&& fShared.driveCount >= 2 && !fDriveChoice.IsEmpty()
+		&& message->GetInt32("merge drives", 1) < fShared.driveCount;
+	// recovery is offered once, after a careful read; a second go would only repeat it
+	const bool recoverOffer = !canceled && message->GetBool("careful", false)
+		&& !message->GetBool("recovered", false)
+		&& !unmatched.empty() && troubled.empty() && fRetry.empty() && !fRipScripted
+		&& !fDriveModel.IsEmpty();
 	// stopping doesn't undo the trouble already met
 	const bool offer = !troubled.empty();
 	// only when every file passed, so a disc worth retrying stays in the drive
 	const bool eject = !retried && succeeded && uncertain == 0 && message->GetInt32("ok", 0) > 0
-		&& fSettings.ejectWhenDone;
-	if (eject && !offer)
+		&& fEject->Value() == B_CONTROL_ON;
+	if (eject && !offer && !recoverOffer && !mergeOffer)
 		_EjectAfterRip(summary);
 
 	if (fRipScripted) {
@@ -3671,21 +4911,67 @@ MainWindow::_RipFinished(BMessage* message)
 	}
 	if (report.IsEmpty() && !offer)
 		return;
-	BString text(summary);
-	text << "\n\n" << report;
+	// which disc, in which drive: with several rips at once the alert must say
+	BString text;
+	text << fAlbum.artist << " - " << fAlbum.title;
+	if (!fNickname.IsEmpty())
+		text << "  (" << fNickname << ")";
+	text << "\n\n" << summary << "\n\n" << report;
 	BString mismatched;
 	int32 mismatch;
 	for (int32 i = 0; message->FindInt32("ar mismatch", i, &mismatch) == B_OK; i++) {
 		if (!mismatched.IsEmpty())
 			mismatched << ", ";
 		mismatched << mismatch;
+		for (const Track& track : fAlbum.tracks) {
+			if (track.number == mismatch)
+				mismatched << " (" << track.title << ")";
+		}
 	}
-	if (!mismatched.IsEmpty()) {
+	if (!mismatched.IsEmpty() && report.FindFirst("AccurateRip") < 0) {
 		BString line;
-		line.SetToFormat(B_TRANSLATE("AccurateRip didn't match track(s) %s, so they may "
-			"not have been read accurately."), mismatched.String());
+		line.SetToFormat(B_TRANSLATE("Not matching AccurateRip: %s."), mismatched.String());
 		text << line << "\n";
 	}
+	if (mergeOffer) {
+		text << "\n" << B_TRANSLATE("Another drive may read the doubtful spot differently. "
+			"Put the disc in it and CD Masher reads the track there too, combining what each "
+			"drive saw. This disc ejects now.");
+		BAlert* alert = new BAlert("merge", text, B_TRANSLATE("Not now"),
+			B_TRANSLATE("Eject and try another drive"), NULL, B_WIDTH_AS_USUAL,
+			B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		fAsk.troubled = unmatched;
+		fAsk.canceled = canceled;
+		fAsk.canRetry = false;
+		fAsk.eject = eject;
+		fAsk.summary = summary;
+		fAsk.recover = false;
+		fAsk.merge = true;
+		fAsk.drives = message->GetInt32("merge drives", 1);
+		alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+		return;
+	}
+	fAsk.merge = false;
+	if (recoverOffer) {
+		text << "\n" << B_TRANSLATE("Recover rereads the doubtful spots slowly, many times, "
+			"and keeps the readings AccurateRip agrees with. It can take 10 minutes. "
+			"Details are in the rip log.");
+		BString recover;
+		recover.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)unmatched.size());
+		BAlert* alert = new BAlert("recover", text, B_TRANSLATE("Not now"), recover.String(),
+			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetShortcut(0, B_ESCAPE);
+		fAsk.troubled = unmatched;
+		fAsk.canceled = canceled;
+		fAsk.canRetry = false;
+		fAsk.eject = eject;
+		fAsk.summary = summary;
+		fAsk.recover = true;
+		alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+		return;
+	}
+	fAsk.recover = false;
 	if (!offer && canRetry) {
 		BAlert* alert = new BAlert("report", text, B_TRANSLATE("OK"),
 			B_TRANSLATE("Retry failed encodes"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
@@ -3714,30 +5000,69 @@ MainWindow::_RipFinished(BMessage* message)
 			B_TRANSLATE("Redo whole rip"), those.String(), B_WIDTH_AS_USUAL,
 			B_OFFSET_SPACING, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
-	int32 choice = alert->Go();
+	// asked without waiting, so the other tabs and the monitor go on while it is open
+	fAsk.troubled = troubled;
+	fAsk.canceled = canceled;
+	fAsk.canRetry = canRetry;
+	fAsk.eject = eject;
+	fAsk.summary = summary;
+	alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+}
+
+
+void
+DiscPanel::_RipAlertAnswered(int32 choice)
+{
 	if (choice == 0) {
-		if (eject)
-			_EjectAfterRip(summary);
+		if (fAsk.eject)
+			_EjectAfterRip(fAsk.summary);
 		return;
 	}
-	if (canRetry && choice == 1) {
+	if (fAsk.merge) {
+		fShared.merge.active = true;
+		fShared.merge.discID = fDisc.id;
+		fShared.merge.origin = fDriveChoice;
+		fShared.merge.drives = fAsk.drives;
+		fShared.merge.trackNumbers.clear();
+		for (int32 index : fAsk.troubled) {
+			if (index >= 0 && index < (int32)fAlbum.tracks.size())
+				fShared.merge.trackNumbers.insert(fAlbum.tracks[index].number);
+		}
+		fSettings.mergeDisc = fShared.merge.discID;
+		fSettings.mergeOrigin = fShared.merge.origin;
+		fSettings.mergeDrives = fShared.merge.drives;
+		fSettings.mergeTracks.assign(fShared.merge.trackNumbers.begin(),
+			fShared.merge.trackNumbers.end());
+		_SaveSettings();
+		_EjectAfterRip(fAsk.summary);
+		return;
+	}
+	if (fAsk.recover) {
+		fAgain = fAsk.troubled;
+		fRecoverNext = true;
+		PostMessage(kMsgRipAgain);
+		return;
+	}
+	if (fAsk.canRetry && choice == 1) {
 		PostMessage(kMsgRetryEncodes);
 		return;
 	}
-	if (!canceled && !canRetry && choice == 1)
+	if (!fAsk.canceled && !fAsk.canRetry && choice == 1)
 		fAgain.insert(fRipped.begin(), fRipped.end());
 	else
-		fAgain = troubled;
+		fAgain = fAsk.troubled;
 	PostMessage(kMsgRipAgain);
 }
 
 
 // Live figures while ripping; the total time and the records once it's over.
 void
-MainWindow::_ShowStats()
+DiscPanel::_ShowStats()
 {
 	if (fRipStarted == 0) {
 		fStats->SetText("");
+		fLive->SetText("");
+		fLive2->SetText("");
 		return;
 	}
 
@@ -3815,11 +5140,57 @@ MainWindow::_ShowStats()
 	}
 	fStats->SetText(text);
 	fStats->SetToolTip(tip.String());
+	// the live figures have a line of their own while ripping
+	if (live) {
+		// two lines: how far it has got, then how fast it is going
+		BString figures, speeds;
+		figures.SetToFormat(B_TRANSLATE("Elapsed %d:%02d"), (int)(seconds / 60),
+			(int)(seconds % 60));
+		// how much of the track being read is in, in time and in bytes
+		if (fReadingIndex >= 0 && fReadingIndex < (int32)fAlbum.tracks.size()
+				&& !fReadingDone) {
+			const Track& track = fAlbum.tracks[fReadingIndex];
+			const int32 total = track.length / 1000000;
+			const int32 done = total * fReadPart;
+			const double mib = (double)track.frames * 2352 / (1024 * 1024);
+			// the pass or stage, when the reading has several
+			BString where;
+			where.SetToFormat(B_TRANSLATE("Track %d"), (int)track.number);
+			if (!fStage.IsEmpty() && fStageTrack == fReadingIndex)
+				where << ", " << fStage;
+			part.SetToFormat(B_TRANSLATE("%s: %d:%02d of %d:%02d (%.1f of %.1f MiB)"),
+				where.String(), (int)(done / 60), (int)(done % 60), (int)(total / 60),
+				(int)(total % 60), mib * fReadPart, mib);
+			figures << " · " << part;
+		}
+		if (read > 0) {
+			speeds.SetToFormat(B_TRANSLATE("Reading %.1f× (%.1f MiB/s)"), read / (44100 * 4),
+				read / (1024 * 1024));
+		} else
+			speeds = B_TRANSLATE("Reading: waiting for the drive");
+		double encode = fLatestEncode > 0 ? fLatestEncode : 0;
+		if (encode > 0) {
+			part.SetToFormat(B_TRANSLATE("Encoding %.0f× (%s)"), encode,
+				FormatName((Format)fLatestFormat));
+			speeds << " · " << part;
+		}
+		part.SetToFormat(B_TRANSLATE("%d encoding"), (int)fActiveEncoders);
+		speeds << " · " << part;
+		fLive->SetText(figures);
+		fLive2->SetText(speeds);
+		fLive->SetToolTip(text.String());
+		fLive2->SetToolTip(text.String());
+	} else {
+		fLive->SetText("");
+		fLive2->SetText("");
+		fLive->SetToolTip((const char*)NULL);
+		fLive2->SetToolTip((const char*)NULL);
+	}
 }
 
 
 void
-MainWindow::_EjectAfterRip(const BString& outcome)
+DiscPanel::_EjectAfterRip(const BString& outcome)
 {
 	fEjectedOutcome = outcome;
 	EjectRequest* request = new EjectRequest{ fDisc, BMessenger(this) };
@@ -3845,7 +5216,7 @@ ShareOfRip(const std::vector<Track>& tracks, const std::vector<int32>& ripped,
 
 
 void
-MainWindow::_AnimateRip(const BMessage* message)
+DiscPanel::_AnimateRip(const BMessage* message)
 {
 	if (fRipThread < 0 || fReadShare.size() != fAlbum.tracks.size())
 		return;
@@ -3885,7 +5256,7 @@ MainWindow::_AnimateRip(const BMessage* message)
 
 
 void
-MainWindow::_AnimateEnd(const BMessage* message, bool canceled)
+DiscPanel::_AnimateEnd(const BMessage* message, bool canceled)
 {
 	if (canceled) {
 		fAnimation->Reset();
@@ -3943,7 +5314,7 @@ MainWindow::_AnimateEnd(const BMessage* message, bool canceled)
 // Saved Tracker queries about how the music was ripped. Each only finds files on
 // volumes that have the index, and only files ripped by a version that writes it.
 void
-MainWindow::_BuildQueriesMenu(BMenuBar* menuBar)
+DiscPanel::BuildQueriesMenu(BMenuBar* menuBar)
 {
 	BMenu* queries = new BMenu(B_TRANSLATE("Queries"));
 	auto add = [&](BMenu* menu, const char* label, const BString& predicate, int32 days = 0) {
@@ -3998,7 +5369,7 @@ MainWindow::_BuildQueriesMenu(BMenuBar* menuBar)
 
 // every format's folder, whether or not that format is being saved just now
 std::vector<BString>
-MainWindow::_MusicFolders() const
+DiscPanel::_MusicFolders() const
 {
 	std::vector<BString> folders;
 	std::set<BString> seen;
@@ -4012,7 +5383,7 @@ MainWindow::_MusicFolders() const
 
 
 void
-MainWindow::_ForgetDone()
+DiscPanel::_ForgetDone()
 {
 	fRipDone = false;
 	if (fRipThread < 0)
@@ -4048,7 +5419,7 @@ UpdateThread(void* data)
 
 
 void
-MainWindow::_StartUpdateCheck(bool manual)
+DiscPanel::_StartUpdateCheck(bool manual)
 {
 	if (fCheckingUpdate)
 		return;
@@ -4061,7 +5432,7 @@ MainWindow::_StartUpdateCheck(bool manual)
 // A new release is announced once, by a notification that opens its page when clicked; asking
 // from the App menu always answers.
 void
-MainWindow::_UpdateChecked(BMessage* message)
+DiscPanel::_UpdateChecked(BMessage* message)
 {
 	fCheckingUpdate = false;
 	const bool manual = message->GetBool("manual", false);
@@ -4117,7 +5488,7 @@ MainWindow::_UpdateChecked(BMessage* message)
 
 
 void
-MainWindow::_SaveSettings()
+DiscPanel::_SaveSettings()
 {
 	// only the chosen format in each group is ever on
 	for (FormatSettings& format : fSettings.formats)
@@ -4128,12 +5499,1033 @@ MainWindow::_SaveSettings()
 	BMenuItem* marked = fQuality->Menu()->FindMarked();
 	if (marked != NULL)
 		fSettings.quality[fSettings.lossyFormat] = fQuality->Menu()->IndexOf(marked);
-	fSettings.ejectWhenDone = fEject->Value() == B_CONTROL_ON;
-	fSettings.ripWhenInserted = fAutoRip->Value() == B_CONTROL_ON;
-	if (!fCarefulForNow)
-		fSettings.carefulRead = fCareful->Value() == B_CONTROL_ON;
+	if (!fDriveModel.IsEmpty())
+		fSettings.SetEject(fDriveModel, fEject->Value() == B_CONTROL_ON);
+	if (fShared.driveCount <= 1)
+		fSettings.ripWhenInserted = fAutoRip->Value() == B_CONTROL_ON;
 	_SendPreferences();
 	fSettings.columns.MakeEmpty();
 	fTracks->SaveState(&fSettings.columns);
 	fSettings.Save();
+}
+
+
+enum {
+	kMsgDrivesFound = 'drFd',
+	kMsgContinueSync = 'cnSy',
+	kMsgRefreshTabs = 'rfTb',
+	kMsgTabSelected = 'tbSl',
+	kMsgCloseTrays = 'clTr',
+	kMsgOpenTrays = 'opTr',
+	kMsgToggleAutoRip = 'tgAr',
+	kMsgToggleEject = 'tgEj'
+};
+
+
+// Asking each drive who it is can take seconds, so it never happens on the window's thread.
+// It also looks at each tray, and once per drive per run finds out whether it can pull its tray
+// in: the load command is harmless to a drive that has a disc in, and a laptop drive refuses.
+static int32
+DriveListThread(void* data)
+{
+	static std::set<BString> sProbed;
+	static std::mutex sProbedLock;
+	BMessenger* target = static_cast<BMessenger*>(data);
+	BMessage message(kMsgDrivesFound);
+	const std::vector<DriveInfo> drives = FindOpticalDrives();
+	// each drive is looked at on its own thread: one after another, the trays took seconds
+	struct Look {
+		TrayCondition	tray = TRAY_HAS_DISC;
+		bool			refuses = false;
+	};
+	std::vector<Look> looks(drives.size());
+	std::vector<std::thread> workers;
+	for (size_t i = 0; i < drives.size(); i++) {
+		workers.emplace_back([&, i]() {
+			const DriveInfo& drive = drives[i];
+			if (DriveClaimed(drive.device))
+				return;
+			looks[i].tray = DriveTray(drive.device.String());
+			bool first = false;
+			if (looks[i].tray == TRAY_HAS_DISC) {
+				std::lock_guard<std::mutex> lock(sProbedLock);
+				first = sProbed.insert(drive.Name()).second;
+			}
+			if (first && LoadTray(drive.device.String()) == B_NOT_SUPPORTED)
+				looks[i].refuses = true;
+		});
+	}
+	for (std::thread& worker : workers)
+		worker.join();
+	for (size_t i = 0; i < drives.size(); i++) {
+		message.AddString("device", drives[i].device);
+		message.AddString("name", drives[i].Name());
+		if (looks[i].refuses)
+			message.AddString("refuses", drives[i].Name());
+		message.AddInt32("tray", looks[i].tray);
+	}
+	target->SendMessage(&message);
+	delete target;
+	return 0;
+}
+
+
+struct TrayJob {
+	std::vector<BString>	devices;
+	std::vector<BString>	names;
+	BMessenger				target;
+};
+
+
+// Closes the tray of each given drive. One that refuses is reported, so it's left for a hand to
+// push and never asked again.
+static int32
+CloseTraysThread(void* data)
+{
+	TrayJob* job = static_cast<TrayJob*>(data);
+	std::vector<BString> closed;
+	for (size_t i = 0; i < job->devices.size(); i++) {
+		status_t status = LoadTray(job->devices[i].String());
+		if (status == B_OK)
+			closed.push_back(job->devices[i]);
+		else if (status == B_NOT_SUPPORTED) {
+			BMessage refused(kMsgTrayRefused);
+			refused.AddString("name", job->names[i]);
+			job->target.SendMessage(&refused);
+		}
+	}
+	// a disc takes a while to spin up; once it is ready Haiku is asked to mount it
+	for (int tries = 0; tries < 20 && !closed.empty(); tries++) {
+		snooze(2000000);
+		bool waiting = false;
+		for (const BString& device : closed)
+			waiting = waiting || !DriveHasMedia(device.String());
+		if (!waiting)
+			break;
+	}
+	MountAudioCD();
+	job->target.SendMessage(kMsgSyncPanels);
+	delete job;
+	return 0;
+}
+
+
+// the tab strip, telling the window when another tab comes to the front
+class DriveTabView : public BTabView {
+public:
+	DriveTabView(BMessenger target)
+		:
+		BTabView("drives", B_WIDTH_FROM_LABEL),
+		fTarget(target)
+	{
+	}
+
+	virtual void Select(int32 tab)
+	{
+		BTabView::Select(tab);
+		fTarget.SendMessage(kMsgTabSelected);
+	}
+
+	void ShowStrip(bool show)
+	{
+		// the strip is the first thing in the view; hiding it leaves just the panel
+		BView* strip = ChildAt(0);
+		if (strip == NULL || strip == ContainerView())
+			return;
+		if (show && strip->IsHidden())
+			strip->Show();
+		else if (!show && !strip->IsHidden())
+			strip->Hide();
+	}
+
+private:
+	BMessenger	fTarget;
+};
+
+
+static void StartupLog(const char* what);
+
+
+MainWindow::MainWindow()
+	:
+	BWindow(BRect(0, 0, 100, 100), B_TRANSLATE_SYSTEM_NAME("CD Masher"), B_TITLED_WINDOW,
+		B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE),
+	fTabView(NULL)
+{
+	fSettings.Load();
+	PruneRipLogs();
+	SetDiscogsToken(fSettings.discogsToken);
+	fShared.window = BMessenger(this);
+	// a combining of drives' readings that was under way when CD Masher last quit goes on
+	if (!fSettings.mergeDisc.IsEmpty() && !fSettings.mergeTracks.empty()) {
+		fShared.merge.active = true;
+		fShared.merge.discID = fSettings.mergeDisc;
+		fShared.merge.origin = fSettings.mergeOrigin;
+		fShared.merge.drives = fSettings.mergeDrives;
+		fShared.merge.trackNumbers.insert(fSettings.mergeTracks.begin(),
+			fSettings.mergeTracks.end());
+	}
+
+	fTabView = new DriveTabView(BMessenger(this));
+	// the first panel serves whichever drive has a disc until there is a reason to tell them apart
+	DiscPanel* first = new DiscPanel(fSettings, fShared, "", false);
+	fPanels.push_back(first);
+	_AddTab(first);
+	BMenuBar* menuBar = _BuildMenus();
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.Add(menuBar)
+		.Add(fTabView);
+	fTabView->ShowStrip(false);
+	first->Selected(true);
+
+	float em = be_plain_font->Size();
+	if (fSettings.frame.IsValid()) {
+		MoveTo(fSettings.frame.LeftTop());
+		ResizeTo(fSettings.frame.Width(), fSettings.frame.Height());
+	} else {
+		ResizeTo(em * 68, em * 72);
+		CenterOnScreen();
+	}
+	MoveOnScreen();
+
+	// without this the layout caps the width and the window can't be widened
+	GetLayout()->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+
+	fVolumes.StartWatching(this);
+	BMessage refresh(kMsgRefreshTabs);
+	fClock = new BMessageRunner(BMessenger(this), &refresh, 1000000);
+	StartupLog("window built");
+	PostMessage(kMsgSyncPanels);
+	// well after everything is up: look again at tracks that never verified, and tidy
+	BMessage startup(kMsgStartupChecks);
+	fStartupChecks = new BMessageRunner(BMessenger(this), &startup, 30000000, 1);
+}
+
+
+MainWindow::~MainWindow()
+{
+	delete fClock;
+}
+
+
+BMenuBar*
+MainWindow::_BuildMenus()
+{
+	BMenuBar* menuBar = new BMenuBar("menu");
+	BLayoutBuilder::Menu<>(menuBar)
+		.AddMenu(B_TRANSLATE("App"))
+			.AddItem(B_TRANSLATE("About CD Masher"), B_ABOUT_REQUESTED)
+			.AddItem(B_TRANSLATE("User Guide"), kMsgUserGuide)
+			.AddItem(B_TRANSLATE("Check for updates" B_UTF8_ELLIPSIS), kMsgUpdateNow)
+			.AddItem(B_TRANSLATE("Preferences" B_UTF8_ELLIPSIS), kMsgPreferences, ',')
+			.AddItem(B_TRANSLATE("Setup assistant" B_UTF8_ELLIPSIS), kMsgSetup)
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Quit"), B_QUIT_REQUESTED, 'Q')
+		.End()
+		.AddMenu(B_TRANSLATE("Disc"))
+			.AddItem(B_TRANSLATE("Look up Album again"), kMsgScan, 'R')
+			.AddItem(B_TRANSLATE("Select all tracks"), kMsgSelectAllTracks)
+			.AddItem(B_TRANSLATE("Eject disc"), kMsgEjectDisc, 'E')
+			.AddItem(B_TRANSLATE("Open all trays"), kMsgOpenTrays)
+			.AddItem(B_TRANSLATE("Close all trays"), kMsgCloseTrays)
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Rip when inserted"), kMsgToggleAutoRip)
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Retry failed encodes"), kMsgRetryEncodes)
+			.AddItem(B_TRANSLATE("Test this disc's trouble spots on this drive"), kMsgTestSpots)
+		.End();
+
+	BLayoutBuilder::Menu<>(menuBar)
+		.AddMenu(B_TRANSLATE("Library"))
+			.AddItem(B_TRANSLATE("Indexes and attributes" B_UTF8_ELLIPSIS), kMsgLibrary)
+			.AddItem(B_TRANSLATE("Tracks that didn't verify" B_UTF8_ELLIPSIS), kMsgShowUnverified)
+			.AddItem(B_TRANSLATE("Look again at unverified tracks"), kMsgRecheckNow)
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Apply music column layout" B_UTF8_ELLIPSIS),
+				kMsgApplyLayout)
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Open Pantry"), kMsgOpenPantry)
+		.End();
+
+	BLayoutBuilder::Menu<>(menuBar)
+		.AddMenu(B_TRANSLATE("Drives"))
+		.End()
+		.AddMenu(B_TRANSLATE("Window"))
+			.AddItem(B_TRANSLATE("Rip monitor"), kMsgShowMonitor, 'M')
+			.AddSeparator()
+			.AddItem(B_TRANSLATE("Show in Deskbar"), kMsgDeskbar)
+			.AddItem(B_TRANSLATE("Desktop replicant" B_UTF8_ELLIPSIS), kMsgDesktop)
+		.End();
+
+	fPanels[0]->BuildQueriesMenu(menuBar);
+
+	return menuBar;
+}
+
+
+void
+MainWindow::Show()
+{
+	BWindow::Show();
+	fPanels[0]->WindowShown();
+}
+
+
+DiscPanel*
+MainWindow::_Current() const
+{
+	int32 tab = fTabView->Selection();
+	if (tab >= 0 && tab < (int32)fPanels.size())
+		return fPanels[tab];
+	return fPanels[0];
+}
+
+
+// What this drive's tab has to say, for the rip monitor.
+MonitorRow
+DiscPanel::Snapshot() const
+{
+	MonitorRow row;
+	row.device = fDriveChoice;
+	row.name = fNickname.IsEmpty() ? fDriveModel : fNickname;
+	row.album = fAlbum.title;
+	row.summary = fLastSummary;
+	const bool ripping = fRipThread >= 0;
+	row.progress = fProgress->CurrentValue();
+	row.elapsed = ripping ? system_time() - fRipStarted : fRipTime;
+	row.readX = ripping ? fReadingNow / (44100 * 4) : 0;
+	row.encodeX = ripping ? fLatestEncode : 0;
+	row.encoders = ripping ? fActiveEncoders : 0;
+	int finished = 0, total = 0;
+	// the status line says "... finished N of M"
+	const char* at = strstr(fLastSummary.String(), "finished ");
+	if (ripping && at != NULL)
+		sscanf(at, "finished %d of %d", &finished, &total);
+	row.finished = finished;
+	row.total = total;
+	if (ripping)
+		row.state = fStalled ? MONITOR_STALLED : MONITOR_RIPPING;
+	else if (fQueuedRip)
+		row.state = MONITOR_QUEUED;
+	else if (fRipStarted != 0 && !fAlbum.tracks.empty() && !fLastRip.IsEmpty()
+			&& fLastRipDisc == fDisc.id) {
+		row.state = fLastRip.StartsWith("done") ? MONITOR_DONE : MONITOR_PROBLEMS;
+		row.total = fRipped.size();
+		row.finished = fRipped.size();
+	} else if (fAlbum.tracks.empty())
+		row.state = fTray == TRAY_OPENED ? MONITOR_TRAY_OPEN : MONITOR_NO_DISC;
+	else
+		row.state = MONITOR_READY;
+	return row;
+}
+
+
+// Preference changes reach every disc; the rest are for the tab in front.
+static bool
+ForEveryPanel(uint32 what)
+{
+	switch (what) {
+		case kMsgPrefsSet:
+		case kMsgPrefsClear:
+		case kMsgPrefsAlbumLog:
+		case kMsgPrefsAccurateRip:
+		case kMsgPrefsCTDB:
+		case kMsgPrefsCTDBRepair:
+		case kMsgPrefsRecheck:
+		case kMsgPrefsExtraTags:
+		case kMsgPrefsBothNames:
+		case kMsgPrefsLookup:
+		case kMsgPrefsUpdate:
+		case kMsgPrefsNames:
+		case kMsgDriveOffset:
+		case kMsgDriveOptions:
+		case kMsgDriveSpeed:
+			return true;
+	}
+	return false;
+}
+
+
+void
+MainWindow::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case B_QUIT_REQUESTED:
+			BWindow::MessageReceived(message);
+			break;
+
+		case B_GET_PROPERTY:
+		case B_SET_PROPERTY:
+		case B_EXECUTE_PROPERTY:
+			if (!_Current()->_HandleScript(message))
+				BWindow::MessageReceived(message);
+			break;
+
+		case B_NODE_MONITOR:
+		{
+			int32 opcode = message->GetInt32("opcode", 0);
+			if ((opcode == B_DEVICE_MOUNTED || opcode == B_DEVICE_UNMOUNTED) && !fSyncPending) {
+				fSyncPending = true;
+				fLastEvent = system_time();
+				// a tray may still be moving, and a drive asked at that moment can stall
+				BMessage sync(kMsgSyncPanels);
+				BMessageRunner::StartSending(BMessenger(this), &sync, 8000000, 1);
+			}
+			break;
+		}
+
+		case kMsgSyncPanels:
+			fSyncPending = false;
+			if (!fDriveListBusy) {
+				fDriveListBusy = true;
+				BMessenger* target = new BMessenger(this);
+				resume_thread(spawn_thread(DriveListThread, "list drives", B_NORMAL_PRIORITY,
+					target));
+			}
+			break;
+
+		case kMsgDrivesFound:
+		{
+			StartupLog("drive list arrived");
+			fDrives.clear();
+			BString device, name;
+			for (int32 i = 0; message->FindString("device", i, &device) == B_OK
+					&& message->FindString("name", i, &name) == B_OK; i++) {
+				DriveEntry entry;
+				entry.device = device;
+				entry.name = name;
+				entry.tray = (TrayCondition)message->GetInt32("tray", TRAY_UNKNOWN);
+				// the thread asked this drive's tray condition in the order it listed them
+				int32 tray;
+				if (message->FindInt32("tray", i, &tray) == B_OK)
+					entry.tray = (TrayCondition)tray;
+				fDrives.push_back(entry);
+			}
+			BString refuses;
+			bool learned = false;
+			for (int32 i = 0; message->FindString("refuses", i, &refuses) == B_OK; i++) {
+				fSettings.SetCanCloseTray(refuses, false);
+				learned = true;
+			}
+			if (learned)
+				fSettings.Save();
+			fDriveListBusy = false;
+			_SyncPanels();
+			break;
+		}
+
+		case kMsgShowMonitor:
+			_ShowMonitor();
+			break;
+
+		case kMsgMonitorPick:
+		{
+			BString device = message->GetString("device", "");
+			for (size_t i = 0; i < fPanels.size(); i++) {
+				if (fPanels[i]->Drive() == device)
+					fTabView->Select(i);
+			}
+			Activate();
+			break;
+		}
+
+		case kMsgRefreshTabs:
+			_UpdateTabs();
+			_UpdateMonitor();
+			// every so often the trays are looked at again, as a hand on a drive's button or a
+			// disc put in leaves no trace of its own; never just after something moved
+			if (++fTicks % 12 == 0 && !fDriveListBusy && !fSyncPending
+					&& system_time() - fLastEvent > 20000000) {
+				fDriveListBusy = true;
+				BMessenger* target = new BMessenger(this);
+				resume_thread(spawn_thread(DriveListThread, "list drives", B_NORMAL_PRIORITY,
+					target));
+			}
+			break;
+
+		case kMsgContinueSync:
+			_SyncPanels();
+			break;
+
+		case kMsgBusFree:
+			for (DiscPanel* panel : fPanels)
+				panel->StartQueuedRip();
+			break;
+
+		case kMsgCloseTrays:
+		{
+			TrayJob* job = new TrayJob();
+			job->target = BMessenger(this);
+			for (const DriveEntry& drive : fDrives) {
+				if (drive.tray == TRAY_OPENED && fSettings.CanCloseTray(drive.name)) {
+					job->devices.push_back(drive.device);
+					job->names.push_back(drive.name);
+				}
+			}
+			resume_thread(spawn_thread(CloseTraysThread, "close trays", B_NORMAL_PRIORITY,
+				job));
+			break;
+		}
+
+		case kMsgOpenTrays:
+			// only drives that nothing is using
+			for (DiscPanel* panel : fPanels) {
+				if (!panel->Busy() && !panel->Drive().IsEmpty())
+					panel->Eject();
+			}
+			break;
+
+		case kMsgTrayRefused:
+			fSettings.SetCanCloseTray(message->GetString("name", ""), false);
+			fSettings.Save();
+			break;
+
+		case kMsgToggleAutoRip:
+			_Current()->ToggleAutoRip();
+			break;
+
+		case kMsgShowUnverified:
+			if (fUnverified == NULL)
+				fUnverified = new UnverifiedWindow(BMessenger(this));
+			else
+				fUnverified->Refresh();
+			if (fUnverified->IsHidden())
+				fUnverified->Show();
+			fUnverified->Activate();
+			break;
+
+		case kMsgRecheckNow:
+			fRecheckForced = true;
+			StartRecheck(BMessenger(this), true, fSettings.checkAccurateRip,
+				fSettings.checkCTDB);
+			break;
+
+		case kMsgStartupChecks:
+		{
+			if (fSettings.recheckUnverified)
+				StartRecheck(BMessenger(this), false, fSettings.checkAccurateRip,
+					fSettings.checkCTDB);
+			fOldRecords = RecordsToConsiderRemoving();
+			if (!fOldRecords.empty()) {
+				int64 bytes = 0;
+				for (const TrackRecord& record : fOldRecords)
+					bytes += RecordBytes(record);
+				BString text;
+				text.SetToFormat(B_TRANSLATE("%d records of tracks that never verified are a year "
+					"old, or over the size they are meant to stay under (%.1f MB). Remove "
+					"them? The ripped files are not touched."), (int)fOldRecords.size(),
+					bytes / (1024.0 * 1024.0));
+				BAlert* alert = new BAlert("old records", text, B_TRANSLATE("Keep"),
+					B_TRANSLATE("Remove"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+				alert->SetShortcut(0, B_ESCAPE);
+				alert->Go(new BInvoker(new BMessage(kMsgRetentionAnswer), BMessenger(this)));
+			}
+			break;
+		}
+
+		case kMsgRetentionAnswer:
+		{
+			const bool remove = message->GetInt32("which", 0) == 1;
+			for (TrackRecord& record : fOldRecords) {
+				if (remove)
+					RemoveRecord(record.discID, record.trackNumber);
+				else {
+					// kept: asked again in a year
+					record.updated = time(NULL);
+					SaveRecord(record);
+				}
+			}
+			fOldRecords.clear();
+			if (fUnverified != NULL)
+				fUnverified->Refresh();
+			break;
+		}
+
+		case kMsgRecheckVerified:
+		{
+			BString text;
+			text.SetToFormat(B_TRANSLATE("%s now verifies (%s, confidence %d)."),
+				message->GetString("title", ""), message->GetString("by", ""),
+				(int)message->GetInt32("confidence", 0));
+			BNotification notification(B_INFORMATION_NOTIFICATION);
+			notification.SetGroup("CD Masher");
+			notification.SetTitle(message->GetString("album", ""));
+			notification.SetContent(text);
+			notification.Send();
+			break;
+		}
+
+		case kMsgRecheckEnded:
+			if (fRecheckForced) {
+				fRecheckForced = false;
+				BString text;
+				text.SetToFormat(B_TRANSLATE("Looked again at %d track(s): %d verify now."),
+					(int)message->GetInt32("looked", 0), (int)message->GetInt32("verified", 0));
+				BNotification notification(B_INFORMATION_NOTIFICATION);
+				notification.SetGroup("CD Masher");
+				notification.SetTitle(B_TRANSLATE("Tracks that didn't verify"));
+				notification.SetContent(text);
+				notification.Send();
+			}
+			if (fUnverified != NULL)
+				fUnverified->Refresh();
+			break;
+
+		case kMsgSelectAllTracks:
+			_Current()->SelectAllTracks();
+			break;
+
+		case kMsgToggleEject:
+			_Current()->ToggleEject();
+			break;
+
+		case kMsgGoToDrive:
+		{
+			const int32 index = message->GetInt32("index", -1);
+			if (index >= 0 && index < (int32)fPanels.size())
+				fTabView->Select(index);
+			break;
+		}
+
+		case kMsgTabSelected:
+		{
+			DiscPanel* current = _Current();
+			for (DiscPanel* panel : fPanels)
+				panel->Selected(panel == current);
+			break;
+		}
+
+		default:
+			// what a panel doesn't handle climbs back up to the window: don't send it down again
+			if (fForwarding) {
+				BWindow::MessageReceived(message);
+				break;
+			}
+			fForwarding = true;
+			if (ForEveryPanel(message->what)) {
+				for (DiscPanel* panel : fPanels)
+					panel->MessageReceived(message);
+			} else
+				_Current()->MessageReceived(message);
+			fForwarding = false;
+	}
+}
+
+
+static void
+Trace(const char* what)
+{
+	if (getenv("CDMASHER_TRACE") == NULL)
+		return;
+	FILE* f = fopen("/tmp/cdm-trace.txt", "a");
+	if (f != NULL) {
+		fprintf(f, "%lld %s\n", (long long)(system_time() / 1000), what);
+		fclose(f);
+	}
+}
+
+
+// Where the time goes when the tabs appear: one line per step, rewritten at each launch.
+static void
+StartupLog(const char* what)
+{
+	static bigtime_t start = system_time();
+	static bool first = true;
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
+		return;
+	path.Append("CDMasher/startup-log.txt");
+	FILE* file = fopen(path.Path(), first ? "w" : "a");
+	first = false;
+	if (file == NULL)
+		return;
+	fprintf(file, "%6lld ms  %s\n", (long long)((system_time() - start) / 1000), what);
+	fclose(file);
+}
+
+
+// The longest device paths compare by their numbers, so scsi/1/3 comes before scsi/10/0.
+static bool
+DeviceBefore(const BString& a, const BString& b)
+{
+	if (a.IsEmpty() || b.IsEmpty())
+		return !a.IsEmpty() && b.IsEmpty();
+	const char* x = a.String();
+	const char* y = b.String();
+	while (*x != '\0' && *y != '\0') {
+		if (isdigit(*x) && isdigit(*y)) {
+			long m = strtol(x, (char**)&x, 10);
+			long n = strtol(y, (char**)&y, 10);
+			if (m != n)
+				return m < n;
+		} else {
+			if (*x != *y)
+				return *x < *y;
+			x++;
+			y++;
+		}
+	}
+	return *x == '\0' && *y != '\0';
+}
+
+
+// the model, or the name the user gave the drive
+BString
+MainWindow::_DriveLabel(const BString& device) const
+{
+	for (const DriveEntry& drive : fDrives) {
+		if (drive.device != device)
+			continue;
+		BString named = fSettings.driveNames.GetString(drive.name.String(), "");
+		if (!named.IsEmpty())
+			return named;
+		int32 space = drive.name.FindLast(' ');
+		BString model;
+		drive.name.CopyInto(model, space + 1, drive.name.Length());
+		return model;
+	}
+	return "";
+}
+
+
+void
+MainWindow::_ShowMonitor()
+{
+	if (fMonitor == NULL)
+		fMonitor = new RipMonitor(BMessenger(this));
+	_UpdateMonitor();
+	if (fMonitor->IsHidden())
+		fMonitor->Show();
+	fMonitor->Activate();
+}
+
+
+// Once a second: fresh rows for the monitor, and it opens by itself when a second rip starts.
+void
+MainWindow::_UpdateMonitor()
+{
+	int ripping = 0;
+	for (DiscPanel* panel : fPanels)
+		ripping += panel->Ripping() ? 1 : 0;
+	if (ripping == 0)
+		fMonitorShown = false;
+	else if (ripping >= 2 && !fMonitorShown) {
+		fMonitorShown = true;
+		_ShowMonitor();
+	}
+	const bool window = fMonitor != NULL && !fMonitor->IsHidden();
+	const bool widgets = MonitorWidgetsExist();
+	if (!window && !widgets)
+		return;
+	std::vector<MonitorRow> rows;
+	for (DiscPanel* panel : fPanels)
+		rows.push_back(panel->Snapshot());
+	if (window)
+		fMonitor->SetRows(rows);
+	if (widgets)
+		MonitorWidgetPush(rows);
+}
+
+
+DiscPanel*
+MainWindow::_AddPanel(const BString& device, bool settle)
+{
+	StartupLog(BString("panel starts: ") << device);
+	DiscPanel* panel = new DiscPanel(fSettings, fShared, device, settle);
+	StartupLog("  built");
+	fPanels.push_back(panel);
+	_AddTab(panel);
+	StartupLog("  in its tab");
+	return panel;
+}
+
+
+// A tab owns the view it holds and deletes it, so each holds a box, and the panel can be taken
+// out of it first.
+void
+MainWindow::_AddTab(DiscPanel* panel)
+{
+	BGroupView* box = new BGroupView(B_VERTICAL, 0);
+	box->AddChild(panel);
+	fTabView->AddTab(box);
+}
+
+
+void
+MainWindow::_RemoveTab(int32 index, DiscPanel* panel)
+{
+	BTab* tab = fTabView->RemoveTab(index);
+	panel->RemoveSelf();
+	delete tab;
+}
+
+
+void
+MainWindow::_RemovePanel(DiscPanel* panel)
+{
+	for (size_t i = 0; i < fPanels.size(); i++) {
+		if (fPanels[i] != panel)
+			continue;
+		_RemoveTab(i, panel);
+		fPanels.erase(fPanels.begin() + i);
+		delete panel;
+		return;
+	}
+}
+
+
+// Every drive gets a tab, with a disc in it or not, in the order Haiku found the drives. A tab
+// goes only when its drive has been gone for two looks, and is not busy.
+void
+MainWindow::_SyncPanels()
+{
+	StartupLog("sync starts");
+	std::sort(fDrives.begin(), fDrives.end(), [](const DriveEntry& a, const DriveEntry& b) {
+		return DeviceBefore(a.device, b.device);
+	});
+	fShared.driveCount = fDrives.size();
+
+	bool created = false;
+	bool more = false;
+	for (const DriveEntry& drive : fDrives) {
+		DiscPanel* panel = NULL;
+		for (DiscPanel* candidate : fPanels) {
+			if (candidate->Drive() == drive.device)
+				panel = candidate;
+		}
+		if (panel == NULL && created) {
+			// one new panel at a time: each takes a moment to build, and the window should
+			// stay alive between them
+			more = true;
+			continue;
+		}
+		if (panel == NULL) {
+			// the panel that served no drive yet takes the first one
+			for (DiscPanel* candidate : fPanels) {
+				if (candidate->Drive().IsEmpty() && !candidate->Busy())
+					panel = candidate;
+			}
+			if (panel != NULL)
+				panel->SetDrive(drive.device);
+			else {
+				panel = _AddPanel(drive.device, false);
+				created = true;
+			}
+		}
+		fMisses.erase(drive.device);
+		panel->SetDriveState(drive.name, drive.tray, fSettings.CanCloseTray(drive.name));
+	}
+
+	if (!fDrives.empty()) {
+		std::vector<DiscPanel*> gone;
+		for (DiscPanel* panel : fPanels) {
+			if (panel->Drive().IsEmpty())
+				continue;
+			bool found = false;
+			for (const DriveEntry& drive : fDrives)
+				found = found || drive.device == panel->Drive();
+			if (!found && ++fMisses[panel->Drive()] >= 2 && !panel->Busy())
+				gone.push_back(panel);
+		}
+		for (DiscPanel* panel : gone) {
+			fMisses.erase(panel->Drive());
+			if (fPanels.size() > 1)
+				_RemovePanel(panel);
+		}
+	}
+	_Arrange();
+	StartupLog(more ? "sync done, more to build" : "sync done");
+	if (more)
+		PostMessage(kMsgContinueSync);
+}
+
+
+void
+MainWindow::_Arrange()
+{
+	// the tabs in drive order, the idle one last
+	std::vector<DiscPanel*> order = fPanels;
+	std::stable_sort(order.begin(), order.end(), [](DiscPanel* a, DiscPanel* b) {
+		return DeviceBefore(a->Drive(), b->Drive());
+	});
+	if (order != fPanels) {
+		DiscPanel* front = _Current();
+		for (size_t i = fPanels.size(); i > 0; i--)
+			_RemoveTab(i - 1, fPanels[i - 1]);
+		for (DiscPanel* panel : order)
+			_AddTab(panel);
+		fPanels = order;
+		for (size_t i = 0; i < fPanels.size(); i++) {
+			if (fPanels[i] == front)
+				fTabView->Select(i);
+		}
+	}
+	fTabView->ShowStrip(fPanels.size() > 1);
+	_UpdateTabs();
+	DiscPanel* current = _Current();
+	for (DiscPanel* panel : fPanels)
+		panel->Selected(panel == current);
+}
+
+
+void
+MainWindow::_UpdateTabs()
+{
+	// the album when a disc is in, the drive's name when not; the album is cut shorter, and
+	// only if it still doesn't fit does the drive's name come back alone
+	struct Stage {
+		bool	name;
+		int32	titleChars;
+	};
+	const Stage kStages[] = { { true, 20 }, { false, 16 }, { false, 10 }, { true, 0 } };
+	const float room = fTabView->Bounds().Width() - be_plain_font->Size() * 2;
+	std::vector<BString> labels;
+	float width = 0;
+	for (const Stage& stage : kStages) {
+		labels.clear();
+		width = 0;
+		for (size_t i = 0; i < fPanels.size(); i++) {
+			BString name = _DriveLabel(fPanels[i]->Drive());
+			fPanels[i]->SetNickname(name);
+			BString title = fPanels[i]->DiscTitle();
+			if (stage.titleChars == 0)
+				title = "";
+			else if (title.CountChars() > stage.titleChars) {
+				title.TruncateChars(stage.titleChars - 1);
+				title << B_UTF8_ELLIPSIS;
+			}
+			BString label;
+			if (title.IsEmpty())
+				label = name;
+			else if (stage.name && !name.IsEmpty())
+				label << name << ": " << title;
+			else
+				label = title;
+			float progress = fPanels[i]->Progress();
+			if (progress >= 0)
+				label << " " << (int)(progress * 100) << "%";
+			labels.push_back(label);
+			width += be_plain_font->StringWidth(label.String()) + be_plain_font->Size() * 2.5f;
+		}
+		if (width <= room)
+			break;
+	}
+	if (width > room && !labels.empty()) {
+		// even the names alone are too wide: cut them all to what fits, so no tab is lost
+		const float each = room / labels.size() - be_plain_font->Size() * 2.5f;
+		const int32 chars = std::max<int32>(3,
+			(int32)(each / be_plain_font->StringWidth("n")));
+		for (BString& label : labels) {
+			if (label.CountChars() > chars) {
+				label.TruncateChars(chars - 1);
+				label << B_UTF8_ELLIPSIS;
+			}
+		}
+	}
+	for (size_t i = 0; i < fPanels.size(); i++) {
+		BTab* tab = fTabView->TabAt(i);
+		if (tab != NULL && labels[i] != tab->Label()) {
+			tab->SetLabel(labels[i]);
+			fTabView->Invalidate();
+		}
+	}
+	_SyncDrivesMenu();
+}
+
+
+void
+MainWindow::FrameResized(float width, float height)
+{
+	BWindow::FrameResized(width, height);
+	if (fTabView != NULL)
+		_UpdateTabs();
+}
+
+
+// Every drive is in the Drives menu, so none is lost when the window is too narrow for its tabs.
+void
+MainWindow::_SyncDrivesMenu()
+{
+	if (KeyMenuBar() == NULL)
+		return;
+	if (fDrivesMenu == NULL) {
+		BMenuItem* item = KeyMenuBar()->FindItem(B_TRANSLATE("Drives"));
+		if (item == NULL)
+			return;
+		fDrivesMenu = item->Submenu();
+	}
+	// the drives, then a separator and the place their settings are
+	if (fDrivesMenu->CountItems() != (int32)fPanels.size() + 2) {
+		fDrivesMenu->RemoveItems(0, fDrivesMenu->CountItems(), true);
+		for (size_t i = 0; i < fPanels.size(); i++) {
+			BMessage* message = new BMessage(kMsgGoToDrive);
+			message->AddInt32("index", i);
+			fDrivesMenu->AddItem(new BMenuItem("", message, i < 9 ? '1' + i : 0));
+		}
+		fDrivesMenu->AddSeparatorItem();
+		BMessage* prefs = new BMessage(kMsgSetupPrefs);
+		prefs->AddInt32("tab", 6);		// Drive, the last of Preferences' tabs
+		fDrivesMenu->AddItem(new BMenuItem(B_TRANSLATE("Drive preferences" B_UTF8_ELLIPSIS),
+			prefs));
+		fDrivesMenu->SetTargetForItems(this);
+	}
+	for (size_t i = 0; i < fPanels.size(); i++) {
+		BMenuItem* item = fDrivesMenu->ItemAt(i);
+		BTab* tab = fTabView->TabAt(i);
+		if (item == NULL || tab == NULL)
+			continue;
+		// the whole name and album, whatever the tab can show
+		BString label = _DriveLabel(fPanels[i]->Drive());
+		if (!label.IsEmpty() && !fPanels[i]->DiscTitle().IsEmpty())
+			label << ": ";
+		label << fPanels[i]->DiscTitle();
+		if (label.IsEmpty())
+			label = B_TRANSLATE("Drive");
+		if (label != item->Label())
+			item->SetLabel(label);
+		item->SetMarked(fTabView->Selection() == (int32)i);
+	}
+}
+
+
+// The Disc menu's checks belong to the tab in front.
+void
+MainWindow::MenusBeginning()
+{
+	BWindow::MenusBeginning();
+	DiscPanel* panel = _Current();
+	BMenuItem* rip = KeyMenuBar()->FindItem(kMsgToggleAutoRip);
+	if (rip != NULL) {
+		rip->SetMarked(panel->AutoRipOn() && fDrives.size() <= 1);
+		// one disc at a time can be watched, so it is for a single drive only
+		rip->SetEnabled(fDrives.size() <= 1);
+	}
+}
+
+
+bool
+MainWindow::QuitRequested()
+{
+	if (fMonitor != NULL) {
+		fMonitor->Dismiss();
+		fMonitor = NULL;
+	}
+	if (fUnverified != NULL && fUnverified->Lock()) {
+		fUnverified->Quit();
+		fUnverified = NULL;
+	}
+	for (DiscPanel* panel : fPanels) {
+		if (!panel->PrepareToQuit())
+			return false;
+	}
+	return true;
+}
+
+
+// Any click or key press in the window means someone is looking, so the disc waits for them.
+void
+MainWindow::DispatchMessage(BMessage* message, BHandler* target)
+{
+	_Current()->NoteActivity(message);
+	BWindow::DispatchMessage(message, target);
 }

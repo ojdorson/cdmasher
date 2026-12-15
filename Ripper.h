@@ -73,6 +73,8 @@ struct RipJob {
 	BString	driveName;
 	BString	offsetSource;
 	bool	careful = false;	// read through cdparanoia and flag what stays doubtful
+	bool	recover = false;	// read again and again, settling what the reads disagree on
+	int32	readSpeed = 0;		// times playback speed to set the drive to; 0 leaves its default
 	bool	warmUp = false;		// read ahead of the first track, to wake a drive that was idle
 	bool	cueSheet = false;	// write a cue sheet in each album folder
 	bool	albumLog = false;	// and a short rip log
@@ -102,7 +104,7 @@ const uint32 kMsgRipProgress = 'rPrg';
 const uint32 kMsgRipFinished = 'rFin';
 
 // Deletes the audio kept for retrying failed encodes.
-void ForgetRetainedEncodes();
+void ForgetRetainedEncodes(const BString& device = BString());
 
 const char* Extension(Format format);
 const char* FormatName(Format format);
@@ -117,6 +119,16 @@ BString ImagePath(const Album& album, const Output& output);
 
 // Whether any job is running, so nothing else takes the drive meanwhile.
 bool RipInProgress();
+// Where audio kept for another try, or prepared for one, lives.
+BString RetryWorkFolder();
+// Decodes a file in the library into the WAV a retry encodes from, and fills in the entry's
+// audio facts (length, hash, CRC-32). The entry's method says where the audio came from.
+bool PrepareSubstitute(const BString& source, const BString& wavPath, RetryEntry& entry,
+	const std::atomic<bool>& cancel);
+
+// Whether a rip has this drive's controller to itself, because the controller also holds the
+// disk the rip writes to. Drives on other controllers aren't held up by it.
+bool ControllerHeldByRip(const BString& device);
 
 // Reads the disc on the calling thread, one track at a time, while worker threads
 // encode and check the tracks already read. Returns when all of it is done.

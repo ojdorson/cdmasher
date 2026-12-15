@@ -35,6 +35,7 @@ const uint32 kMsgPrefsAlbumLog = 'prAl';		// likewise
 const uint32 kMsgPrefsAccurateRip = 'prAr';	// "be:value"
 const uint32 kMsgPrefsCTDB = 'prCd';	// "be:value"
 const uint32 kMsgPrefsCTDBRepair = 'prCr';	// "be:value"
+const uint32 kMsgPrefsRecheck = 'prRk';		// "be:value"
 const uint32 kMsgPrefsExtraTags = 'prXt';		// likewise
 const uint32 kMsgPrefsBothNames = 'prBn';		// likewise
 // "preferred" source, "gnudb", "email"; "ask now" once gnudb is ready to be asked
@@ -53,7 +54,8 @@ const uint32 kMsgPrefsShow = 'prSh';
 class PreferencesWindow : public BWindow {
 public:
 								PreferencesWindow(const BMessenger& owner, bool welcome,
-									const BMessage& offsets, const BMessage& sources,
+									const BMessage& offsets, const BMessage& names,
+									const BMessage& sources,
 									const BMessage& warmUpChoices, bool warmUpDefault, bool careful);
 
 	virtual	void				MessageReceived(BMessage* message);
@@ -97,7 +99,9 @@ private:
 			BCheckBox*			fAccurateRip;
 			BCheckBox*			fCTDB;
 			BCheckBox*			fCTDBRepair;
+			BCheckBox*			fRecheck;
 			BCheckBox*			fAutoRipBox;
+			BView*				fAutoRipNote;
 			BCheckBox*			fCarefulBox;
 			BCheckBox*			fEjectBox;
 			BCheckBox*			fImageBox;
