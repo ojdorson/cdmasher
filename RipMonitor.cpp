@@ -821,22 +821,21 @@ public:
 			BMenuItem* item = new BMenuItem(label, message);
 			item->SetTarget(this);
 			menu->AddItem(item);
+			return item;
 		};
 		if (!fWindowed) {
 			add("Show CD Masher", "show");
 			menu->AddSeparatorItem();
 		}
-		add("Column", "layout0");
-		add("Blocks", "layout1");
-		menu->ItemAt(fLayout)->SetMarked(true);
+		add("Column", "layout0")->SetMarked(fLayout == MONITOR_COLUMN);
+		add("Blocks", "layout1")->SetMarked(fLayout == MONITOR_BLOCKS);
 		menu->AddSeparatorItem();
-		add("Drive and album names", "names");
-		menu->FindItem("Drive and album names")->SetMarked(fNames);
+		add("Drive and album names", "names")->SetMarked(fNames);
 		if (!fWindowed) {
 			menu->AddSeparatorItem();
-			add("Light text", "style0");
-			add("Dark text", "style1");
-			add("Panel background", "style2");
+			add("Light text", "style0")->SetMarked(fStyle == WIDGET_LIGHT);
+			add("Dark text", "style1")->SetMarked(fStyle == WIDGET_DARK);
+			add("Panel background", "style2")->SetMarked(fStyle == WIDGET_PANEL);
 			menu->AddSeparatorItem();
 			add("Show or hide drag handle", "handle");
 			add("Remove from the desktop", "remove");
