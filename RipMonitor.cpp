@@ -3,6 +3,7 @@
 #include <Archivable.h>
 #include <Autolock.h>
 #include <Catalog.h>
+#include <ColorControl.h>
 #include <Deskbar.h>
 #include <Dragger.h>
 #include <Locker.h>
@@ -255,6 +256,39 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		(void)empty;
 	};
 
+	// a mark over the disc says how it ended, whatever colour the disc is
+	auto drawMark = [&](BPoint centre, float diameter, MonitorState state) {
+		if (state != MONITOR_DONE && state != MONITOR_PROBLEMS && state != MONITOR_STALLED)
+			return;
+		const float s = diameter * 0.26f;
+		auto stroke = [&](rgb_color color, float pen) {
+			v->SetHighColor(color);
+			v->SetPenSize(pen);
+			v->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+			if (state == MONITOR_DONE) {
+				v->MovePenTo(BPoint(centre.x - s, centre.y + s * 0.1f));
+				v->StrokeLine(BPoint(centre.x - s, centre.y + s * 0.1f),
+					BPoint(centre.x - s * 0.3f, centre.y + s * 0.8f));
+				v->StrokeLine(BPoint(centre.x - s * 0.3f, centre.y + s * 0.8f),
+					BPoint(centre.x + s, centre.y - s * 0.7f));
+			} else if (state == MONITOR_STALLED) {
+				v->StrokeLine(BPoint(centre.x - s * 0.8f, centre.y - s * 0.8f),
+					BPoint(centre.x + s * 0.8f, centre.y + s * 0.8f));
+				v->StrokeLine(BPoint(centre.x + s * 0.8f, centre.y - s * 0.8f),
+					BPoint(centre.x - s * 0.8f, centre.y + s * 0.8f));
+			} else {
+				v->StrokeLine(BPoint(centre.x, centre.y - s * 0.9f),
+					BPoint(centre.x, centre.y + s * 0.25f));
+				v->StrokeLine(BPoint(centre.x, centre.y + s * 0.85f),
+					BPoint(centre.x, centre.y + s * 0.85f));
+			}
+		};
+		stroke(make_color(0, 0, 0, 200), 4.5f);
+		stroke(make_color(255, 255, 255), 2.4f);
+		v->SetPenSize(1);
+		v->SetLineMode(B_BUTT_CAP, B_MITER_JOIN);
+	};
+
 	double totalRead = 0;
 	int32 totalEncoders = 0, finished = 0, total = 0, ripping = 0;
 
@@ -275,7 +309,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			fraction = 0;
 
 		BString percent;
-		if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED)
+		if (r.state == MONITOR_RIPPING)
 			percent.SetToFormat("%d%%", (int)(fraction * 100));
 		const BString figures = MonitorFigures(r, fraction);
 		BString quiet(r.album.IsEmpty() ? BString(MonitorStateText(r.state)) : r.album);
@@ -314,6 +348,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			drawDisc(centre, g.disc, fraction, fill, false);
 			if (!percent.IsEmpty())
 				centered(percent, centre.x, centre.y + g.line * 0.3f, look.text, be_bold_font);
+			drawMark(centre, g.disc, r.state);
 		} else {
 			const float centre = cell.left + g.blockW / 2;
 			const float width = g.blockW - g.em * 0.4f;
@@ -321,6 +356,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			drawDisc(discCentre, g.disc, fraction, fill, false);
 			if (!percent.IsEmpty())
 				centered(percent, centre, discCentre.y + g.line * 0.3f, look.text, be_bold_font);
+			drawMark(discCentre, g.disc, r.state);
 			float y = cell.top + g.disc + g.line * 1.2f;
 			if (names) {
 				BString head(r.name);
@@ -490,6 +526,45 @@ private:
 };
 
 
+// the colour chooser Haiku gives every app, for a colour that isn't in the list
+class ColorWindow : public BWindow {
+public:
+	ColorWindow(const BString& device, const BString& drive, rgb_color current)
+		:
+		BWindow(BRect(120, 120, 400, 300), "Disc colour", B_FLOATING_WINDOW_LOOK,
+			B_NORMAL_WINDOW_FEEL, B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
+				| B_ASYNCHRONOUS_CONTROLS | B_CLOSE_ON_ESCAPE),
+		fDevice(device)
+	{
+		SetTitle(BString("Disc colour: ") << drive);
+		BMessage* change = new BMessage('clCh');
+		fControl = new BColorControl(BPoint(8, 8), B_CELLS_32x8, 6, "colour", change);
+		fControl->SetValue(current);
+		fControl->SetTarget(this);
+		BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+			.SetInsets(B_USE_SMALL_INSETS)
+			.Add(fControl);
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what == 'clCh') {
+			const rgb_color color = fControl->ValueAsColor();
+			BMessage set(kMsgMonitorSetColor);
+			set.AddString("device", fDevice);
+			set.AddInt32("color", (color.red << 16) | (color.green << 8) | color.blue);
+			BMessenger(kSignature).SendMessage(&set);
+			return;
+		}
+		BWindow::MessageReceived(message);
+	}
+
+private:
+	BString			fDevice;
+	BColorControl*	fControl;
+};
+
+
 struct PaletteEntry {
 	const char*	name;
 	rgb_color	color;
@@ -497,12 +572,17 @@ struct PaletteEntry {
 
 static const PaletteEntry kPalette[] = {
 	{ "Blue", { 51, 102, 152, 255 } },
-	{ "Teal", { 0, 142, 151, 255 } },
+	{ "Navy", { 30, 50, 110, 255 } },
 	{ "Cyan", { 60, 170, 220, 255 } },
+	{ "Teal", { 0, 142, 151, 255 } },
+	{ "Indigo", { 90, 80, 170, 255 } },
 	{ "Purple", { 140, 90, 180, 255 } },
-	{ "Pink", { 220, 100, 150, 255 } },
+	{ "Magenta", { 190, 60, 150, 255 } },
+	{ "Pink", { 225, 120, 160, 255 } },
+	{ "Orange", { 255, 105, 20, 255 } },
 	{ "Brown", { 140, 100, 60, 255 } },
-	{ "Graphite", { 90, 90, 100, 255 } },
+	{ "Slate", { 110, 125, 140, 255 } },
+	{ "Graphite", { 75, 75, 80, 255 } },
 };
 
 
@@ -718,6 +798,14 @@ public:
 				colours->AddItem(item);
 			}
 			colours->AddSeparatorItem();
+			BMessage* other = new BMessage(kMsgMonitorWidgetAction);
+			other->AddString("action", "other");
+			other->AddString("device", row.device);
+			other->AddString("name", row.name);
+			other->AddInt32("color", (row.color.red << 16) | (row.color.green << 8) | row.color.blue);
+			BMenuItem* more = new BMenuItem("Other\xe2\x80\xa6", other);
+			more->SetTarget(this);
+			colours->AddItem(more);
 			BMessage* reset = new BMessage(kMsgMonitorSetColor);
 			reset->AddString("device", row.device);
 			BMenuItem* none = new BMenuItem("Default colour", reset);
@@ -797,6 +885,11 @@ public:
 					if (fWindowed)
 						SaveWindowLayout(fLayout, fNames);
 					SetRows(fRows);
+				} else if (action == "other") {
+					const int32 packed = message->GetInt32("color", 0);
+					(new ColorWindow(message->GetString("device", ""),
+						message->GetString("name", ""),
+						make_color((packed >> 16) & 255, (packed >> 8) & 255, packed & 255)))->Show();
 				} else if (action == "names") {
 					fNames = !fNames;
 					if (fWindowed)
