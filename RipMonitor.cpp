@@ -133,8 +133,17 @@ MonitorStateText(MonitorState state)
 		case MONITOR_PROBLEMS:	return B_TRANSLATE("Done, with problems");
 		case MONITOR_TRAY_OPEN:	return B_TRANSLATE("Tray open");
 		case MONITOR_STALLED:	return B_TRANSLATE("Not responding");
+		case MONITOR_STOPPED:	return B_TRANSLATE("Stopped");
+		case MONITOR_RECOVERING:	return B_TRANSLATE("Recovering");
 	}
 	return "";
+}
+
+
+static bool
+Reading(MonitorState state)
+{
+	return state == MONITOR_RIPPING || state == MONITOR_RECOVERING;
 }
 
 
@@ -143,7 +152,7 @@ static BString
 MonitorFigures(const MonitorRow& r, float fraction)
 {
 	BString numbers;
-	if (r.state == MONITOR_RIPPING) {
+	if (Reading(r.state)) {
 		BString part;
 		if (r.readX > 0) {
 			part.SetToFormat(B_TRANSLATE("Disc %.1f×"), r.readX);
@@ -260,7 +269,8 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 	// a mark over the disc says where it stands, whatever colour the disc is
 	auto drawMark = [&](BPoint c, float diameter, MonitorState state) {
 		if (state != MONITOR_DONE && state != MONITOR_PROBLEMS && state != MONITOR_STALLED
-				&& state != MONITOR_QUEUED && state != MONITOR_TRAY_OPEN)
+				&& state != MONITOR_QUEUED && state != MONITOR_TRAY_OPEN
+				&& state != MONITOR_STOPPED && state != MONITOR_RECOVERING)
 			return;
 		const float s = diameter * 0.26f;
 		auto line = [&](float x1, float y1, float x2, float y2) {
@@ -287,6 +297,30 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 					line(0.7f, 0.9f, -0.7f, 0.9f);
 					line(-0.7f, 0.9f, 0, 0);
 					line(0, 0, -0.7f, -0.9f);
+					break;
+				case MONITOR_STOPPED:
+					// a square
+					line(-0.7f, -0.7f, 0.7f, -0.7f);
+					line(0.7f, -0.7f, 0.7f, 0.7f);
+					line(0.7f, 0.7f, -0.7f, 0.7f);
+					line(-0.7f, 0.7f, -0.7f, -0.7f);
+					break;
+				case MONITOR_RECOVERING:
+					// two arrows chasing each other round a circle
+					for (int half = 0; half < 2; half++) {
+						const float base = half * M_PI;
+						for (int k = 0; k < 6; k++) {
+							const float t1 = base + 0.35f + k * 0.4f;
+							const float t2 = base + 0.35f + (k + 1) * 0.4f;
+							line(0.85f * cosf(t1), 0.85f * sinf(t1), 0.85f * cosf(t2),
+								0.85f * sinf(t2));
+						}
+						const float end = base + 0.35f + 6 * 0.4f;
+						const float ex = 0.85f * cosf(end), ey = 0.85f * sinf(end);
+						line(ex, ey, ex + 0.5f * cosf(end + 2.0f), ey + 0.5f * sinf(end + 2.0f));
+						line(ex, ey, ex + 0.5f * cosf(end - 0.15f - 1.2f),
+							ey + 0.5f * sinf(end - 0.15f - 1.2f));
+					}
 					break;
 				case MONITOR_TRAY_OPEN:
 					// the eject symbol: a triangle over a bar
@@ -331,7 +365,9 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			fill = make_color(225, 160, 40);
 		else if (r.state == MONITOR_STALLED)
 			fill = make_color(210, 70, 60);
-		else if (r.state != MONITOR_RIPPING)
+		else if (r.state == MONITOR_STOPPED)
+			fill = look.dim;
+		else if (r.state != MONITOR_RIPPING && r.state != MONITOR_RECOVERING)
 			fraction = 0;
 
 		BString percent;
@@ -352,10 +388,10 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 					BPoint(left, cell.top + g.line * 3), look.dim, be_plain_font);
 			} else {
 				// the state or figures, and how long it has taken
-				BString first = r.state == MONITOR_RIPPING && !figures.IsEmpty()
+				BString first = Reading(r.state) && !figures.IsEmpty()
 					? figures : BString(MonitorStateText(r.state));
 				BString second;
-				if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED) {
+				if (Reading(r.state) || r.state == MONITOR_STALLED) {
 					int32 seconds = r.elapsed / 1000000;
 					second.SetToFormat("%d:%02d", (int)(seconds / 60), (int)(seconds % 60));
 					if (r.total > 0) {
@@ -392,7 +428,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 				y += g.line * 1.2f;
 			}
 			BString stats = figures;
-			if (r.state != MONITOR_RIPPING && r.state != MONITOR_DONE
+			if (!Reading(r.state) && r.state != MONITOR_DONE
 					&& r.state != MONITOR_PROBLEMS)
 				stats = MonitorStateText(r.state);
 			else if (r.state == MONITOR_DONE)
@@ -404,7 +440,8 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			centered(fitted(stats, be_plain_font, width), centre, y, look.dim, be_plain_font);
 		}
 
-		if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED) {
+		if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED
+				|| r.state == MONITOR_RECOVERING) {
 			totalRead += r.readX;
 			totalEncoders += r.encoders;
 			ripping++;

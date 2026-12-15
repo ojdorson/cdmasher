@@ -19,7 +19,9 @@ enum MonitorState {
 	MONITOR_DONE,		// finished, everything verified or nothing to doubt
 	MONITOR_PROBLEMS,	// finished, but something failed or didn't verify
 	MONITOR_TRAY_OPEN,
-	MONITOR_STALLED		// ripping, but nothing has moved for a long time
+	MONITOR_STALLED,	// ripping, but nothing has moved for a long time
+	MONITOR_STOPPED,	// the rip was stopped
+	MONITOR_RECOVERING	// rereading a track that didn't verify, with the other drives' reads
 };
 
 

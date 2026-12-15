@@ -4524,6 +4524,7 @@ DiscPanel::_StartRip()
 	const BString driveName = knownDrive ? ripDrive.Name() : BString();
 	job.directRead = true;
 	job.recover = fRecoverNext && again;
+	fRipRecovering = job.recover;
 	// reads of a drive whose offset isn't set can't be lined up with the others'
 	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {
 		(new BAlert("offset", B_TRANSLATE("This drive's offset isn't set, so what it reads "
@@ -5959,12 +5960,14 @@ DiscPanel::Snapshot() const
 	row.finished = finished;
 	row.total = total;
 	if (ripping)
-		row.state = fStalled ? MONITOR_STALLED : MONITOR_RIPPING;
+		row.state = fStalled ? MONITOR_STALLED
+			: fRipRecovering ? MONITOR_RECOVERING : MONITOR_RIPPING;
 	else if (fQueuedRip)
 		row.state = MONITOR_QUEUED;
 	else if (fRipStarted != 0 && !fAlbum.tracks.empty() && !fLastRip.IsEmpty()
 			&& fLastRipDisc == fDisc.id) {
-		row.state = fLastRip.StartsWith("done") ? MONITOR_DONE : MONITOR_PROBLEMS;
+		row.state = fLastRip.StartsWith("done") ? MONITOR_DONE
+			: fLastRip.StartsWith("stopped") ? MONITOR_STOPPED : MONITOR_PROBLEMS;
 		row.total = fRipped.size();
 		row.finished = fRipped.size();
 	} else if (fAlbum.tracks.empty())

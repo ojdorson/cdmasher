@@ -223,6 +223,7 @@ private:
 			}					fAsk;
 			bigtime_t			fLastProgress = 0;		// when the rip last reported anything
 			bool				fStalled = false;
+			bool				fRipRecovering = false;	// the rip under way recovers tracks
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
 			BString				fNickname;			// what the drive's tab is called
 			int					fBusHeld = -1;			// the controller this rip has to itself, or -1
