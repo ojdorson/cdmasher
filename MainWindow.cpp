@@ -2437,6 +2437,21 @@ DiscPanel::MessageReceived(BMessage* message)
 						fReadingNow / (44100 * 4));
 					fStruggleText->SetText(text);
 					fStruggle->Show();
+					// the tab may be behind another, or the window hidden: a notification
+					// brings you to it
+					if (!fSelected || Window() == NULL || !Window()->IsActive()) {
+						BString drive = fNickname.IsEmpty() ? fDriveModel : fNickname;
+						BNotification notification(B_IMPORTANT_NOTIFICATION);
+						notification.SetGroup("CD Masher");
+						notification.SetMessageID(BString("struggle ") << fDriveChoice);
+						notification.SetTitle(BString(drive) << B_TRANSLATE(" is struggling"));
+						notification.SetContent(BString(fAlbum.title) << ": " << text
+							<< " " << B_TRANSLATE("Click to open its tab."));
+						notification.SetOnClickApp("application/x-vnd.OJDorson-CDMasher");
+						notification.AddOnClickArg("--show-drive");
+						notification.AddOnClickArg(fDriveChoice);
+						notification.Send();
+					}
 				} else if (fSlowSince == 0 && fStruggle != NULL && !fStruggle->IsHidden())
 					fStruggle->Hide();
 				const bigtime_t quiet = system_time() - fLastProgress;
@@ -2718,7 +2733,8 @@ const char*
 DiscPanel::_EmptyText() const
 {
 	if (fTray == TRAY_HAS_DISC)
-		return B_TRANSLATE("A disc is in the drive but Haiku hasn't mounted it. Click Mount.");
+		return B_TRANSLATE("Haiku hasn't noticed the disc in this drive. Click Mount, or open the "
+			"tray and close it again by hand.");
 	if (fTray == TRAY_OPENED)
 		return B_TRANSLATE("The tray is open.");
 	return B_TRANSLATE("Insert an audio CD.");

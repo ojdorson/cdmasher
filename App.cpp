@@ -22,6 +22,16 @@ public:
 		fWindow->Show();
 	}
 
+	// a notification's click: show that drive's tab
+	virtual void ArgvReceived(int32 argc, char** argv)
+	{
+		if (argc >= 3 && strcmp(argv[1], "--show-drive") == 0 && fWindow != NULL) {
+			BMessage show(kMsgMonitorPick);
+			show.AddString("device", argv[2]);
+			fWindow->PostMessage(&show);
+		}
+	}
+
 	virtual void MessageReceived(BMessage* message)
 	{
 		switch (message->what) {
