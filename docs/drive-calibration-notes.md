@@ -111,3 +111,7 @@ Rip:TOC and drives agree (2026-12-14, 1.0~beta2-42): every file gets Rip:TOC (fi
 attribute and, with "additional tags" on, a CDMASHER_TOC tag, so a track can be re-checked against AccurateRip/CTDB later and the layout survives a copy off BFS. When
 a recovery ends with no sector in doubt and at least 3 drives of at least 2 makes (MakerOf in Ripper.cpp: LG incl. hp, TSST, Optiarc, LiteOn incl. PLDS/ATAPI/ASUS) have read it, the track is
 marked "Drives agree (N)" (Rip:DrivesAgree, Rip:Check = Drives agree) instead of uncertain. No new prompts: it only arises from the merge flow, which only starts after trouble.
+
+## To do (2026-12-15)
+- Redesign the calibration routine (it measures one drive at a time).
+- Add an all-drives-at-once system test: read every loaded drive together for about two minutes with per-command timing; report speed per drive, longest stall, and whether drives hold each other back (lockstep rates, shared stalls). Method: ahci-report/overnight/mr.cpp.
