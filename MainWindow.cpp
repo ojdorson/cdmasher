@@ -5707,6 +5707,40 @@ public:
 	{
 	}
 
+	// a tab is its label and this much; tabs fill the strip, the spare room shared equally
+	static float Padding()
+	{
+		return ceilf(be_control_look->DefaultLabelSpacing() * 3.3f);
+	}
+
+	static float Offset()
+	{
+		return BControlLook::ComposeSpacing(B_USE_WINDOW_SPACING);
+	}
+
+	float StripWidth() const
+	{
+		return Bounds().Width() - 2 * Offset();
+	}
+
+	virtual BRect TabFrame(int32 index) const
+	{
+		BRect frame = BTabView::TabFrame(index);
+		const int32 count = CountTabs();
+		if (count == 0 || !frame.IsValid())
+			return frame;
+		float total = 0;
+		for (int32 i = 0; i < count; i++)
+			total += StringWidth(TabAt(i)->Label()) + Padding();
+		const float extra = std::max(0.0f, (StripWidth() - total) / count);
+		float left = Offset();
+		for (int32 i = 0; i < index; i++)
+			left += StringWidth(TabAt(i)->Label()) + Padding() + extra;
+		frame.left = left;
+		frame.right = left + StringWidth(TabAt(index)->Label()) + Padding() + extra;
+		return frame;
+	}
+
 	virtual void Select(int32 tab)
 	{
 		BTabView::Select(tab);
@@ -6478,54 +6512,68 @@ MainWindow::_Arrange()
 void
 MainWindow::_UpdateTabs()
 {
-	// the album when a disc is in, the drive's name when not; the album is cut shorter, and
-	// only if it still doesn't fit does the drive's name come back alone
-	struct Stage {
-		bool	name;
-		int32	titleChars;
-	};
-	const Stage kStages[] = { { true, 20 }, { false, 16 }, { false, 10 }, { true, 0 } };
-	const float room = fTabView->Bounds().Width() - be_plain_font->Size() * 2;
-	std::vector<BString> labels;
-	float width = 0;
-	for (const Stage& stage : kStages) {
-		labels.clear();
-		width = 0;
-		for (size_t i = 0; i < fPanels.size(); i++) {
-			BString name = _DriveLabel(fPanels[i]->Drive());
-			fPanels[i]->SetNickname(name);
-			BString title = fPanels[i]->DiscTitle();
-			if (stage.titleChars == 0)
-				title = "";
-			else if (title.CountChars() > stage.titleChars) {
-				title.TruncateChars(stage.titleChars - 1);
-				title << B_UTF8_ELLIPSIS;
-			}
-			BString label;
-			if (title.IsEmpty())
-				label = name;
-			else if (stage.name && !name.IsEmpty())
-				label << name << ": " << title;
-			else
-				label = title;
-			float progress = fPanels[i]->Progress();
-			if (progress >= 0)
-				label << " " << (int)(progress * 100) << "%";
-			labels.push_back(label);
-			width += be_plain_font->StringWidth(label.String()) + be_plain_font->Size() * 2.5f;
-		}
-		if (width <= room)
-			break;
+	// the album when a disc is in, the drive's name when not. Each tab gets what its label
+	// needs; when they don't all fit, the longest are cut to a common width
+	const BFont* font = be_plain_font;
+	const float pad = DriveTabView::Padding();
+	const float room = fTabView->StripWidth();
+	const size_t count = fPanels.size();
+	std::vector<BString> names(count), titles(count), suffixes(count);
+	for (size_t i = 0; i < count; i++) {
+		names[i] = _DriveLabel(fPanels[i]->Drive());
+		fPanels[i]->SetNickname(names[i]);
+		titles[i] = fPanels[i]->DiscTitle();
+		float progress = fPanels[i]->Progress();
+		if (progress >= 0)
+			suffixes[i].SetToFormat(" %d%%", (int)(progress * 100));
 	}
-	if (width > room && !labels.empty()) {
-		// even the names alone are too wide: cut them all to what fits, so no tab is lost
-		const float each = room / labels.size() - be_plain_font->Size() * 2.5f;
-		const int32 chars = std::max<int32>(3,
-			(int32)(each / be_plain_font->StringWidth("n")));
-		for (BString& label : labels) {
-			if (label.CountChars() > chars) {
-				label.TruncateChars(chars - 1);
-				label << B_UTF8_ELLIPSIS;
+	auto total = [&](const std::vector<BString>& labels) {
+		float sum = 0;
+		for (const BString& label : labels)
+			sum += font->StringWidth(label.String()) + pad;
+		return sum;
+	};
+	std::vector<BString> labels(count);
+	// first with the drive's name before the album, then the album alone
+	for (int pass = 0; pass < 2; pass++) {
+		for (size_t i = 0; i < count; i++) {
+			if (titles[i].IsEmpty())
+				labels[i] = names[i];
+			else if (pass == 0 && !names[i].IsEmpty())
+				labels[i] << names[i] << ": " << titles[i];
+			else
+				labels[i] = titles[i];
+			labels[i] << suffixes[i];
+		}
+		if (total(labels) <= room)
+			break;
+		if (pass == 1) {
+			// still too wide: the longest are cut to the width that makes the rest fit
+			std::vector<float> wanted;
+			float budget = room;
+			for (size_t i = 0; i < count; i++) {
+				const BString& base = titles[i].IsEmpty() ? names[i] : titles[i];
+				wanted.push_back(font->StringWidth(base.String()));
+				budget -= pad + font->StringWidth(suffixes[i].String());
+			}
+			std::vector<float> sorted(wanted);
+			std::sort(sorted.begin(), sorted.end());
+			float cap = std::max(budget / count, font->Size() * 3);
+			float remaining = budget;
+			for (size_t k = 0; k < sorted.size(); k++) {
+				const float left = sorted.size() - k;
+				if (sorted[k] * left <= remaining)
+					remaining -= sorted[k];
+				else {
+					cap = std::max(remaining / left, font->Size() * 3);
+					break;
+				}
+			}
+			for (size_t i = 0; i < count; i++) {
+				BString base = titles[i].IsEmpty() ? names[i] : titles[i];
+				font->TruncateString(&base, B_TRUNCATE_END, cap);
+				labels[i] = base;
+				labels[i] << suffixes[i];
 			}
 		}
 	}
