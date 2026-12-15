@@ -6222,19 +6222,10 @@ MainWindow::_ShowMonitor()
 }
 
 
-// Once a second: fresh rows for the monitor, and it opens by itself when a second rip starts.
+// Once a second: fresh rows for the monitor window and its widgets.
 void
 MainWindow::_UpdateMonitor()
 {
-	int ripping = 0;
-	for (DiscPanel* panel : fPanels)
-		ripping += panel->Ripping() ? 1 : 0;
-	if (ripping == 0)
-		fMonitorShown = false;
-	else if (ripping >= 2 && !fMonitorShown) {
-		fMonitorShown = true;
-		_ShowMonitor();
-	}
 	const bool window = fMonitor != NULL && !fMonitor->IsHidden();
 	const bool widgets = MonitorWidgetsExist();
 	if (!window && !widgets)

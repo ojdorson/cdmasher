@@ -440,7 +440,6 @@ private:
 			std::vector<TrackRecord>	fOldRecords;	// offered for removal
 			bool				fRecheckForced = false;
 			RipMonitor*			fMonitor = NULL;
-			bool				fMonitorShown = false;	// opened for this run of rips already
 			bool				fSyncPending = false;
 			bigtime_t			fLastEvent = 0;
 			int32				fTicks = 0;
