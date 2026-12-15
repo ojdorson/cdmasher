@@ -2339,6 +2339,11 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			}
 			// CTDB's CRC-32 of a middle track is a plain one, so it can choose too
 			std::set<uint32> crcTargets;
+			bool databaseKnowsTrack = false;
+			if (ctdb.found && index >= 0 && index < discTracks) {
+				for (const CTDBEntry& entry : ctdb.entries)
+					databaseKnowsTrack = databaseKnowsTrack || index < (int32)entry.trackCRCs.size();
+			}
 			if (ctdb.found && index > 0 && index < discTracks - 1) {
 				for (const CTDBEntry& entry : ctdb.entries) {
 					if (index < (int32)entry.trackCRCs.size())
@@ -2487,7 +2492,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					(int)recovered.drives);
 				recoveredHow = "recovered by rereading, matched AccurateRip";
 				state.Report(i, note, true);
-			} else if (status == B_OK && agreeCount > 0) {
+			} else if (status == B_OK && agreeCount > 0 && !databaseKnowsTrack) {
 				note.SetToFormat(B_TRANSLATE("%d drives of different makes read every sector "
 					"alike, so the track counts as verified across them."), (int)agreeCount);
 				recoveredHow = "recovered by rereading, drives agree";
@@ -2527,6 +2532,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					(int)recovered.unread, (int)recovered.drives);
 				if (!places.IsEmpty())
 					note << " " << B_TRANSLATE("Trouble at ") << places << ".";
+				if (agreeCount > 0) {
+					BString same;
+					same.SetToFormat(B_TRANSLATE(" %d drives of different makes read it alike, but it "
+						"doesn't match what CTDB has from other people's rips: a spot every drive "
+						"misreads in the same way. Ripping the whole disc in one go can repair it "
+						"from CTDB's recovery data."), (int)agreeCount);
+					note << same;
+				}
 				if (!grade.text.IsEmpty())
 					note << " " << B_TRANSLATE("Likely audibility: ") << grade.text;
 				if (targets.empty())
