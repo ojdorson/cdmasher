@@ -224,6 +224,11 @@ private:
 			bigtime_t			fLastProgress = 0;		// when the rip last reported anything
 			bool				fStalled = false;
 			bool				fRipRecovering = false;	// the rip under way recovers tracks
+			class BGroupView*	fStruggle = NULL;		// offers another drive for a disc this one can't read
+			class BStringView*	fStruggleText = NULL;
+			bigtime_t			fSlowSince = 0;			// when reading last became very slow
+			bool				fStruggleDismissed = false;
+			bool				fEjectAfterStop = false;
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
 			BString				fNickname;			// what the drive's tab is called
 			int					fBusHeld = -1;			// the controller this rip has to itself, or -1

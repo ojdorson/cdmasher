@@ -137,6 +137,8 @@ enum {
 	kMsgSubstitute = 'sbTr',
 	kMsgSubstituteAnswer = 'sbAn',
 	kMsgSubstituteReleases = 'sbRl',
+	kMsgStruggleStop = 'sgSt',
+	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgBannerCopy = 'bnCp',
 	kMsgBannerLater = 'bnLt',
@@ -1188,8 +1190,24 @@ DiscPanel::_BuildLayout()
 		fBanner->AddChild(new BButton("banner", button.second, new BMessage(button.first)));
 	fBanner->Hide();
 
+	// the strip that says this drive is having a hard time with the disc
+	fStruggle = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	fStruggle->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	fStruggle->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
+		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
+	fStruggleText = new BStringView("struggle text", "");
+	fStruggleText->SetFont(be_bold_font);
+	fStruggle->AddChild(fStruggleText);
+	fStruggle->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and eject"),
+		new BMessage(kMsgStruggleStop)));
+	fStruggle->AddChild(new BButton("struggle keep", B_TRANSLATE("Keep trying"),
+		new BMessage(kMsgStruggleKeep)));
+	fStruggle->Hide();
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fBanner)
+		.Add(fStruggle)
 		// kept close, so the window fits a screen 768 pixels tall
 		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.SetInsets(B_USE_WINDOW_SPACING)
@@ -2020,6 +2038,19 @@ DiscPanel::MessageReceived(BMessage* message)
 			_Eject();
 			break;
 
+		case kMsgStruggleStop:
+			fEjectAfterStop = true;
+			if (fStruggle != NULL && !fStruggle->IsHidden())
+				fStruggle->Hide();
+			PostMessage(kMsgStop);
+			break;
+
+		case kMsgStruggleKeep:
+			fStruggleDismissed = true;
+			if (fStruggle != NULL && !fStruggle->IsHidden())
+				fStruggle->Hide();
+			break;
+
 		case kMsgStop:
 			fCancel = true;
 			fStatus->SetText(B_TRANSLATE("Stopping" B_UTF8_ELLIPSIS));
@@ -2391,6 +2422,23 @@ DiscPanel::MessageReceived(BMessage* message)
 				fRipTime = system_time() - fRipStarted;
 				_ShowStats();
 				// nothing has moved for a minute and a half: say so, and that Stop is there
+				// reading far slower than a drive should, for most of a minute: another drive may
+				// do better with this disc
+				if (fReadingDone || fReadingNow >= 0.3 * 44100 * 4)
+					fSlowSince = 0;
+				else if (fSlowSince == 0)
+					fSlowSince = system_time();
+				if (!fStruggleDismissed && fSlowSince != 0
+						&& system_time() - fSlowSince > 45000000 && !fCancel
+						&& fStruggle != NULL && fStruggle->IsHidden()) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("This drive is having a hard time with this disc "
+						"(reading at %.1f\xc3\x97). Another drive may do better."),
+						fReadingNow / (44100 * 4));
+					fStruggleText->SetText(text);
+					fStruggle->Show();
+				} else if (fSlowSince == 0 && fStruggle != NULL && !fStruggle->IsHidden())
+					fStruggle->Hide();
 				const bigtime_t quiet = system_time() - fLastProgress;
 				if (quiet > 90000000 && !fCancel) {
 					fStalled = true;
@@ -3472,6 +3520,10 @@ DiscPanel::TrackMenuAt(BPoint screen)
 void
 DiscPanel::_UpdateRow(int32 index)
 {
+	// the list can be rebuilt (a disc taken out, another read) while a rip's last messages come in
+	if (index < 0 || index >= (int32)fAlbum.tracks.size() || index >= (int32)fRows.size()
+			|| fRows[index] == NULL)
+		return;
 	const Track& track = fAlbum.tracks[index];
 	BRow* row = fRows[index];
 	int32 seconds = track.length / 1000000;
@@ -4742,6 +4794,8 @@ DiscPanel::_StartRip()
 	fAnimation->Start();
 	fLastProgress = system_time();
 	fStalled = false;
+	fSlowSince = 0;
+	fStruggleDismissed = false;
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 
 	resume_thread(fRipThread);
@@ -4753,6 +4807,14 @@ void
 DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
+	fSlowSince = 0;
+	if (fStruggle != NULL && !fStruggle->IsHidden())
+		fStruggle->Hide();
+	if (fEjectAfterStop) {
+		// the disc is to go to another drive
+		fEjectAfterStop = false;
+		PostMessage(kMsgEjectDisc);
+	}
 	if (fBusHeld >= 0) {
 		FreeBus(fBusHeld, fDisc.device);
 		fBusHeld = -1;
