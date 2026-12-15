@@ -21,6 +21,7 @@
 #include <View.h>
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -256,31 +257,56 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		(void)empty;
 	};
 
-	// a mark over the disc says how it ended, whatever colour the disc is
-	auto drawMark = [&](BPoint centre, float diameter, MonitorState state) {
-		if (state != MONITOR_DONE && state != MONITOR_PROBLEMS && state != MONITOR_STALLED)
+	// a mark over the disc says where it stands, whatever colour the disc is
+	auto drawMark = [&](BPoint c, float diameter, MonitorState state) {
+		if (state != MONITOR_DONE && state != MONITOR_PROBLEMS && state != MONITOR_STALLED
+				&& state != MONITOR_QUEUED && state != MONITOR_TRAY_OPEN)
 			return;
 		const float s = diameter * 0.26f;
+		auto line = [&](float x1, float y1, float x2, float y2) {
+			v->StrokeLine(BPoint(c.x + x1 * s, c.y + y1 * s), BPoint(c.x + x2 * s, c.y + y2 * s));
+		};
 		auto stroke = [&](rgb_color color, float pen) {
 			v->SetHighColor(color);
 			v->SetPenSize(pen);
 			v->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
-			if (state == MONITOR_DONE) {
-				v->MovePenTo(BPoint(centre.x - s, centre.y + s * 0.1f));
-				v->StrokeLine(BPoint(centre.x - s, centre.y + s * 0.1f),
-					BPoint(centre.x - s * 0.3f, centre.y + s * 0.8f));
-				v->StrokeLine(BPoint(centre.x - s * 0.3f, centre.y + s * 0.8f),
-					BPoint(centre.x + s, centre.y - s * 0.7f));
-			} else if (state == MONITOR_STALLED) {
-				v->StrokeLine(BPoint(centre.x - s * 0.8f, centre.y - s * 0.8f),
-					BPoint(centre.x + s * 0.8f, centre.y + s * 0.8f));
-				v->StrokeLine(BPoint(centre.x + s * 0.8f, centre.y - s * 0.8f),
-					BPoint(centre.x - s * 0.8f, centre.y + s * 0.8f));
-			} else {
-				v->StrokeLine(BPoint(centre.x, centre.y - s * 0.9f),
-					BPoint(centre.x, centre.y + s * 0.25f));
-				v->StrokeLine(BPoint(centre.x, centre.y + s * 0.85f),
-					BPoint(centre.x, centre.y + s * 0.85f));
+			switch (state) {
+				case MONITOR_DONE:
+					line(-1, 0.1f, -0.3f, 0.8f);
+					line(-0.3f, 0.8f, 1, -0.7f);
+					break;
+				case MONITOR_PROBLEMS:
+					line(0, -0.9f, 0, 0.25f);
+					line(0, 0.85f, 0, 0.85f);
+					break;
+				case MONITOR_QUEUED:
+					// an hourglass
+					line(-0.7f, -0.9f, 0.7f, -0.9f);
+					line(0.7f, -0.9f, 0, 0);
+					line(0, 0, 0.7f, 0.9f);
+					line(0.7f, 0.9f, -0.7f, 0.9f);
+					line(-0.7f, 0.9f, 0, 0);
+					line(0, 0, -0.7f, -0.9f);
+					break;
+				case MONITOR_TRAY_OPEN:
+					// the eject symbol: a triangle over a bar
+					line(-0.9f, 0.2f, 0.9f, 0.2f);
+					line(0.9f, 0.2f, 0, -0.85f);
+					line(0, -0.85f, -0.9f, 0.2f);
+					line(-0.9f, 0.85f, 0.9f, 0.85f);
+					break;
+				default:
+					// a question mark: the hook, then the stem and the dot
+					for (int k = 0; k < 12; k++) {
+						const float t1 = M_PI * (1.1f + k * 0.08f);
+						const float t2 = M_PI * (1.1f + (k + 1) * 0.08f);
+						line(0.9f * cosf(t1), -0.35f + 0.65f * sinf(t1), 0.9f * cosf(t2),
+							-0.35f + 0.65f * sinf(t2));
+					}
+					line(0.9f * cosf(M_PI * 2.06f), -0.35f + 0.65f * sinf(M_PI * 2.06f), 0, 0.35f);
+					line(0, 0.35f, 0, 0.5f);
+					line(0, 0.95f, 0, 0.95f);
+					break;
 			}
 		};
 		stroke(make_color(0, 0, 0, 200), 4.5f);
