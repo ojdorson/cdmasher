@@ -459,18 +459,21 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		be_bold_font);
 	BString count;
 	count.SetToFormat(B_TRANSLATE("%d ripping"), (int)ripping);
-	BString sums;
 	double mib = totalRead * 44100 * 4 / (1024 * 1024);
-	sums.SetToFormat(B_TRANSLATE("Disc %.1f× together (%.1f MiB/s)  ·  %d encoding"),
-		totalRead, mib, (int)totalEncoders);
+	BString together;
+	together.SetToFormat(B_TRANSLATE("Disc %.1f× together"), totalRead);
+	BString rate;
+	rate.SetToFormat(B_TRANSLATE("%.1f MiB/s  ·  %d encoding"), mib, (int)totalEncoders);
 	BString tracks;
 	tracks.SetToFormat(B_TRANSLATE("%d of %d tracks done"), (int)finished, (int)total);
-	if (layout == MONITOR_COLUMN && names) {
-		text(fitted(count << "  ·  " << sums, be_plain_font, room),
+	if (layout == MONITOR_COLUMN) {
+		// short lines, so none is cut off in the narrow column
+		text(fitted(count << "  ·  " << together, be_plain_font, room),
 			BPoint(g.margin, top + g.line * 2.3f), look.dim, be_plain_font);
-		text(tracks, BPoint(g.margin, top + g.line * 3.3f), look.dim, be_plain_font);
+		text(fitted(BString(rate) << "  ·  " << tracks, be_plain_font, room),
+			BPoint(g.margin, top + g.line * 3.3f), look.dim, be_plain_font);
 	} else {
-		count << "  ·  " << sums << "  ·  " << tracks;
+		count << "  ·  " << together << "  ·  " << rate << "  ·  " << tracks;
 		text(fitted(count, be_plain_font, room), BPoint(g.margin, top + g.line * 2.3f), look.dim,
 			be_plain_font);
 	}

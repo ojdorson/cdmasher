@@ -111,6 +111,7 @@ public:
 			void				Eject() { _Eject(); }
 			bool				EjectOn() const;
 			const BString&		Drive() const { return fDriveChoice; }
+			const BString&		DriveModel() const { return fDriveModel; }
 			void				Selected(bool selected);
 			void				CheckDiscStillThere();
 			bool				Busy() const;		// ripping, or showing how a rip went

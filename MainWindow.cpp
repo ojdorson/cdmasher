@@ -913,6 +913,12 @@ DiscPanel::DiscTitle() const
 	if (title.IsEmpty())
 		title = B_TRANSLATE("No disc");
 	title.TruncateChars(24);
+	// two discs of one set would otherwise read alike
+	if (fAlbum.discCount > 1 && fAlbum.disc > 0) {
+		BString disc;
+		disc.SetToFormat(B_TRANSLATE(" (disc %d)"), (int)fAlbum.disc);
+		title << disc;
+	}
 	return title;
 }
 
@@ -5846,6 +5852,12 @@ public:
 
 	virtual bool GetToolTipAt(BPoint where, BToolTip** tip)
 	{
+		// a child view's pointer is asked about too, in its own coordinates: only the strip
+		// itself, under the pointer, has tabs to describe
+		uint32 buttons;
+		GetMouse(&where, &buttons, false);
+		if (!Bounds().Contains(where) || where.y > TabFrame(0).bottom + 2)
+			return false;
 		for (int32 i = 0; i < CountTabs() && i < (int32)fTips.size(); i++) {
 			if (!TabFrame(i).Contains(where) || fTips[i].IsEmpty())
 				continue;
@@ -6687,8 +6699,10 @@ MainWindow::_UpdateTabs()
 	}
 	for (size_t i = 0; i < fPanels.size(); i++) {
 		BTab* tab = fTabView->TabAt(i);
-		BString tip = fPanels[i]->Drive();
+		BString tip = fPanels[i]->DriveModel();
 		const BString nickname = _DriveLabel(fPanels[i]->Drive());
+		if (tip.IsEmpty())
+			tip = fPanels[i]->Drive();
 		if (!nickname.IsEmpty() && nickname != tip)
 			tip << " (" << nickname << ")";
 		fTabView->SetTip(i, tip.String());
