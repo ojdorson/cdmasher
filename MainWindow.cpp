@@ -4771,9 +4771,15 @@ DiscPanel::_StartRip()
 			_UpdateRow(entry.index);
 		}
 	} else {
-		fStatuses.assign(fAlbum.tracks.size(), "");
-		for (size_t i = 0; i < fAlbum.tracks.size(); i++)
+		// a rip of only some tracks (a redo, a recovery, a choice) leaves the others' status
+		// alone: it stays until the disc goes
+		if (fStatuses.size() != fAlbum.tracks.size())
+			fStatuses.assign(fAlbum.tracks.size(), "");
+		for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
+			if (i < job.album.tracks.size() && job.album.tracks[i].selected)
+				fStatuses[i] = "";
 			_UpdateRow(i);
+		}
 	}
 	fProgress->SetTo(0);
 
