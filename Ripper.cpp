@@ -2536,7 +2536,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					BString same;
 					same.SetToFormat(B_TRANSLATE(" %d drives of different makes read it alike, but it "
 						"doesn't match what CTDB has from other people's rips: a spot every drive "
-						"misreads in the same way. Ripping the whole disc in one go can repair it "
+						"misreads in the same way. Ripping the whole disc in one go may repair it "
 						"from CTDB's recovery data."), (int)agreeCount);
 					note << same;
 				}
