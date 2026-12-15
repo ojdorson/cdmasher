@@ -52,9 +52,22 @@ struct MonitorLook {
 	bool		alpha = false;
 };
 
-// the room the rows need, and drawing them into a view
-BSize MonitorSize(size_t rowCount, float width);
-void DrawMonitorRows(BView* view, const std::vector<MonitorRow>& rows, const MonitorLook& look);
+// How the drives are laid out: a column with a disc beside each one's text, blocks with the disc
+// above the text, or just the discs with their figures.
+enum MonitorLayout {
+	MONITOR_COLUMN = 0,
+	MONITOR_BLOCKS,
+	MONITOR_DISCS,
+	MONITOR_LAYOUT_COUNT
+};
+
+// the room the rows need, drawing them into a view, which drive is at a point, and what to say
+// about one when the pointer rests on it
+BSize MonitorSize(size_t rowCount, MonitorLayout layout);
+void DrawMonitorRows(BView* view, const std::vector<MonitorRow>& rows, const MonitorLook& look,
+	MonitorLayout layout);
+int32 MonitorRowAt(size_t rowCount, MonitorLayout layout, BPoint where);
+BString MonitorRowDetails(const MonitorRow& row);
 
 // The desktop widget: the same rows on the desktop, as a replicant. The app pushes the rows to
 // every widget that has registered, once a second.
