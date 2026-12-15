@@ -1054,8 +1054,7 @@ DiscPanel::_BuildLayout()
 	// each menu keeps the width of its widest choice, whichever format is shown
 	{
 		float em = be_plain_font->Size();
-		float lossless = be_plain_font->StringWidth(B_TRANSLATE("Apple Lossless (ALAC)"))
-			+ em * 3;
+		float lossless = be_plain_font->StringWidth("ALAC") + em * 3;
 		float lossy = be_plain_font->StringWidth("Ogg Vorbis") + em * 3;
 		fFormatWidths[0] = lossy;
 		fFormatWidths[1] = lossless;
@@ -1071,7 +1070,7 @@ DiscPanel::_BuildLayout()
 			BMessage* message = new BMessage(kMsgFormat);
 			message->AddInt32("format", format);
 			BMenuItem* item = new BMenuItem(format == FORMAT_ALAC
-				? B_TRANSLATE("Apple Lossless (ALAC)") : FormatName(format), message);
+				? "ALAC" : FormatName(format), message);
 			menu->AddItem(item);
 			item->SetMarked(format == _RowFormat(row));
 		};
@@ -1086,10 +1085,10 @@ DiscPanel::_BuildLayout()
 		fFormat[row]->MenuBar()->SetExplicitMinSize(BSize(fFormatWidths[row], B_SIZE_UNSET));
 		fFormat[row]->MenuBar()->SetExplicitMaxSize(BSize(fFormatWidths[row], B_SIZE_UNSET));
 
-		// the group's title is its checkbox
-		fEnabled[row] = new BCheckBox(kRowNames[row],
-			B_TRANSLATE_NOCOLLECT(kRowTitles[row]), new BMessage(kMsgOutputChanged));
-		fEnabled[row]->SetFont(be_bold_font);
+		// a box with the format beside it; what it does is in the tooltip
+		fEnabled[row] = new BCheckBox(kRowNames[row], "", new BMessage(kMsgOutputChanged));
+		fEnabled[row]->SetToolTip(B_TRANSLATE_NOCOLLECT(kRowTitles[row]));
+		fFormat[row]->SetToolTip(B_TRANSLATE_NOCOLLECT(kRowTitles[row]));
 		fEnabled[row]->SetValue(fSettings.formats[_RowFormat(row)].enabled);
 	}
 
@@ -1130,16 +1129,21 @@ DiscPanel::_BuildLayout()
 	BGridLayout* rows = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
 	BView* formats = new BView("formats", 0);
 	formats->SetLayout(rows);
-	// each group's checkbox is its title
-	rows->AddView(fEnabled[1], 0, 0);
-	rows->AddView(leftAligned({ fFormat[1] }), 1, 0, 2);
-	rows->AddView(fEnabled[0], 0, 1);
-	rows->AddView(leftAligned({ fFormat[0], fQuality }), 1, 1, 2);
 	BGroupView* imageRow = leftAligned({ fImage, imageNote });
 	rows->AddView(imageRow, 0, 2, 3);
 	rows->SetHorizontalSpacing(B_USE_SMALL_SPACING);
-	// the choices live in Preferences now; these controls only hold them for the tab
+	// the whole-disc image is chosen in Preferences; its control only holds the choice
 	formats->Hide();
+	// what a rip saves: lossless, then lossy, each a box and a format, and the lossy quality
+	BGroupView* formatRow = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	formatRow->GroupLayout()->AddView(fEnabled[1]);
+	formatRow->GroupLayout()->AddView(fFormat[1]);
+	formatRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateHorizontalStrut(
+		be_plain_font->Size()));
+	formatRow->GroupLayout()->AddView(fEnabled[0]);
+	formatRow->GroupLayout()->AddView(fFormat[0]);
+	formatRow->GroupLayout()->AddView(fQuality);
+	formatRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	fSummary = new SummaryView();
 
 	fProgress = new BStatusBar("progress");
@@ -1256,12 +1260,12 @@ DiscPanel::_BuildLayout()
 			.AddGroup(B_HORIZONTAL)
 				// two lines of status, so the disc beside it has room to slide
 				.AddGroup(B_VERTICAL, B_USE_HALF_ITEM_SPACING, 5)
-					.Add(fSummary)
 					// the status before and during a rip, the statistics after
 					.Add(fStatus)
 					.Add(fLive)
 					.Add(fLive2)
 					.AddGlue()
+					.Add(formatRow)
 				.End()
 				.Add(fAnimation, 5)
 			.End()
