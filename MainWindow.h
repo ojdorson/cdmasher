@@ -313,6 +313,7 @@ private:
 			bool				fRipScripted = false;	// started through hey: no alerts at the end
 			bool				fRetrying = false;		// the rip in progress is a retry
 			BString				fLastRip;				// how the last rip went, for scripts
+			BString				fLastRipAlbum;			// its title, for when another disc is in
 			BString				fLastRipDisc;			// the disc it was of
 			bool				fRipDone;		// the last rip succeeded as shown
 			bigtime_t			fRipStarted;

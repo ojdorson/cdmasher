@@ -1311,10 +1311,9 @@ DiscPanel::MessageReceived(BMessage* message)
 						fPreferredAnswered = false;
 					}
 					fDiscInserted = false;
-					// stats belong to the disc they were measured on
+					// the last rip's figures stay until the next rip replaces them
 					if (disc->id != fDisc.id) {
 						fAnimation->Reset();
-						fRipStarted = 0;
 						_ShowStats();
 					}
 					fDisc = *disc;
@@ -2773,7 +2772,6 @@ DiscPanel::_ClearDisc(const char* status)
 	if (!ejected) {
 		fRipDone = false;
 		fStatus->SetFont(be_plain_font);
-		fRipStarted = 0;
 		fProgress->SetTo(0);
 		fAnimation->Reset();
 		_ShowStats();
@@ -4747,6 +4745,7 @@ DiscPanel::_RipFinished(BMessage* message)
 	fStatus->SetText(fStats->Text());
 	fStatus->SetToolTip(summary.String());
 	fLastRipDisc = fDisc.id;
+	fLastRipAlbum = fAlbum.title;
 	fLastRip.SetToFormat("%s saved=%d failed=%d skipped=%d uncertain=%d accuraterip=%d/%d "
 		"ctdb=%d/%d repaired=%d seconds=%d retryable=%d image=%s", canceled ? "stopped" : failed > 0 || uncertain > 0 ? "problems" : "done",
 		(int)message->GetInt32("ok", 0), (int)failed, (int)message->GetInt32("skipped", 0),
@@ -5070,6 +5069,9 @@ DiscPanel::_ShowStats()
 	text.SetToFormat(live ? B_TRANSLATE("Elapsed: %d:%02d")
 		: B_TRANSLATE("Last rip: total time %d:%02d"), (int)(seconds / 60),
 		(int)(seconds % 60));
+	// figures kept from another disc say which
+	if (!live && fLastRipDisc != fDisc.id && !fLastRipAlbum.IsEmpty())
+		text.ReplaceFirst("Last rip:", BString("Last rip (") << fLastRipAlbum << "):");
 	if (live && !fStage.IsEmpty()) {
 		// how long this stage has taken, so a slow spot shows
 		int32 spent = (system_time() - fStageStart) / 1000000;
