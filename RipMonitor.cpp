@@ -37,7 +37,7 @@ MonitorRowHeight()
 {
 	font_height height;
 	be_plain_font->GetHeight(&height);
-	return ceilf(height.ascent + height.descent) * 3.7f;
+	return ceilf(height.ascent + height.descent) * 3.15f;
 }
 
 
@@ -80,7 +80,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 	const float nameWidth = em * 11;
 	const float left = margin;
 	const float barLeft = left + nameWidth + em;
-	const float barWidth = std::max(em * 16, bounds.Width() - barLeft - margin);
+	const float barWidth = std::max(em * 8, (bounds.Width() - barLeft - margin) / 2);
 	const float textLeft = barLeft;
 
 	if (look.alpha) {
@@ -126,7 +126,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		be_plain_font->TruncateString(&album, B_TRUNCATE_END, nameWidth);
 		text(album, BPoint(left, top + line * 2), look.dim, be_plain_font);
 
-		BRect bar(barLeft, top + line * 0.3f, barLeft + barWidth, top + line * 1.5f);
+		BRect bar(barLeft, top + line * 0.25f, barLeft + barWidth, top + line * 1.3f);
 		float fraction = std::min(1.0f, std::max(0.0f, r.progress));
 		if (r.state == MONITOR_DONE || r.state == MONITOR_PROBLEMS)
 			fraction = 1;
@@ -163,7 +163,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 			part.SetToFormat(B_TRANSLATE("%d encoding"), (int)r.encoders);
 			numbers << (numbers.IsEmpty() ? "" : "  ·  ") << part;
 		}
-		text(numbers, BPoint(textLeft, top + line * 2.3f), look.text, be_plain_font);
+		text(numbers, BPoint(textLeft, top + line * 2.1f), look.text, be_plain_font);
 		BString timing;
 		int32 seconds = r.elapsed / 1000000;
 		timing.SetToFormat("%d:%02d", (int)(seconds / 60), (int)(seconds % 60));
@@ -182,7 +182,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		}
 		if (r.state == MONITOR_RIPPING || r.state == MONITOR_DONE
 				|| r.state == MONITOR_PROBLEMS)
-			text(timing, BPoint(textLeft, top + line * 3.3f), look.dim, be_plain_font);
+			text(timing, BPoint(textLeft, top + line * 2.95f), look.dim, be_plain_font);
 
 		if (r.state == MONITOR_RIPPING || r.state == MONITOR_STALLED) {
 			totalRead += r.readX;
@@ -205,7 +205,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 	BString count;
 	count.SetToFormat(B_TRANSLATE("%d ripping"), (int)ripping);
 	text(count, BPoint(left, top + line * 2), look.dim, be_plain_font);
-	BRect bar(barLeft, top + line * 0.3f, barLeft + barWidth, top + line * 1.5f);
+	BRect bar(barLeft, top + line * 0.25f, barLeft + barWidth, top + line * 1.3f);
 	float all = weights > 0 ? weighted / weights : 0;
 	drawBar(bar, all, ui_color(B_STATUS_BAR_COLOR));
 	BString percent;
@@ -215,10 +215,10 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 	double mib = totalRead * 44100 * 4 / (1024 * 1024);
 	sums.SetToFormat(B_TRANSLATE("Disc %.1f× together (%.1f MiB/s)  ·  %d encoding"),
 		totalRead, mib, (int)totalEncoders);
-	text(sums, BPoint(textLeft, top + line * 2.3f), look.text, be_plain_font);
+	text(sums, BPoint(textLeft, top + line * 2.1f), look.text, be_plain_font);
 	BString tracks;
 	tracks.SetToFormat(B_TRANSLATE("%d of %d tracks done"), (int)finished, (int)total);
-	text(tracks, BPoint(textLeft, top + line * 3.3f), look.dim, be_plain_font);
+	text(tracks, BPoint(textLeft, top + line * 2.95f), look.dim, be_plain_font);
 }
 
 
@@ -545,7 +545,7 @@ RipMonitor::RipMonitor(const BMessenger& target)
 		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS),
 	fWidget(NULL)
 {
-	BSize size = MonitorSize(1, be_plain_font->Size() * 46);
+	BSize size = MonitorSize(1, be_plain_font->Size() * 38);
 	BView* back = new BView(Bounds(), "back", B_FOLLOW_ALL, B_WILL_DRAW);
 	back->SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 	AddChild(back);

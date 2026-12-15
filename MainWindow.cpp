@@ -35,6 +35,7 @@
 #include <Invoker.h>
 #include <MenuBar.h>
 #include <TabView.h>
+#include <ToolTip.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <SeparatorItem.h>
@@ -5720,19 +5721,24 @@ public:
 		fTips[tab] = text;
 	}
 
-	virtual void MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
+	virtual bool GetToolTipAt(BPoint where, BToolTip** tip)
 	{
-		BTabView::MouseMoved(where, transit, dragMessage);
-		int32 hit = -1;
 		for (int32 i = 0; i < CountTabs() && i < (int32)fTips.size(); i++) {
-			if (TabFrame(i).Contains(where))
-				hit = i;
+			if (!TabFrame(i).Contains(where) || fTips[i].IsEmpty())
+				continue;
+			if (fTip == NULL)
+				fTip = new BTextToolTip("");
+			fTip->SetText(fTips[i].String());
+			*tip = fTip;
+			return true;
 		}
-		if (hit == fHover)
-			return;
-		fHover = hit;
-		HideToolTip();
-		SetToolTip(hit < 0 || fTips[hit].IsEmpty() ? (const char*)NULL : fTips[hit].String());
+		return false;
+	}
+
+	~DriveTabView()
+	{
+		if (fTip != NULL)
+			fTip->ReleaseReference();
 	}
 
 	void ShowStrip(bool show)
@@ -5750,7 +5756,7 @@ public:
 private:
 	BMessenger			fTarget;
 	std::vector<BString>	fTips;
-	int32				fHover = -1;
+	BTextToolTip*		fTip = NULL;
 };
 
 
