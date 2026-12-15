@@ -355,9 +355,25 @@ public:
 
 	virtual void Pulse()
 	{
-		// the app may have been started (or restarted) since
-		if (system_time() - fHeard > 4000000)
+		if (system_time() - fHeard <= 4000000)
+			return;
+		if (!BMessenger(kSignature).IsValid()) {
+			// the app has quit: nothing is loaded or ripping any more
+			bool changed = false;
+			for (MonitorRow& row : fRows) {
+				if (row.state != MONITOR_NO_DISC || !row.album.IsEmpty()) {
+					row.state = MONITOR_NO_DISC;
+					row.album = "";
+					row.progress = 0;
+					changed = true;
+				}
+			}
+			if (changed)
+				Invalidate();
+		} else {
+			// the app may have been started (or restarted) since
 			_Register();
+		}
 	}
 
 	virtual void Draw(BRect updateRect)

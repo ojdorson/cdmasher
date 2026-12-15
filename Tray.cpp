@@ -239,9 +239,23 @@ public:
 
 	virtual void Pulse()
 	{
-		// the app may have been started (or restarted) since
-		if (system_time() - fHeard > 4000000)
+		if (system_time() - fHeard <= 4000000)
+			return;
+		if (!BMessenger(kSignature).IsValid()) {
+			// the app has quit
+			if (fState != TRAY_NO_DISC || !fTitle.IsEmpty()) {
+				fState = TRAY_NO_DISC;
+				fProgress = 0;
+				fArtist = "";
+				fTitle = "";
+				delete fRunner;
+				fRunner = NULL;
+				Invalidate();
+			}
+		} else {
+			// the app may have been started (or restarted) since
 			_Register();
+		}
 	}
 
 	virtual void MessageReceived(BMessage* message)
