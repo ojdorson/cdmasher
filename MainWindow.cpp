@@ -3443,6 +3443,9 @@ DiscPanel::_StepTrack(int32 step)
 	fTracks->DeselectAll();
 	fTracks->AddToSelection(fRows[index]);
 	fTracks->ScrollTo(fRows[index]);
+	// choosing a row in code sends no selection message
+	_ShowTrack();
+	_UpdatePreview();
 }
 
 
@@ -5621,6 +5624,29 @@ public:
 		fTarget.SendMessage(kMsgTabSelected);
 	}
 
+	// each tab says which drive it is
+	void SetTip(int32 tab, const char* text)
+	{
+		if ((int32)fTips.size() <= tab)
+			fTips.resize(tab + 1);
+		fTips[tab] = text;
+	}
+
+	virtual void MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
+	{
+		BTabView::MouseMoved(where, transit, dragMessage);
+		int32 hit = -1;
+		for (int32 i = 0; i < CountTabs() && i < (int32)fTips.size(); i++) {
+			if (TabFrame(i).Contains(where))
+				hit = i;
+		}
+		if (hit == fHover)
+			return;
+		fHover = hit;
+		HideToolTip();
+		SetToolTip(hit < 0 || fTips[hit].IsEmpty() ? (const char*)NULL : fTips[hit].String());
+	}
+
 	void ShowStrip(bool show)
 	{
 		// the strip is the first thing in the view; hiding it leaves just the panel
@@ -5634,7 +5660,9 @@ public:
 	}
 
 private:
-	BMessenger	fTarget;
+	BMessenger			fTarget;
+	std::vector<BString>	fTips;
+	int32				fHover = -1;
 };
 
 
@@ -6418,6 +6446,11 @@ MainWindow::_UpdateTabs()
 	}
 	for (size_t i = 0; i < fPanels.size(); i++) {
 		BTab* tab = fTabView->TabAt(i);
+		BString tip = fPanels[i]->Drive();
+		const BString nickname = _DriveLabel(fPanels[i]->Drive());
+		if (!nickname.IsEmpty() && nickname != tip)
+			tip << " (" << nickname << ")";
+		fTabView->SetTip(i, tip.String());
 		if (tab != NULL && labels[i] != tab->Label()) {
 			tab->SetLabel(labels[i]);
 			fTabView->Invalidate();
