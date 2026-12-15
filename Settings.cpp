@@ -116,6 +116,7 @@ Settings::Load()
 	names.compilation = message.GetString("compilation pattern", names.compilation.String());
 	albumLog = message.GetBool("album log", false);
 	extraTags = message.GetBool("extra tags", true);
+	replayGain = message.GetBool("replay gain", true);
 	bothNames = message.GetBool("both names", true);
 	checkAccurateRip = message.GetBool("accuraterip", true);
 	checkCTDB = message.GetBool("ctdb", true);
@@ -266,6 +267,7 @@ Settings::Save() const
 	message.AddString("compilation pattern", names.compilation);
 	message.AddBool("album log", albumLog);
 	message.AddBool("extra tags", extraTags);
+	message.AddBool("replay gain", replayGain);
 	message.AddBool("both names", bothNames);
 	message.AddBool("accuraterip", checkAccurateRip);
 	message.AddBool("ctdb", checkCTDB);

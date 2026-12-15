@@ -358,6 +358,13 @@ PreferencesWindow::_RippingPage()
 	fExtraTags->SetToolTip(B_TRANSLATE("Written into the tags of every format: the MusicBrainz "
 		"recording, track, artist and album-artist IDs, and the label, catalog number, "
 		"barcode and country. The IDs are saved as attributes too."));
+	fReplayGain = new BCheckBox("replay gain",
+		B_TRANSLATE("Include ReplayGain (loudness) tags"),
+		new BMessage(kMsgPrefsReplayGain));
+	fReplayGain->SetTarget(fOwner);
+	fReplayGain->SetToolTip(B_TRANSLATE("Track and album gain and peak, so players can even out "
+		"the volume between tracks. Written into the tags of every format; the audio itself "
+		"is never changed."));
 	fBothNames = new BCheckBox("both names",
 		B_TRANSLATE("Also write the Audio:/Media: twin of each attribute"),
 		new BMessage(kMsgPrefsBothNames));
@@ -398,6 +405,7 @@ PreferencesWindow::_RippingPage()
 		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("Tags")))
 		.Add(fExtraTags)
+		.Add(fReplayGain)
 		.Add(fBothNames)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fID3)
@@ -924,6 +932,7 @@ PreferencesWindow::_Update(BMessage* message)
 		fOpened = *message;
 	fAlbumLog->SetValue(message->GetBool("album log", false));
 	fExtraTags->SetValue(message->GetBool("extra tags", true));
+	fReplayGain->SetValue(message->GetBool("replay gain", true));
 	fBothNames->SetValue(message->GetBool("both names", true));
 	fAccurateRip->SetValue(message->GetBool("accuraterip", true));
 	fCTDB->SetValue(message->GetBool("ctdb", true));
@@ -982,6 +991,7 @@ PreferencesWindow::_Restore(int32 tab, bool defaults)
 			flag("image", false);
 			flag("id3v1", false);
 			flag("extra tags", true);
+			flag("replay gain", true);
 			flag("both names", true);
 			flag("cue sheet", false);
 			flag("album log", false);

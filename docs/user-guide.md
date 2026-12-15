@@ -203,7 +203,7 @@ If no track of a disc matches a database, CD Masher notes it quietly: the disc i
 
 ### ReplayGain
 
-With additional informational tags on (Preferences > Ripping), every file gets track ReplayGain tags and, when all of an album's tracks were ripped together, album tags too, in every format (Opus also gets the R128 tags players expect). The audio itself is never changed.
+With **Include ReplayGain tags** on (Preferences > Ripping, on by default), every file gets track ReplayGain tags and, when all of an album's tracks were ripped together, album tags too, in every format (Opus also gets the R128 tags players expect). The audio itself is never changed.
 
 ### The whole disc as one file
 

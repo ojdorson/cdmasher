@@ -36,6 +36,7 @@ const uint32 kMsgPrefsAccurateRip = 'prAr';	// "be:value"
 const uint32 kMsgPrefsCTDB = 'prCd';	// "be:value"
 const uint32 kMsgPrefsCTDBRepair = 'prCr';	// "be:value"
 const uint32 kMsgPrefsRecheck = 'prRk';		// "be:value"
+const uint32 kMsgPrefsReplayGain = 'prRg';
 const uint32 kMsgPrefsExtraTags = 'prXt';		// likewise
 const uint32 kMsgPrefsBothNames = 'prBn';		// likewise
 // "preferred" source, "gnudb", "email"; "ask now" once gnudb is ready to be asked
@@ -95,6 +96,7 @@ private:
 			BCheckBox*			fCueSheet;
 			BCheckBox*			fAlbumLog;
 			BCheckBox*			fExtraTags;
+			BCheckBox*			fReplayGain;
 			BCheckBox*			fBothNames;
 			BCheckBox*			fAccurateRip;
 			BCheckBox*			fCTDB;

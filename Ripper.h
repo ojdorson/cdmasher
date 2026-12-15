@@ -82,6 +82,7 @@ struct RipJob {
 	bool	checkCTDB = true;			// and with the CUETools Database
 	bool	repairCTDB = true;			// and repair damaged tracks with its recovery data
 	bool	bothNames = true;	// attributes under both their Audio: and Media: names
+	bool	replayGain = true;	// loudness tags
 	bool	extraTags = true;	// identifiers and label details beyond the basics
 	std::vector<RetryEntry> retry;	// if not empty, only these are encoded, from the kept audio
 };

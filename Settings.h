@@ -85,6 +85,7 @@ public:
 			bool				recheckUnverified = true;	// look again, now and then, at tracks that never verified
 			bool				repairCTDB = true;			// and mend damaged tracks with its recovery data
 			bool				bothNames = true;	// attributes under both Audio: and Media: names
+			bool				replayGain = true;	// ReplayGain tags in every file
 			bool				extraTags = true;	// MusicBrainz IDs and label details in the files
 			int32				preferredSource = 0;	// a LookupSource
 			bool				useMusicBrainz = true;

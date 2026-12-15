@@ -2764,7 +2764,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			TrackLog& log = state.logs[i];
 			uint32 crc = 0;
 			bool hasCRC = SamplesCRC(pending->wav, crc);
-			if (job.extraTags && !hidden) {
+			if (job.replayGain && !hidden) {
 				Loudness measured;
 				MeasureLoudness(pending->wav, measured);
 				BAutolock locker(state.lock);
@@ -3081,7 +3081,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	}
 
 	// the album's loudness, when every track of the album was ripped just now
-	if (job.extraTags && !cancel && state.failed == 0 && job.retry.empty()) {
+	if (job.replayGain && !cancel && state.failed == 0 && job.retry.empty()) {
 		std::vector<const Loudness*> all;
 		bool complete = true;
 		double peak = 0;

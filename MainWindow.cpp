@@ -14,6 +14,7 @@
 #include <fs_attr.h>
 #include <Node.h>
 #include <Alert.h>
+#include <fs_index.h>
 #include <Application.h>
 #include <Bitmap.h>
 #include <Box.h>
@@ -1647,6 +1648,26 @@ DiscPanel::MessageReceived(BMessage* message)
 					B_TRANSLATE("OK")))->Go(NULL);
 				break;
 			}
+			{
+				static bool asked = false;
+				entry_ref folder;
+				index_info info;
+				if (!asked && BEntry(fSettings.formats[FORMAT_FLAC].folder.String(), true)
+						.GetRef(&folder) == B_OK
+						&& fs_stat_index(folder.device, "MusicBrainz:RecordingID", &info) != 0) {
+					asked = true;
+					BAlert* alert = new BAlert("indexes", B_TRANSLATE("Looking for the same "
+						"recording on your other albums would be much faster with the "
+						"MusicBrainz indexes, which this drive doesn't have yet. Open the "
+						"indexes window to add them?"), B_TRANSLATE("Not now"),
+						B_TRANSLATE("Open indexes"));
+					alert->SetShortcut(0, B_ESCAPE);
+					if (alert->Go() == 1) {
+						Window()->PostMessage(kMsgLibrary);
+						break;
+					}
+				}
+			}
 			const std::vector<SubstituteSource> sources = FindSubstituteSources(
 				track.recordingID, track.title, fAlbum.releaseID, fDisc.id);
 			if (sources.empty()) {
@@ -1750,10 +1771,9 @@ DiscPanel::MessageReceived(BMessage* message)
 				record.updated = time(NULL);
 				SaveRecord(record);
 			}
-			_HideRecordBanner();
-			fStatus->SetFont(be_plain_font);
-			fStatus->SetText(B_TRANSLATE("Noted as another copy. Rip it as usual: if a track still "
-				"doesn't verify, what the other drives read is combined with this."));
+			// rips just those tracks: one that verifies replaces the uncertain file, and one
+			// that doesn't is combined with what was read before
+			PostMessage(kMsgBannerTry);
 			break;
 		}
 
@@ -2147,6 +2167,8 @@ DiscPanel::MessageReceived(BMessage* message)
 				fSettings.id3v1 = value;
 			if (message->FindBool("extra tags", &value) == B_OK)
 				fSettings.extraTags = value;
+			if (message->FindBool("replay gain", &value) == B_OK)
+				fSettings.replayGain = value;
 			if (message->FindBool("both names", &value) == B_OK)
 				fSettings.bothNames = value;
 			if (message->FindBool("cue sheet", &value) == B_OK)
@@ -2283,6 +2305,11 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgPrefsExtraTags:
 			fSettings.extraTags = message->GetInt32("be:value", 0) != 0;
+			_SaveSettings();
+			break;
+
+		case kMsgPrefsReplayGain:
+			fSettings.replayGain = message->GetInt32("be:value", 0) != 0;
 			_SaveSettings();
 			break;
 
@@ -4125,6 +4152,7 @@ DiscPanel::_SendPreferences()
 	}
 	message.AddBool("album log", fSettings.albumLog);
 	message.AddBool("extra tags", fSettings.extraTags);
+	message.AddBool("replay gain", fSettings.replayGain);
 	message.AddBool("both names", fSettings.bothNames);
 	message.AddBool("accuraterip", fSettings.checkAccurateRip);
 	message.AddBool("ctdb", fSettings.checkCTDB);
@@ -4419,6 +4447,7 @@ DiscPanel::_StartRip()
 	job.cueSheet = fSettings.cueSheet;
 	job.albumLog = fSettings.albumLog;
 	job.extraTags = fSettings.extraTags;
+	job.replayGain = fSettings.replayGain;
 	job.bothNames = fSettings.bothNames;
 	job.checkAccurateRip = fSettings.checkAccurateRip && !fRetrying;
 	job.checkCTDB = fSettings.checkCTDB && !fRetrying;
