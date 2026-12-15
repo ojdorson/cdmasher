@@ -812,6 +812,11 @@ DiscPanel::AttachedToWindow()
 	fFilterWindow->AddCommonFilter(fMenuFilter);
 	fTrackWindow = new TrackWindow(BMessenger(this), fTrackTitle, fTrackArtist,
 		fTrackComposer, fOutputLabel, fPreview, fTrackInfo);
+	{
+		BAutolock trackLock(fTrackWindow);
+		for (BTextControl* control : { fTrackTitle, fTrackArtist, fTrackComposer })
+			control->SetTarget(this);
+	}
 	Window()->SetDefaultButton(fRip);
 	fVolumes.StartWatching(this);
 	if (fSettle)
