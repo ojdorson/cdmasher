@@ -2337,6 +2337,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				for (const ARSubmission& submission : accurateRip.tracks[index])
 					targets.insert(submission.crc);
 			}
+			// CTDB's CRC-32 of a middle track is a plain one, so it can choose too
+			std::set<uint32> crcTargets;
+			if (ctdb.found && index > 0 && index < discTracks - 1) {
+				for (const CTDBEntry& entry : ctdb.entries) {
+					if (index < (int32)entry.trackCRCs.size())
+						crcTargets.insert(entry.trackCRCs[index]);
+				}
+			}
 			int32 audioStart, audioEnd;
 			AudioRange(job.album.tracks, audioStart, audioEnd);
 			RecoverResult recovered;
@@ -2390,7 +2398,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				}
 			}
 			status = RecoverTrack(job.device, track.startFrame, blocks, job.readOffset,
-				audioStart, audioEnd, index == 0, index == discTracks - 1, targets, others,
+				audioStart, audioEnd, index == 0, index == discTracks - 1, targets, crcTargets, others,
 				job.readSpeed, pending->wav, cancel,
 				[&](float part, int what, int left, int round) {
 					BString label;

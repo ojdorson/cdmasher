@@ -31,6 +31,45 @@ static const size_t kMostCandidates = 4;
 
 namespace {
 
+// zlib's way of joining CRC-32s: a CRC is multiplied by x^(8 * the length after it)
+uint32
+MultiplyMod(uint32 a, uint32 b)
+{
+	uint32 m = 1u << 31;
+	uint32 p = 0;
+	for (;;) {
+		if (a & m) {
+			p ^= b;
+			if ((a & (m - 1)) == 0)
+				break;
+		}
+		m >>= 1;
+		b = (b & 1) ? (b >> 1) ^ 0xedb88320u : b >> 1;
+	}
+	return p;
+}
+
+
+uint32
+ShiftFor(uint64 bytes)
+{
+	uint32 table[32];
+	uint32 p = 1u << 30;
+	table[0] = p;
+	for (int n = 1; n < 32; n++) {
+		p = MultiplyMod(p, p);
+		table[n] = p;
+	}
+	uint32 result = 1u << 31;
+	int k = 3;
+	for (uint64 n = bytes; n != 0; n >>= 1, k++) {
+		if (n & 1)
+			result = MultiplyMod(table[k & 31], result);
+	}
+	return result;
+}
+
+
 uint32
 Crc32Of(const uint8* data, size_t size)
 {
@@ -375,6 +414,8 @@ Settled(const std::vector<Candidate>& list)
 struct Search {
 	const std::vector<std::vector<Share> >* shares;
 	const std::set<uint32>* targets;
+	const std::set<uint32>* crcTargets = NULL;			// the whole track's CRC-32, from CTDB
+	const std::vector<std::vector<uint32> >* crcDelta = NULL;
 	std::vector<int32> choice;
 	std::vector<int32> found;
 	int32 matches = 0;
@@ -382,11 +423,12 @@ struct Search {
 	int32 foundScore = -1;
 	const std::vector<std::vector<int32> >* counts;
 
-	void Go(size_t at, uint32 v1, uint32 v2, int32 score)
+	void Go(size_t at, uint32 v1, uint32 v2, int32 score, uint32 crc)
 	{
 		if (at == shares->size()) {
 			tried++;
-			if (targets->count(v1) != 0 || targets->count(v2) != 0) {
+			if (targets->count(v1) != 0 || targets->count(v2) != 0
+					|| (crcTargets != NULL && crcTargets->count(crc) != 0)) {
 				matches++;
 				// several matches mean the differences lie where the database doesn't look;
 				// the one the readings agreed on most is the likelier
@@ -400,7 +442,7 @@ struct Search {
 		for (size_t c = 0; c < (*shares)[at].size() && matches < 4; c++) {
 			choice[at] = c;
 			Go(at + 1, v1 + (*shares)[at][c].v1, v2 + (*shares)[at][c].v2,
-				score + (*counts)[at][c]);
+				score + (*counts)[at][c], crc ^ (crcDelta != NULL ? (*crcDelta)[at][c] : 0));
 		}
 	}
 };
@@ -480,7 +522,8 @@ LoadAlignedPool(const BString& path, int32 blocks, AlignedPool& pool)
 status_t
 RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int32 offset,
 	int32 firstFrame, int32 endFrame, bool firstTrack, bool lastTrack,
-	const std::set<uint32>& targets, const std::vector<AlignedPool>& others,
+	const std::set<uint32>& targets, const std::set<uint32>& crcTargets,
+	const std::vector<AlignedPool>& others,
 	int32 normalSpeed, const BString& targetPath, const std::atomic<bool>& cancel,
 	const std::function<void(float, int, int, int)>& progress,
 	const std::function<void(const void*, size_t)>& receive, RecoverResult& result)
@@ -569,7 +612,7 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 	AlignedPool own;
 	result.drives = 1 + others.size();
 	bool matched = false;
-	const bool canSearch = !targets.empty();
+	const bool canSearch = !targets.empty() || !crcTargets.empty();
 	std::map<int32, std::vector<uint8> > picked;	// what the matching combination has
 	std::vector<Candidate> list;
 	std::map<int32, std::vector<Candidate> > multi;	// sectors read differently by someone
@@ -679,12 +722,36 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 				counts.push_back(count);
 				where.push_back(order[k]);
 			}
+			// CTDB knows the whole track's CRC-32. Changing one sector changes it by that
+			// sector's difference moved along by the audio after it, so each choice adds one
+			// number
+			std::vector<std::vector<uint32> > crcDelta;
+			uint32 crcBase = 0;
+			const bool useCRC = !crcTargets.empty() && unread.empty();
+			if (useCRC) {
+				crcBase = Crc32Of(fixed.data(), (size_t)frameCount * kBlock);
+				for (size_t k = 0; k < where.size(); k++) {
+					const std::vector<Candidate>& choices = multi[where[k]];
+					const uint32 first = Crc32Of(choices[0].data.data(), kBlock);
+					const uint32 shift = ShiftFor((uint64)(frameCount - 1 - where[k]) * kBlock);
+					std::vector<uint32> deltas;
+					for (size_t c = 0; c < shares[k].size(); c++) {
+						deltas.push_back(MultiplyMod(shift,
+							Crc32Of(choices[c].data.data(), kBlock) ^ first));
+					}
+					crcDelta.push_back(deltas);
+				}
+			}
 			Search search;
 			search.shares = &shares;
 			search.counts = &counts;
 			search.targets = &targets;
+			if (useCRC) {
+				search.crcTargets = &crcTargets;
+				search.crcDelta = &crcDelta;
+			}
 			search.choice.assign(shares.size(), 0);
-			search.Go(0, base1, base2, 0);
+			search.Go(0, base1, base2, 0, crcBase);
 			result.combinations = search.tried;
 			result.matches = search.matches;
 			if (search.matches > 0) {

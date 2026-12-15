@@ -92,7 +92,8 @@ struct RecoverResult {
 // is absolute, as in the table of contents.
 status_t RecoverTrack(const BString& device, int32 startFrame, int32 frameCount, int32 offset,
 	int32 firstFrame, int32 endFrame, bool firstTrack, bool lastTrack,
-	const std::set<uint32>& targets, const std::vector<AlignedPool>& others,
+	const std::set<uint32>& targets, const std::set<uint32>& crcTargets,
+	const std::vector<AlignedPool>& others,
 	int32 normalSpeed, const BString& target, const std::atomic<bool>& cancel,
 	const std::function<void(float, int, int, int)>& progress,
 	const std::function<void(const void*, size_t)>& receive, RecoverResult& result);
