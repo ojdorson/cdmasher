@@ -132,6 +132,7 @@ Settings::Load()
 	message.FindMessage("offset sources", &offsetSources);
 	message.FindMessage("drive warm up", &driveWarmUp);
 	message.FindMessage("drive names", &driveNames);
+	message.FindMessage("monitor colors", &monitorColors);
 	message.FindMessage("drive eject", &driveEject);
 	message.FindMessage("drive speed", &driveSpeed);
 	message.FindMessage("drive calibration", &driveCalibration);
@@ -283,6 +284,7 @@ Settings::Save() const
 	message.AddMessage("offset sources", &offsetSources);
 	message.AddMessage("drive warm up", &driveWarmUp);
 	message.AddMessage("drive names", &driveNames);
+	message.AddMessage("monitor colors", &monitorColors);
 	message.AddMessage("drive eject", &driveEject);
 	message.AddMessage("drive speed", &driveSpeed);
 	message.AddMessage("drive calibration", &driveCalibration);

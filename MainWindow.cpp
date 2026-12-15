@@ -5937,6 +5937,11 @@ DiscPanel::Snapshot() const
 {
 	MonitorRow row;
 	row.device = fDriveChoice;
+	int32 packed;
+	if (fSettings.monitorColors.FindInt32(fDriveChoice.String(), &packed) == B_OK) {
+		row.hasColor = true;
+		row.color = make_color((packed >> 16) & 255, (packed >> 8) & 255, packed & 255);
+	}
 	row.name = fNickname.IsEmpty() ? fDriveModel : fNickname;
 	row.album = fAlbum.title;
 	row.summary = fLastSummary;
@@ -6067,6 +6072,18 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgShowMonitor:
 			_ShowMonitor();
 			break;
+
+		case kMsgMonitorSetColor:
+		{
+			const BString device = message->GetString("device", "");
+			int32 packed;
+			fSettings.monitorColors.RemoveName(device.String());
+			if (!device.IsEmpty() && message->FindInt32("color", &packed) == B_OK)
+				fSettings.monitorColors.AddInt32(device.String(), packed);
+			fSettings.Save();
+			_UpdateMonitor();
+			break;
+		}
 
 		case kMsgMonitorPick:
 		{

@@ -31,6 +31,7 @@ public:
 			case kMsgMonitorWidgetRegister:
 				MonitorWidgetRegister(message->ReturnAddress());
 				break;
+			case kMsgMonitorSetColor:
 			case kMsgTrayAction:
 				if (fWindow != NULL)
 					fWindow->PostMessage(message);

@@ -99,6 +99,7 @@ public:
 			BMessage			driveCalibration;	// what the last calibration found, as text
 			BMessage			driveEject;
 			BMessage			driveNoClose;
+			BMessage			monitorColors;		// the Rip monitor disc colour of a drive, by model
 			BMessage			driveNames;			// a name the user gave a drive, by its model name
 			BMessage			driveWarmUp;		// a drive that has no choice saved uses warmUp
 			BRect				frame;

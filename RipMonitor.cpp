@@ -264,7 +264,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		float fraction = std::min(1.0f, std::max(0.0f, r.progress));
 		if (r.state == MONITOR_DONE || r.state == MONITOR_PROBLEMS)
 			fraction = 1;
-		rgb_color fill = ui_color(B_STATUS_BAR_COLOR);
+		rgb_color fill = r.hasColor ? r.color : ui_color(B_STATUS_BAR_COLOR);
 		if (r.state == MONITOR_DONE)
 			fill = make_color(70, 160, 70);
 		else if (r.state == MONITOR_PROBLEMS)
@@ -433,6 +433,8 @@ MonitorWidgetPush(const std::vector<MonitorRow>& rows)
 		one.AddDouble("read", r.readX);
 		one.AddDouble("encode", r.encodeX);
 		one.AddInt32("encoders", r.encoders);
+		one.AddBool("has color", r.hasColor);
+		one.AddInt32("color", (r.color.red << 16) | (r.color.green << 8) | r.color.blue);
 		one.AddInt64("elapsed", r.elapsed);
 		one.AddInt32("finished", r.finished);
 		one.AddInt32("total", r.total);
@@ -449,6 +451,60 @@ MonitorWidgetPush(const std::vector<MonitorRow>& rows)
 
 
 enum { WIDGET_LIGHT = 0, WIDGET_DARK, WIDGET_PANEL };
+
+
+// a menu entry with a square of its colour before the name
+class SwatchItem : public BMenuItem {
+public:
+	SwatchItem(const char* label, rgb_color color, BMessage* message)
+		:
+		BMenuItem(label, message),
+		fColor(color)
+	{
+	}
+
+	virtual void GetContentSize(float* width, float* height)
+	{
+		BMenuItem::GetContentSize(width, height);
+		*width += Swatch() + be_plain_font->Size() * 0.6f;
+	}
+
+	virtual void DrawContent()
+	{
+		BMenu* menu = Menu();
+		const BPoint at = ContentLocation();
+		const float size = Swatch();
+		BRect square(at.x, at.y + 1, at.x + size, at.y + 1 + size);
+		menu->SetHighColor(fColor);
+		menu->FillRect(square);
+		menu->SetHighColor(0, 0, 0, 160);
+		menu->StrokeRect(square);
+		menu->MovePenTo(at.x + size + be_plain_font->Size() * 0.6f, menu->PenLocation().y);
+		BMenuItem::DrawContent();
+	}
+
+private:
+	static float Swatch() { return be_plain_font->Size() * 0.9f; }
+
+	rgb_color	fColor;
+};
+
+
+struct PaletteEntry {
+	const char*	name;
+	rgb_color	color;
+};
+
+static const PaletteEntry kPalette[] = {
+	{ "Blue", { 51, 102, 152, 255 } },
+	{ "Teal", { 0, 142, 151, 255 } },
+	{ "Cyan", { 60, 170, 220, 255 } },
+	{ "Purple", { 140, 90, 180, 255 } },
+	{ "Pink", { 220, 100, 150, 255 } },
+	{ "Orange", { 255, 138, 31, 255 } },
+	{ "Brown", { 140, 100, 60, 255 } },
+	{ "Graphite", { 90, 90, 100, 255 } },
+};
 
 
 // the monitor window remembers its layout; each desktop widget remembers its own
@@ -645,6 +701,33 @@ public:
 		}
 		BPopUpMenu* menu = new BPopUpMenu("monitor", false, false);
 		menu->SetAsyncAutoDestruct(true);
+		// a disc under the pointer can be given its own colour
+		const int32 under = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, fNames, where);
+		if (under >= 0) {
+			const MonitorRow& row = fRows[under];
+			BMenu* colours = new BMenu("Colour of this drive's disc");
+			for (const PaletteEntry& entry : kPalette) {
+				BMessage* pick = new BMessage(kMsgMonitorSetColor);
+				pick->AddString("device", row.device);
+				pick->AddInt32("color", (entry.color.red << 16) | (entry.color.green << 8)
+					| entry.color.blue);
+				BMenuItem* item = new SwatchItem(entry.name, entry.color, pick);
+				item->SetTarget(BMessenger(kSignature));
+				item->SetMarked(row.hasColor && row.color.red == entry.color.red
+					&& row.color.green == entry.color.green
+					&& row.color.blue == entry.color.blue);
+				colours->AddItem(item);
+			}
+			colours->AddSeparatorItem();
+			BMessage* reset = new BMessage(kMsgMonitorSetColor);
+			reset->AddString("device", row.device);
+			BMenuItem* none = new BMenuItem("Default colour", reset);
+			none->SetTarget(BMessenger(kSignature));
+			none->SetMarked(!row.hasColor);
+			colours->AddItem(none);
+			menu->AddItem(colours);
+			menu->AddSeparatorItem();
+		}
 		auto add = [&](const char* label, const char* action) {
 			BMessage* message = new BMessage(kMsgMonitorWidgetAction);
 			message->AddString("action", action);
@@ -692,6 +775,9 @@ public:
 					row.readX = one.GetDouble("read", 0);
 					row.encodeX = one.GetDouble("encode", 0);
 					row.encoders = one.GetInt32("encoders", 0);
+					row.hasColor = one.GetBool("has color", false);
+					const int32 packed = one.GetInt32("color", 0);
+					row.color = make_color((packed >> 16) & 255, (packed >> 8) & 255, packed & 255);
 					row.elapsed = one.GetInt64("elapsed", 0);
 					row.finished = one.GetInt32("finished", 0);
 					row.total = one.GetInt32("total", 0);

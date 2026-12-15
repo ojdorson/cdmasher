@@ -37,6 +37,8 @@ struct MonitorRow {
 	bigtime_t		elapsed = 0;
 	int32			finished = 0;		// tracks done, of total
 	int32			total = 0;
+	bool			hasColor = false;	// the colour its disc fills with while it rips
+	rgb_color		color = { 51, 102, 152, 255 };
 };
 
 
@@ -96,6 +98,7 @@ private:
 };
 
 
+const uint32 kMsgMonitorSetColor = 'mnCl';	// "device", and "color" (0xRRGGBB); none means the default
 const uint32 kMsgMonitorPick = 'mnPk';		// "device"
 
 
