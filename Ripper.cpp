@@ -2852,6 +2852,11 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 							pending->arState = 0;
 							state.arMismatches.erase(i);
 						}
+						// the track is verified: it is not one to read again, and an earlier
+						// struggle with it is over
+						state.mismatchOnly.erase(i);
+						if (!job.discID.IsEmpty() && !job.recover)
+							RemoveRecord(job.discID, track.number);
 						state.ctdbVerified++;
 						if (state.ctdbVerified == 1 || agreeing < state.ctdbLowest)
 							state.ctdbLowest = agreeing;
@@ -3116,7 +3121,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			if (set >= 0)
 				sets[set]++;
 		}
-		const std::set<int32> mismatching = state.mismatchOnly;
+		std::set<int32> mismatching;
+		for (int32 t : state.mismatchOnly) {
+			// a track the other database verified isn't in doubt
+			if (state.verifiedTracks.count(t) == 0)
+				mismatching.insert(t);
+		}
 		if (sets.empty()) {
 			// nothing on the disc matched: another pressing, or an offset the list doesn't know
 			std::set<int32> shifts;
