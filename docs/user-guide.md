@@ -264,10 +264,18 @@ second read agreed. The **Library > Queries** menu searches them:
 
 - Uncertain rips
 - Tracks read only once, or where a second read agreed
-- Tracks AccurateRip verified, or that didn't match it
+- Tracks AccurateRip or CTDB verified, that didn't match them, or that are suspect
 - Tracks read carefully, directly from the drive, or without offset correction
 - Rips from the last 7 or 30 days
 - Which drive read them
+
+Every file gets a verdict from each database, in `Rip:AccurateRip` and `Rip:CTDB`:
+
+- **Verified:** an entry matches.
+- **No match:** the database has entries and none match, but the track was read cleanly. Often your disc is a pressing nobody has submitted.
+- **Suspect:** none match and there is a reason to doubt the track: another track of the disc did match, the read had trouble, or a second read disagreed.
+- **No results:** the database has nothing for this disc.
+- **Not checked:** the check was off, or the database couldn't be reached.
 
 A query only finds files on drives that have the indexes.
 

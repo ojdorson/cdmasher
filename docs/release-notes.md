@@ -28,6 +28,7 @@ Since beta 1:
 - **Statuses stay.** A redo of some tracks leaves the others' status alone, and the last rip's figures stay on the tab until the next rip finishes.
 - **CTDB in Recover.** Recover also compares readings with CTDB's checksum of the whole track.
 - **Fixes.** The track window now saves edits and steps correctly; a track CTDB verified is no longer redone because AccurateRip disagreed; "Drives agree" doesn't verify a track CTDB has other rips of; simultaneous rips to one folder no longer remove each other's working files; ghost tabs clear when the drive says the disc is gone.
+- **Clearer verdicts.** Every file records what AccurateRip and CTDB made of it: Verified, No match, Suspect, No results or Not checked. Files written earlier may say Mismatch.
 - **Before the first rip**, a missing set of indexes or attributes is offered to you, so a
   rip is never left unsearchable by accident.
 

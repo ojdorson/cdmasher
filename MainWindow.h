@@ -59,7 +59,10 @@ const uint32 kMsgTrayRefused = 'trRf';
 
 // What the panels share: the windows that belong to the whole app, not to one disc. Their
 // messages come back to the main window, which passes them to the tab in front.
+class DiscPanel;
+
 struct PanelShared {
+	std::vector<DiscPanel*>*	panels = NULL;	// every tab, in order
 	BMessenger	window;
 	BMessenger	preferences;
 	BMessenger	library;
@@ -116,6 +119,11 @@ public:
 			void				Selected(bool selected);
 			void				CheckDiscStillThere();
 			bool				Busy() const;		// ripping, or showing how a rip went
+			// nothing in the drive, so a disc can be sent to it
+			bool				CanReceiveDisc() const
+									{ return fDisc.id.IsEmpty() && fTray != TRAY_HAS_DISC; }
+			TrayCondition		Tray() const { return fTray; }
+			void				SendDiscAway();
 			bool				HasDisc() const;
 			float				Progress() const;	// 0 to 1 while ripping, else -1
 			BString				DiscTitle() const;
@@ -358,6 +366,9 @@ private:
 			// what an earlier try left on record, offered when its disc goes in
 			class BGroupView*	fBanner = NULL;
 			class BStringView*	fBannerText = NULL;
+			class BButton*		fBannerOther = NULL;
+			std::vector<BString>	fBannerTried;
+			std::vector<DiscPanel*>	_FreeDrives() const;
 			std::vector<TrackRecord>	fBannerRecords;
 			void				_ShowRecordBanner();
 			void				_HideRecordBanner();

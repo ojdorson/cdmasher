@@ -140,6 +140,8 @@ enum {
 	kMsgStruggleStop = 'sgSt',
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
+	kMsgBannerOther = 'bnOt',
+	kMsgSendDisc = 'sdDs',
 	kMsgBannerCopy = 'bnCp',
 	kMsgBannerLater = 'bnLt',
 	kMsgBannerForget = 'bnFg',
@@ -1191,13 +1193,21 @@ DiscPanel::_BuildLayout()
 		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
 	fBannerText = new BStringView("banner text", "");
 	fBannerText->SetFont(be_bold_font);
+	fBannerText->SetTruncation(B_TRUNCATE_END);
+	fBannerText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
+	fBannerText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fBanner->AddChild(fBannerText);
 	fBanner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	for (const auto& button : { std::make_pair(kMsgBannerTry, B_TRANSLATE("Try again")),
+			std::make_pair(kMsgBannerOther, B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS)),
 			std::make_pair(kMsgBannerCopy, B_TRANSLATE("Different copy")),
 			std::make_pair(kMsgBannerLater, B_TRANSLATE("Not now")),
-			std::make_pair(kMsgBannerForget, B_TRANSLATE("Forget it")) })
-		fBanner->AddChild(new BButton("banner", button.second, new BMessage(button.first)));
+			std::make_pair(kMsgBannerForget, B_TRANSLATE("Forget it")) }) {
+		BButton* banner = new BButton("banner", button.second, new BMessage(button.first));
+		if (button.first == kMsgBannerOther)
+			fBannerOther = banner;
+		fBanner->AddChild(banner);
+	}
 	fBanner->Hide();
 
 	// the strip that says this drive is having a hard time with the disc
@@ -1207,6 +1217,9 @@ DiscPanel::_BuildLayout()
 		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
 	fStruggleText = new BStringView("struggle text", "");
 	fStruggleText->SetFont(be_bold_font);
+	fStruggleText->SetTruncation(B_TRUNCATE_END);
+	fStruggleText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
+	fStruggleText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fStruggle->AddChild(fStruggleText);
 	fStruggle->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and eject"),
@@ -1841,6 +1854,47 @@ DiscPanel::MessageReceived(BMessage* message)
 			// rips just those tracks: one that verifies replaces the uncertain file, and one
 			// that doesn't is combined with what was read before
 			PostMessage(kMsgBannerTry);
+			break;
+		}
+
+		case kMsgBannerOther:
+		{
+			BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
+			for (DiscPanel* panel : _FreeDrives()) {
+				BMessage* pick = new BMessage(kMsgSendDisc);
+				pick->AddPointer("panel", panel);
+				BString label(panel->DriveModel());
+				const int32 comma = label.FindFirst(", firmware");
+				if (comma >= 0)
+					label.Truncate(comma);
+				menu->AddItem(new BMenuItem(label, pick));
+			}
+			menu->SetTargetForItems(this);
+			BPoint where;
+			uint32 buttons;
+			GetMouse(&where, &buttons, false);
+			ConvertToScreen(&where);
+			menu->Go(where, true, true, true);
+			break;
+		}
+
+		case kMsgSendDisc:
+		{
+			DiscPanel* panel = NULL;
+			if (message->FindPointer("panel", (void**)&panel) != B_OK || panel == NULL)
+				break;
+			// the panel may be gone by the time the choice is made
+			bool known = false;
+			for (DiscPanel* candidate : *fShared.panels)
+				known = known || candidate == panel;
+			if (!known || !panel->CanReceiveDisc() || fRipThread >= 0)
+				break;
+			SendDiscAway();
+			if (panel->Tray() != TRAY_OPENED)
+				panel->Window()->PostMessage(kMsgEjectDisc, panel);
+			BMessage show(kMsgMonitorPick);
+			show.AddString("device", panel->Drive());
+			fShared.window.SendMessage(&show);
 			break;
 		}
 
@@ -3387,6 +3441,38 @@ DiscPanel::_StartSubstitute()
 }
 
 
+// The tabs, other than this one, whose drive is empty and hasn't read the banner's tracks.
+std::vector<DiscPanel*>
+DiscPanel::_FreeDrives() const
+{
+	std::vector<DiscPanel*> free;
+	if (fShared.panels == NULL)
+		return free;
+	for (DiscPanel* panel : *fShared.panels) {
+		if (panel == this || panel->Drive().IsEmpty() || panel->Busy()
+				|| !panel->CanReceiveDisc())
+			continue;
+		BString model(panel->DriveModel());
+		const int32 comma = model.FindFirst(", firmware");
+		if (comma >= 0)
+			model.Truncate(comma);
+		if (std::find(fBannerTried.begin(), fBannerTried.end(), model) == fBannerTried.end())
+			free.push_back(panel);
+	}
+	return free;
+}
+
+
+// The disc is going to another drive, to be tried there.
+void
+DiscPanel::SendDiscAway()
+{
+	fShared.sentAway = fDisc.id;
+	_HideRecordBanner();
+	_Eject();
+}
+
+
 void
 DiscPanel::_HideRecordBanner()
 {
@@ -3419,36 +3505,31 @@ DiscPanel::_ShowRecordBanner()
 	}
 	const TrackRecord& first = fBannerRecords[0];
 	const int32 days = (time(NULL) - first.updated) / (24 * 60 * 60);
-	// the drives that have tried, and whether this is one of them
-	BString thisDrive(fDriveModel);
-	const int32 comma = thisDrive.FindFirst(", firmware");
-	if (comma >= 0)
-		thisDrive.Truncate(comma);
-	std::vector<BString> tried;
+	// the drives that have tried are never offered again
+	fBannerTried.clear();
 	for (const TrackRecord& record : fBannerRecords) {
 		for (const BString& drive : record.drives) {
-			if (std::find(tried.begin(), tried.end(), drive) == tried.end())
-				tried.push_back(drive);
+			if (std::find(fBannerTried.begin(), fBannerTried.end(), drive) == fBannerTried.end())
+				fBannerTried.push_back(drive);
 		}
 	}
-	BString names;
-	bool here = false;
-	for (const BString& drive : tried) {
-		if (!names.IsEmpty())
-			names << ", ";
-		names << drive;
-		here = here || drive == thisDrive;
-	}
+	const bool free = !_FreeDrives().empty();
 	BString text;
 	if (fBannerRecords.size() == 1) {
-		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d days ago). Tried in: %s."),
-			first.title.String(), (int)days, names.String());
+		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d days ago)."),
+			first.title.String(), (int)days);
 	} else {
-		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s. "
-			"Tried in: %s."), (int)fBannerRecords.size(), first.title.String(), names.String());
+		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s."),
+			(int)fBannerRecords.size(), first.title.String());
 	}
-	if (here)
-		text << " " << B_TRANSLATE("This drive has already tried.");
+	if (!free)
+		text << " " << B_TRANSLATE("No other drive is free to try.");
+	if (fBannerOther != NULL) {
+		if (free && fBannerOther->IsHidden())
+			fBannerOther->Show();
+		else if (!free && !fBannerOther->IsHidden())
+			fBannerOther->Hide();
+	}
 	fBannerText->SetText(text);
 	if (fBanner->IsHidden())
 		fBanner->Show();
@@ -5543,7 +5624,9 @@ DiscPanel::BuildQueriesMenu(BMenuBar* menuBar)
 	add(queries, B_TRANSLATE("Uncertain rips"), "Rip:Check==\"Uncertain\"");
 	queries->AddSeparatorItem();
 	add(queries, B_TRANSLATE("Verified by AccurateRip"), "Rip:AccurateRip==\"Verified\"");
-	add(queries, B_TRANSLATE("Didn't match AccurateRip"), "Rip:AccurateRip==\"Mismatch\"");
+	add(queries, B_TRANSLATE("Didn't match AccurateRip"), "Rip:AccurateRip==\"Mismatch\" || Rip:AccurateRip==\"No match\" || Rip:AccurateRip==\"Suspect\"");
+	add(queries, B_TRANSLATE("Didn't match CTDB"), "Rip:CTDB==\"No match\" || Rip:CTDB==\"Suspect\"");
+	add(queries, B_TRANSLATE("Suspect tracks"), "Rip:AccurateRip==\"Suspect\" || Rip:CTDB==\"Suspect\"");
 	add(queries, B_TRANSLATE("Verified by CTDB"), "Rip:CTDB==\"Verified\"");
 	queries->AddSeparatorItem();
 	add(queries, B_TRANSLATE("Read carefully"), "Rip:Method==\"Careful\"");
@@ -6607,6 +6690,7 @@ MainWindow::_SyncPanels()
 		return DeviceBefore(a.device, b.device);
 	});
 	fShared.driveCount = fDrives.size();
+	fShared.panels = &fPanels;
 
 	bool created = false;
 	bool more = false;

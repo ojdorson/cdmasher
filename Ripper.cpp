@@ -507,8 +507,7 @@ WriteAttributes(const BString& path, const Album& album, const Track& track, For
 		text("Rip:AccurateRip", "Verified");
 		node.WriteAttr("Rip:AccurateRipConfidence", B_INT32_TYPE, 0, &facts.arConfidence,
 			sizeof(facts.arConfidence));
-	} else if (facts.arMismatch)
-		text("Rip:AccurateRip", "Mismatch");
+	}
 	if (facts.ctdbConfidence >= 0) {
 		text("Rip:CTDB", "Verified");
 		node.WriteAttr("Rip:CTDBConfidence", B_INT32_TYPE, 0, &facts.ctdbConfidence,
@@ -1530,7 +1529,7 @@ FinishOutput(RipState& state, TrackWork* work)
 				: ctdbState == 1 ? B_TRANSLATE("CTDB ✔")
 				: driveAgree > 0 ? (BString(B_TRANSLATE("Drives agree")) << " (" << driveAgree
 					<< ")").String()
-				: arState == 2 ? B_TRANSLATE("AccurateRip: Mismatch") : B_TRANSLATE("Done"), 1);
+				: arState == 2 ? B_TRANSLATE("AccurateRip: no match") : B_TRANSLATE("Done"), 1);
 		} else {
 			state.Progress(work->index, STAGE_ENCODING, B_TRANSLATE("Encoding"),
 				0.6f + 0.4f * (work->outputs - left) / work->outputs);
@@ -2391,6 +2390,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			}
 			// and what an earlier try left on record, with the saved copy standing for the rest
 			TrackRecord record;
+			// a record's reads count as one pool, but each drive that made them is one more drive
+			int32 recordDrives = 0;
 			const bool haveRecord = !job.discID.IsEmpty()
 				&& LoadRecord(job.discID, track.number, record);
 			if (haveRecord) {
@@ -2404,6 +2405,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 							&& PoolFromRecord(record, audio, pool)) {
 						others.push_back(pool);
 						used = true;
+						BString mine(job.driveName);
+						const int32 comma = mine.FindFirst(", firmware");
+						if (comma >= 0)
+							mine.Truncate(comma);
+						for (const BString& drive : record.drives)
+							recordDrives += drive != mine ? 1 : 0;
 						break;
 					}
 				}
@@ -2424,10 +2431,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						label.SetToFormat(B_TRANSLATE("Rereading doubtful sectors (%d left), "
 							"round %d of %d"), left, round, (int)kRecoverMostRounds);
 					}
-					if (!others.empty()) {
+					// the pool from the record is not a drive of its own
+					const int32 otherDrives = (int32)others.size() - (recordDrives > 0 ? 1 : 0)
+						+ recordDrives;
+					if (otherDrives > 0) {
 						BString combined;
-						combined.SetToFormat(B_TRANSLATE(", with %d other drives' reads"),
-							(int)others.size());
+						combined.SetToFormat(otherDrives == 1
+							? B_TRANSLATE(", with 1 other drive's reads")
+							: B_TRANSLATE(", with %d other drives' reads"), (int)otherDrives);
 						label << combined;
 					}
 					if (reading != label) {
@@ -2837,6 +2848,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					if (state.arVerified == 1 || confidence < state.arLowest)
 						state.arLowest = confidence;
 					pending->arState = 1;
+					state.logs[i].arCheck = CHECK_VERIFIED;
 					state.logs[i].arConfidence = confidence;
 					accurate.SetToFormat("matches (version %d checksum %08" B_PRIX32
 						", confidence %d)", (int)version, version == 2 ? v2 : v1,
@@ -2850,6 +2862,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					}
 				} else {
 					pending->arState = 2;
+					state.logs[i].arCheck = CHECK_NO_MATCH;
 					state.logs[i].arMismatch = true;
 					state.arMismatches.insert(i);
 					accurate.SetToFormat("does NOT match any of its %d submissions "
@@ -2865,10 +2878,15 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				BAutolock locker(state.lock);
 				if (number >= 0 && number < discTracks)
 					state.arTotal++;
+				state.logs[i].arCheck = CHECK_NO_RESULTS;
 				accurate = "no submissions for this track";
 			}
 			else if (!accurateRip.found && !hidden && !accurateRip.note.IsEmpty())
 				accurate = BString("not checked, ") << accurateRip.note;
+			else if (!accurateRip.found && !hidden && state.arState == 1) {
+				BAutolock locker(state.lock);
+				state.logs[i].arCheck = CHECK_NO_RESULTS;
+			}
 			BString ctdbText;
 			if (job.checkCTDB && !hidden && number >= 0 && number < discTracks) {
 				if (ctdb.found && hasCRC) {
@@ -2892,6 +2910,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						if (state.ctdbVerified == 1 || agreeing < state.ctdbLowest)
 							state.ctdbLowest = agreeing;
 						pending->ctdbState = 1;
+						log.ctdbCheck = CHECK_VERIFIED;
 						log.ctdbConfidence = agreeing;
 						ctdbText.SetToFormat("matches (confidence %d)", (int)agreeing);
 						// verified, so there is nothing for careful reading to settle
@@ -2902,11 +2921,16 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 							state.problems.erase(i);
 						}
 					} else {
+						log.ctdbCheck = CHECK_NO_MATCH;
 						ctdbText.SetToFormat("does NOT match any of its %d entries",
 							(int)ctdb.entries.size());
 					}
 				} else if (!ctdb.found && !ctdb.note.IsEmpty())
 					ctdbText = BString("not checked, ") << ctdb.note;
+				else if (!ctdb.found && state.ctdbState == 1) {
+					BAutolock locker(state.lock);
+					log.ctdbCheck = CHECK_NO_RESULTS;
+				}
 			}
 			if (repairEngine && regions[i].number >= 0) {
 				FeedRepair(*repairEngine, pending->wav, regions[i].startSample);
@@ -3215,6 +3239,29 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					"and this one doesn't match what several other rips of it have."));
 				state.Report(t, line, true);
 			}
+		}
+	}
+
+	// each database's verdict on each saved file, final now the whole disc is known
+	for (size_t i = 0; i < state.logs.size(); i++) {
+		const TrackLog& log = state.logs[i];
+		const bool doubt = state.problems.count(i) > 0 || log.method.StartsWith("careful, UNCERTAIN")
+			|| (!state.verifiedTracks.empty() && state.verifiedTracks.count(i) == 0);
+		auto verdict = [&](int32 check, int32 confidence) {
+			if (confidence >= 0 || check == CHECK_VERIFIED)
+				return "Verified";
+			if (check == CHECK_NO_MATCH)
+				return doubt ? "Suspect" : "No match";
+			return check == CHECK_NO_RESULTS ? "No results" : "Not checked";
+		};
+		const BString accurate(verdict(log.arCheck, log.arConfidence));
+		const BString database(verdict(log.ctdbCheck, log.ctdbConfidence));
+		for (const LogFile& file : log.files) {
+			BNode node(file.path.String());
+			if (!file.attempted || node.InitCheck() != B_OK)
+				continue;
+			node.WriteAttrString("Rip:AccurateRip", &accurate);
+			node.WriteAttrString("Rip:CTDB", &database);
 		}
 	}
 

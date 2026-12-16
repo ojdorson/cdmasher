@@ -15,7 +15,18 @@ struct LogFile {
 };
 
 
+// what a database made of a track
+enum {
+	CHECK_NOT_CHECKED = 0,
+	CHECK_NO_RESULTS,		// the database has nothing for the disc
+	CHECK_NO_MATCH,			// it has entries and none match
+	CHECK_VERIFIED
+};
+
+
 struct TrackLog {
+	int32					arCheck = CHECK_NOT_CHECKED;
+	int32					ctdbCheck = CHECK_NOT_CHECKED;
 	BString					method;		// how the audio was read
 	bool					hasCRC = false;
 	uint32					crc = 0;	// CRC-32 of the samples as read
