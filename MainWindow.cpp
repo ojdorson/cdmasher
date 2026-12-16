@@ -4894,6 +4894,7 @@ DiscPanel::_StartRip()
 	bool wholeDisc = true;
 	for (const Track& track : job.album.tracks)
 		wholeDisc = wholeDisc && track.selected;
+	bool clearRecords = false;
 	if (wholeDisc && !again && !fRetrying && !fDisc.id.IsEmpty()) {
 		if (!fSessionDecided && !fRipScripted) {
 			std::set<int32> kept;
@@ -4940,7 +4941,7 @@ DiscPanel::_StartRip()
 			}
 		}
 		fSessionDecided = false;
-		RemoveDiscRecords(fDisc.id);
+		clearRecords = true;
 	}
 	// reads of a drive whose offset isn't set can't be lined up with the others'
 	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {
@@ -5061,6 +5062,9 @@ DiscPanel::_StartRip()
 		job.replace = choice == 1;
 	}
 
+	// only now, so cancelling the question about existing files leaves the notes as they were
+	if (clearRecords)
+		RemoveDiscRecords(fDisc.id);
 	if (!fAlbum.releaseID.IsEmpty())
 		fSettings.SetChosenRelease(fDisc.id, fAlbum.releaseID);
 	for (const Output& output : job.outputs)
