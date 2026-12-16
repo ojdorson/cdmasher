@@ -135,6 +135,7 @@ MonitorStateText(MonitorState state)
 		case MONITOR_STALLED:	return B_TRANSLATE("Not responding");
 		case MONITOR_STOPPED:	return B_TRANSLATE("Stopped");
 		case MONITOR_RECOVERING:	return B_TRANSLATE("Recovering");
+		case MONITOR_APP_CLOSED:	return B_TRANSLATE("CD Masher isn't running");
 	}
 	return "";
 }
@@ -766,11 +767,11 @@ public:
 		if (system_time() - fHeard <= 4000000)
 			return;
 		if (!BMessenger(kSignature).IsValid()) {
-			// the app has quit: nothing is loaded or ripping any more
+			// the app has quit: nothing is known of what is in the drives, which isn't "no disc"
 			bool changed = false;
 			for (MonitorRow& row : fRows) {
-				if (row.state != MONITOR_NO_DISC || !row.album.IsEmpty()) {
-					row.state = MONITOR_NO_DISC;
+				if (row.state != MONITOR_APP_CLOSED || !row.album.IsEmpty()) {
+					row.state = MONITOR_APP_CLOSED;
 					row.album = "";
 					row.progress = 0;
 					changed = true;

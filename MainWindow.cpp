@@ -1256,7 +1256,14 @@ DiscPanel::_BuildLayout()
 	fNoticeText->SetTruncation(B_TRUNCATE_END);
 	fNoticeText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
 	fNoticeText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fNotice->GroupLayout()->AddView(fNoticeText, 1.0f);
+	fNoticeSub = new BStringView("notice sub", "");
+	fNoticeSub->SetTruncation(B_TRUNCATE_END);
+	fNoticeSub->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
+	fNoticeSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	BGroupView* noticeTexts = new BGroupView(B_VERTICAL, 0);
+	noticeTexts->AddChild(fNoticeText);
+	noticeTexts->AddChild(fNoticeSub);
+	fNotice->GroupLayout()->AddView(noticeTexts, 1.0f);
 	fNoticeAct = new BButton("notice act", "", new BMessage(kMsgNoticeAct));
 	fNoticeAct2 = new BButton("notice act 2", "", new BMessage(kMsgNoticeAct2));
 	fNotice->AddChild(fNoticeAct);
@@ -3592,8 +3599,9 @@ DiscPanel::SendDiscAway()
 
 void
 DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
-	const BString& details, const char* tip, const char* tip2)
+	const BString& details, const char* tip, const char* tip2, const BString& sub)
 {
+	fNoticeSub->SetText(sub);
 	fNoticeAct->SetToolTip(tip);
 	fNoticeAct2->SetToolTip(tip2);
 	fNoticeText->SetText(text);
@@ -5463,8 +5471,8 @@ DiscPanel::_RipFinished(BMessage* message)
 	if (recoverOffer) {
 		BString recover, shortText;
 		recover.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)unmatched.size());
-		shortText.SetToFormat(B_TRANSLATE("%d track(s) still don't match. Recover rereads the "
-			"doubtful spots many times, for up to 10 minutes."), (int)unmatched.size());
+		shortText.SetToFormat(B_TRANSLATE("%d track(s) still don't match."),
+			(int)unmatched.size());
 		fAsk.troubled = unmatched;
 		fAsk.canceled = canceled;
 		fAsk.canRetry = false;
@@ -5473,7 +5481,8 @@ DiscPanel::_RipFinished(BMessage* message)
 		fAsk.recover = true;
 		_ShowNotice(shortText, recover.String(), NULL, text,
 			B_TRANSLATE("Reads the doubtful spots again and again, and keeps the readings "
-				"the databases agree with. It can take 10 minutes."), NULL);
+				"the databases agree with. It can take 10 minutes."), NULL,
+			B_TRANSLATE("Recover rereads the doubtful spots many times, for up to 10 minutes."));
 		return;
 	}
 	fAsk.recover = false;
@@ -5490,9 +5499,9 @@ DiscPanel::_RipFinished(BMessage* message)
 		fAsk.eject = eject;
 		fAsk.summary = summary;
 		fAsk.canRetry = false;
-		_ShowNotice(B_TRANSLATE("There is nothing more to try for the track(s) that didn't "
-			"verify. The best copy is saved and will likely sound fine; play it when you like."),
-			NULL, NULL, text);
+		_ShowNotice(B_TRANSLATE("Nothing more to try for the track(s) that didn't verify."),
+			NULL, NULL, text, NULL, NULL, B_TRANSLATE("The best copy is saved and will likely "
+				"sound fine; play it when you like."));
 		return;
 	}
 	if (!offer) {

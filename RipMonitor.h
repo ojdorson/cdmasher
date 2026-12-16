@@ -21,7 +21,8 @@ enum MonitorState {
 	MONITOR_TRAY_OPEN,
 	MONITOR_STALLED,	// ripping, but nothing has moved for a long time
 	MONITOR_STOPPED,	// the rip was stopped
-	MONITOR_RECOVERING	// rereading a track that didn't verify, with the other drives' reads
+	MONITOR_RECOVERING,	// rereading a track that didn't verify, with the other drives' reads
+	MONITOR_APP_CLOSED	// CD Masher isn't running, so nothing is known of the drive
 };
 
 

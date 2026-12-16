@@ -375,11 +375,12 @@ private:
 			// what a rip that ended in trouble offers, where a window would stop the other tabs
 			class BGroupView*	fNotice = NULL;
 			class BStringView*	fNoticeText = NULL;
+			class BStringView*	fNoticeSub = NULL;
 			class BButton*		fNoticeAct = NULL;
 			class BButton*		fNoticeAct2 = NULL;
 			void				_ShowNotice(const BString& text, const char* act, const char* act2,
 									const BString& details, const char* tip = NULL,
-									const char* tip2 = NULL);
+									const char* tip2 = NULL, const BString& sub = BString());
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;
