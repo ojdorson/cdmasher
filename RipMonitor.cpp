@@ -72,7 +72,7 @@ GeometryFor(MonitorLayout layout, size_t count, bool names)
 			g.blockW = g.textW + g.em * 0.6f + g.disc;
 			g.blockH = names ? g.line * 3.5f : g.line * 3.0f;
 			g.perRow = 1;
-			g.totalsH = g.line * 3.7f;
+			g.totalsH = g.line * 4.8f;
 			break;
 	}
 	if (count > 0 && (int32)count < g.perRow)
@@ -470,8 +470,10 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		// short lines, so none is cut off in the narrow column
 		text(fitted(count << "  ·  " << together, be_plain_font, room),
 			BPoint(g.margin, top + g.line * 2.3f), look.dim, be_plain_font);
-		text(fitted(BString(rate) << "  ·  " << tracks, be_plain_font, room),
-			BPoint(g.margin, top + g.line * 3.3f), look.dim, be_plain_font);
+		text(fitted(rate, be_plain_font, room), BPoint(g.margin, top + g.line * 3.3f), look.dim,
+			be_plain_font);
+		text(fitted(tracks, be_plain_font, room), BPoint(g.margin, top + g.line * 4.3f), look.dim,
+			be_plain_font);
 	} else {
 		count << "  ·  " << together << "  ·  " << rate << "  ·  " << tracks;
 		text(fitted(count, be_plain_font, room), BPoint(g.margin, top + g.line * 2.3f), look.dim,

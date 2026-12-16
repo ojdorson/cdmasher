@@ -3017,7 +3017,8 @@ DiscPanel::_UpdateSources()
 		message->AddInt32("source", source);
 		BMenuItem* item = new BMenuItem(label, message);
 		item->SetTarget(this);
-		item->SetEnabled(count > 0);
+		// CD-Text is read when chosen, so it can be chosen before there is anything to show
+		item->SetEnabled(count > 0 || (source == SOURCE_CDTEXT && !fCDTextAsked));
 		item->SetMarked(source == fSource);
 		menu->AddItem(item);
 		if (source == fSource)
@@ -6703,7 +6704,11 @@ MainWindow::_UpdateTabs()
 		const BString nickname = _DriveLabel(fPanels[i]->Drive());
 		if (tip.IsEmpty())
 			tip = fPanels[i]->Drive();
-		if (!nickname.IsEmpty() && nickname != tip)
+		// the nickname only when it says something the model doesn't (spacing aside)
+		BString plainNick(nickname), plainTip(tip);
+		plainNick.RemoveAll(" ");
+		plainTip.RemoveAll(" ");
+		if (!nickname.IsEmpty() && plainNick.ICompare(plainTip) != 0)
 			tip << " (" << nickname << ")";
 		fTabView->SetTip(i, tip.String());
 		if (tab != NULL && labels[i] != tab->Label()) {
