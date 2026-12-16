@@ -1,5 +1,7 @@
 #include "RipMonitor.h"
 
+#include "DiscArt.h"
+
 #include <Archivable.h>
 #include <Autolock.h>
 #include <Catalog.h>
@@ -248,38 +250,42 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		text(string, BPoint(centre - v->StringWidth(string) / 2, y), color, font);
 	};
 
-	// a disc: a ring that fills clockwise from the top, with the hole left open
+	// a disc: the replicant's compact disc, with a wedge that fills clockwise from the top
 	auto drawDisc = [&](BPoint centre, float diameter, float fraction, rgb_color fill,
-			bool empty) {
-		const float outer = diameter / 2;
-		const float hole = outer * 0.28f;
-		const float width = outer - hole;
-		const float mid = hole + width / 2;
-		v->SetLineMode(B_BUTT_CAP, B_MITER_JOIN);
-		v->SetPenSize(width);
-		v->SetHighColor(look.track);
-		v->StrokeEllipse(centre, mid, mid);
-		if (fraction > 0) {
-			v->SetHighColor(fill);
-			if (fraction >= 0.999f)
-				v->StrokeEllipse(centre, mid, mid);
-			else
-				v->StrokeArc(centre, mid, mid, 90, -360 * fraction);
-		}
-		v->SetPenSize(1);
-		v->SetHighColor(look.border);
-		v->StrokeEllipse(centre, outer, outer);
-		v->StrokeEllipse(centre, hole, hole);
-		(void)empty;
+			bool live) {
+		const float left = floorf(centre.x - diameter / 2), top = floorf(centre.y - diameter / 2);
+		PaintDisc(v, BRect(left, top, left + diameter - 1, top + diameter - 1), fill, fraction,
+			live, 0.6f);
+		if (look.alpha) {
+			v->SetDrawingMode(B_OP_ALPHA);
+			v->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		} else
+			v->SetDrawingMode(B_OP_COPY);
 	};
 
-	// a mark over the disc says where it stands, whatever colour the disc is
-	auto drawMark = [&](BPoint c, float diameter, MonitorState state) {
+	// a badge in the disc's corner says where it stands
+	auto drawMark = [&](BPoint centre, float diameter, MonitorState state) {
 		if (state != MONITOR_DONE && state != MONITOR_PROBLEMS && state != MONITOR_STALLED
 				&& state != MONITOR_QUEUED && state != MONITOR_TRAY_OPEN
 				&& state != MONITOR_STOPPED && state != MONITOR_RECOVERING)
 			return;
-		const float s = diameter * 0.26f;
+		const float badge = std::max(10.0f, diameter * 0.5f);
+		const BPoint c(centre.x + diameter / 2 - badge / 2 + 2, centre.y + diameter / 2 - badge / 2 + 2);
+		rgb_color colour = make_color(110, 110, 120);
+		if (state == MONITOR_DONE)
+			colour = make_color(70, 160, 70);
+		else if (state == MONITOR_PROBLEMS)
+			colour = make_color(225, 150, 30);
+		else if (state == MONITOR_STALLED)
+			colour = make_color(210, 70, 60);
+		else if (state == MONITOR_RECOVERING)
+			colour = make_color(60, 120, 210);
+		v->SetHighColor(colour);
+		v->FillEllipse(c, badge / 2, badge / 2);
+		v->SetHighColor(tint_color(colour, B_DARKEN_2_TINT));
+		v->SetPenSize(1);
+		v->StrokeEllipse(c, badge / 2, badge / 2);
+		const float s = badge * 0.3f;
 		auto line = [&](float x1, float y1, float x2, float y2) {
 			v->StrokeLine(BPoint(c.x + x1 * s, c.y + y1 * s), BPoint(c.x + x2 * s, c.y + y2 * s));
 		};
@@ -350,8 +356,7 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 					break;
 			}
 		};
-		stroke(make_color(0, 0, 0, 200), 4.5f);
-		stroke(make_color(255, 255, 255), 2.4f);
+		stroke(make_color(255, 255, 255), std::max(1.5f, badge / 7));
 		v->SetPenSize(1);
 		v->SetLineMode(B_BUTT_CAP, B_MITER_JOIN);
 	};
@@ -363,19 +368,17 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		const MonitorRow& r = rows[i];
 		const BRect cell = RowRect(g, i);
 		float fraction = std::min(1.0f, std::max(0.0f, r.progress));
-		if (r.state == MONITOR_DONE || r.state == MONITOR_PROBLEMS)
-			fraction = 1;
 		rgb_color fill = r.hasColor ? r.color : ui_color(B_STATUS_BAR_COLOR);
-		if (r.state == MONITOR_DONE)
-			fill = make_color(70, 160, 70);
-		else if (r.state == MONITOR_PROBLEMS)
-			fill = make_color(225, 160, 40);
-		else if (r.state == MONITOR_STALLED)
+		if (r.state == MONITOR_STALLED)
 			fill = make_color(210, 70, 60);
 		else if (r.state == MONITOR_STOPPED)
 			fill = look.dim;
 		else if (r.state != MONITOR_RIPPING && r.state != MONITOR_RECOVERING)
 			fraction = 0;
+		const bool live = r.state != MONITOR_NO_DISC && r.state != MONITOR_APP_CLOSED
+			&& r.state != MONITOR_TRAY_OPEN;
+		BFont percentFont(be_bold_font);
+		percentFont.SetSize(be_bold_font->Size() + 2);
 
 		BString percent;
 		if (r.state == MONITOR_RIPPING)
@@ -414,17 +417,17 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 					BPoint(left, cell.top + g.line * 2.4f), look.dim, be_plain_font);
 			}
 			BPoint centre(left + g.textW + g.em * 0.6f + g.disc / 2, cell.top + g.disc / 2 + 1);
-			drawDisc(centre, g.disc, fraction, fill, false);
+			drawDisc(centre, g.disc, fraction, fill, live);
 			if (!percent.IsEmpty())
-				centered(percent, centre.x, centre.y + g.line * 0.3f, look.text, be_bold_font);
+				centered(percent, centre.x, centre.y + g.line * 0.3f, look.text, &percentFont);
 			drawMark(centre, g.disc, r.state);
 		} else {
 			const float centre = cell.left + g.blockW / 2;
 			const float width = g.blockW - g.em * 0.4f;
 			BPoint discCentre(centre, cell.top + g.disc / 2 + 1);
-			drawDisc(discCentre, g.disc, fraction, fill, false);
+			drawDisc(discCentre, g.disc, fraction, fill, live);
 			if (!percent.IsEmpty())
-				centered(percent, centre, discCentre.y + g.line * 0.3f, look.text, be_bold_font);
+				centered(percent, centre, discCentre.y + g.line * 0.3f, look.text, &percentFont);
 			drawMark(discCentre, g.disc, r.state);
 			float y = cell.top + g.disc + g.line * 1.2f;
 			if (names) {
