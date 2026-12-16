@@ -72,6 +72,7 @@ struct PanelShared {
 	bool		preferencesWanted = false;		// to open when built
 	int32		driveCount = 0;					// optical drives found; each has a tab
 	BString		sentAway;						// a disc told to go to another drive
+	BString		sentFrom;						// and the drive it leaves
 	// a track several drives are being asked to read, to combine what each saw
 	struct {
 		bool			active = false;
@@ -367,8 +368,10 @@ private:
 			class BGroupView*	fBanner = NULL;
 			class BStringView*	fBannerText = NULL;
 			class BButton*		fBannerOther = NULL;
+			class BButton*		fBannerTry = NULL;
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;
+			void				_ShowDriveMenu();
 			std::vector<TrackRecord>	fBannerRecords;
 			void				_ShowRecordBanner();
 			void				_HideRecordBanner();

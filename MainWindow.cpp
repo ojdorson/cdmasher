@@ -141,6 +141,7 @@ enum {
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgBannerOther = 'bnOt',
+	kMsgBannerMore = 'bnMr',
 	kMsgSendDisc = 'sdDs',
 	kMsgBannerCopy = 'bnCp',
 	kMsgBannerLater = 'bnLt',
@@ -1198,16 +1199,15 @@ DiscPanel::_BuildLayout()
 	fBannerText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fBanner->AddChild(fBannerText);
 	fBanner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-	for (const auto& button : { std::make_pair(kMsgBannerTry, B_TRANSLATE("Try again")),
-			std::make_pair(kMsgBannerOther, B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS)),
-			std::make_pair(kMsgBannerCopy, B_TRANSLATE("Different copy")),
-			std::make_pair(kMsgBannerLater, B_TRANSLATE("Not now")),
-			std::make_pair(kMsgBannerForget, B_TRANSLATE("Forget it")) }) {
-		BButton* banner = new BButton("banner", button.second, new BMessage(button.first));
-		if (button.first == kMsgBannerOther)
-			fBannerOther = banner;
-		fBanner->AddChild(banner);
-	}
+	fBannerTry = new BButton("banner try", B_TRANSLATE("Try in this drive"),
+		new BMessage(kMsgBannerTry));
+	fBannerOther = new BButton("banner other", B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgBannerOther));
+	fBanner->AddChild(fBannerTry);
+	fBanner->AddChild(fBannerOther);
+	fBanner->AddChild(new BButton("banner more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgBannerMore)));
+	fBanner->AddChild(new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater)));
 	fBanner->Hide();
 
 	// the strip that says this drive is having a hard time with the disc
@@ -1858,17 +1858,16 @@ DiscPanel::MessageReceived(BMessage* message)
 		}
 
 		case kMsgBannerOther:
+			_ShowDriveMenu();
+			break;
+
+		case kMsgBannerMore:
 		{
-			BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
-			for (DiscPanel* panel : _FreeDrives()) {
-				BMessage* pick = new BMessage(kMsgSendDisc);
-				pick->AddPointer("panel", panel);
-				BString label(panel->DriveModel());
-				const int32 comma = label.FindFirst(", firmware");
-				if (comma >= 0)
-					label.Truncate(comma);
-				menu->AddItem(new BMenuItem(label, pick));
-			}
+			BPopUpMenu* menu = new BPopUpMenu("more", false, false);
+			menu->AddItem(new BMenuItem(B_TRANSLATE("This is a different copy of the disc"),
+				new BMessage(kMsgBannerCopy)));
+			menu->AddItem(new BMenuItem(B_TRANSLATE("Forget what was learned"),
+				new BMessage(kMsgBannerForget)));
 			menu->SetTargetForItems(this);
 			BPoint where;
 			uint32 buttons;
@@ -2110,6 +2109,7 @@ DiscPanel::MessageReceived(BMessage* message)
 				fStruggle->Hide();
 			fCancel = true;
 			fShared.sentAway = fDisc.id;
+			fShared.sentFrom = fDriveChoice;
 			fStatus->SetText(B_TRANSLATE("Stopping and ejecting" B_UTF8_ELLIPSIS));
 			StartThread(EjectThread, "eject disc", new EjectRequest{ fDisc, BMessenger(this) });
 			break;
@@ -3463,11 +3463,35 @@ DiscPanel::_FreeDrives() const
 }
 
 
+// The drives a disc can go to, to pick one; they are the ones that haven't tried it.
+void
+DiscPanel::_ShowDriveMenu()
+{
+	BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
+	for (DiscPanel* panel : _FreeDrives()) {
+		BMessage* pick = new BMessage(kMsgSendDisc);
+		pick->AddPointer("panel", panel);
+		BString label(panel->DriveModel());
+		const int32 comma = label.FindFirst(", firmware");
+		if (comma >= 0)
+			label.Truncate(comma);
+		menu->AddItem(new BMenuItem(label, pick));
+	}
+	menu->SetTargetForItems(this);
+	BPoint where;
+	uint32 buttons;
+	GetMouse(&where, &buttons, false);
+	ConvertToScreen(&where);
+	menu->Go(where, true, true, true);
+}
+
+
 // The disc is going to another drive, to be tried there.
 void
 DiscPanel::SendDiscAway()
 {
 	fShared.sentAway = fDisc.id;
+	fShared.sentFrom = fDriveChoice;
 	_HideRecordBanner();
 	_Eject();
 }
@@ -3490,7 +3514,7 @@ DiscPanel::_ShowRecordBanner()
 	if (fBanner == NULL || fDisc.id.IsEmpty() || fRipThread >= 0)
 		return;
 	// a disc just sent to another drive is being tried again: the banner has nothing to add
-	if (fDisc.id == fShared.sentAway) {
+	if (fDisc.id == fShared.sentAway && fDriveChoice == fShared.sentFrom) {
 		_HideRecordBanner();
 		return;
 	}
@@ -3514,6 +3538,18 @@ DiscPanel::_ShowRecordBanner()
 		}
 	}
 	const bool free = !_FreeDrives().empty();
+	BString here(fDriveModel);
+	const int32 hereComma = here.FindFirst(", firmware");
+	if (hereComma >= 0)
+		here.Truncate(hereComma);
+	const bool triedHere = std::find(fBannerTried.begin(), fBannerTried.end(), here)
+		!= fBannerTried.end();
+	if (fBannerTry != NULL) {
+		if (!triedHere && fBannerTry->IsHidden())
+			fBannerTry->Show();
+		else if (triedHere && !fBannerTry->IsHidden())
+			fBannerTry->Hide();
+	}
 	BString text;
 	if (fBannerRecords.size() == 1) {
 		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d days ago)."),
@@ -5220,10 +5256,10 @@ DiscPanel::_RipFinished(BMessage* message)
 	}
 	if (mergeOffer) {
 		text << "\n" << B_TRANSLATE("Another drive may read the doubtful spot differently. "
-			"Put the disc in it and CD Masher reads the track there too, combining what each "
-			"drive saw. This disc ejects now.");
+			"Choose one and this disc goes to it; CD Masher reads the track there too, "
+			"combining what each drive saw.");
 		BAlert* alert = new BAlert("merge", text, B_TRANSLATE("Not now"),
-			B_TRANSLATE("Eject and try another drive"), NULL, B_WIDTH_AS_USUAL,
+			B_TRANSLATE("Choose another drive" B_UTF8_ELLIPSIS), NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT);
 		alert->SetShortcut(0, B_ESCAPE);
 		fAsk.troubled = unmatched;
@@ -5319,7 +5355,12 @@ DiscPanel::_RipAlertAnswered(int32 choice)
 		fSettings.mergeTracks.assign(fShared.merge.trackNumbers.begin(),
 			fShared.merge.trackNumbers.end());
 		_SaveSettings();
-		_EjectAfterRip(fAsk.summary);
+		// the disc stays until a drive is chosen, so the choice can be made from the list
+		_ShowRecordBanner();
+		if (_FreeDrives().empty())
+			_EjectAfterRip(fAsk.summary);
+		else
+			_ShowDriveMenu();
 		return;
 	}
 	if (fAsk.recover) {
