@@ -369,6 +369,14 @@ private:
 			class BStringView*	fBannerText = NULL;
 			class BButton*		fBannerOther = NULL;
 			class BButton*		fBannerTry = NULL;
+			// what a rip that ended in trouble offers, where a window would stop the other tabs
+			class BGroupView*	fNotice = NULL;
+			class BStringView*	fNoticeText = NULL;
+			class BButton*		fNoticeAct = NULL;
+			class BButton*		fNoticeAct2 = NULL;
+			void				_ShowNotice(const BString& text, const char* act, const char* act2,
+									const BString& details);
+			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;
 			void				_ShowDriveMenu();

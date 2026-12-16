@@ -141,6 +141,9 @@ enum {
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgBannerOther = 'bnOt',
+	kMsgNoticeAct = 'ntA1',
+	kMsgNoticeAct2 = 'ntA2',
+	kMsgNoticeClose = 'ntCl',
 	kMsgBannerMore = 'bnMr',
 	kMsgSendDisc = 'sdDs',
 	kMsgBannerCopy = 'bnCp',
@@ -1189,7 +1192,9 @@ DiscPanel::_BuildLayout()
 
 	// the strip that offers to go on with a track that never verified
 	fBanner = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
-	fBanner->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	// a notice, so it is warmed a little from the panel colour
+	fBanner->SetViewColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		make_color(255, 190, 70), 60));
 	fBanner->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
 		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
 	fBannerText = new BStringView("banner text", "");
@@ -1210,9 +1215,29 @@ DiscPanel::_BuildLayout()
 	fBanner->AddChild(new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater)));
 	fBanner->Hide();
 
+	fNotice = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	fNotice->SetViewColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		make_color(255, 190, 70), 60));
+	fNotice->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
+		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
+	fNoticeText = new BStringView("notice text", "");
+	fNoticeText->SetFont(be_bold_font);
+	fNoticeText->SetTruncation(B_TRUNCATE_END);
+	fNoticeText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
+	fNoticeText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fNotice->AddChild(fNoticeText);
+	fNotice->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	fNoticeAct = new BButton("notice act", "", new BMessage(kMsgNoticeAct));
+	fNoticeAct2 = new BButton("notice act 2", "", new BMessage(kMsgNoticeAct2));
+	fNotice->AddChild(fNoticeAct);
+	fNotice->AddChild(fNoticeAct2);
+	fNotice->AddChild(new BButton("notice close", "\xE2\x9C\x95", new BMessage(kMsgNoticeClose)));
+	fNotice->Hide();
+
 	// the strip that says this drive is having a hard time with the disc
 	fStruggle = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
-	fStruggle->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	fStruggle->SetViewColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		make_color(255, 190, 70), 60));
 	fStruggle->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
 		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
 	fStruggleText = new BStringView("struggle text", "");
@@ -1230,6 +1255,7 @@ DiscPanel::_BuildLayout()
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fBanner)
+		.Add(fNotice)
 		.Add(fStruggle)
 		// kept close, so the window fits a screen 768 pixels tall
 		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
@@ -1404,7 +1430,6 @@ DiscPanel::MessageReceived(BMessage* message)
 					fCovers.clear();
 					_ShowMatch(0);
 					fStatus->SetText(B_TRANSLATE("Looking up the disc" B_UTF8_ELLIPSIS));
-					_OfferMerge();
 					_ShowRecordBanner();
 				}
 			}
@@ -1859,6 +1884,21 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgBannerOther:
 			_ShowDriveMenu();
+			break;
+
+		case kMsgNoticeAct:
+			_HideNotice();
+			_RipAlertAnswered(1);
+			break;
+
+		case kMsgNoticeAct2:
+			_HideNotice();
+			_RipAlertAnswered(2);
+			break;
+
+		case kMsgNoticeClose:
+			_HideNotice();
+			_RipAlertAnswered(0);
 			break;
 
 		case kMsgBannerMore:
@@ -3498,8 +3538,37 @@ DiscPanel::SendDiscAway()
 
 
 void
+DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
+	const BString& details)
+{
+	fNoticeText->SetText(text);
+	fNoticeText->SetToolTip(details.String());
+	fNoticeAct->SetLabel(act != NULL ? act : "");
+	fNoticeAct2->SetLabel(act2 != NULL ? act2 : "");
+	for (BButton* button : { fNoticeAct, fNoticeAct2 }) {
+		const bool wanted = button->Label() != NULL && button->Label()[0] != '\0';
+		if (wanted && button->IsHidden())
+			button->Show();
+		else if (!wanted && !button->IsHidden())
+			button->Hide();
+	}
+	if (fNotice->IsHidden())
+		fNotice->Show();
+}
+
+
+void
+DiscPanel::_HideNotice()
+{
+	if (fNotice != NULL && !fNotice->IsHidden())
+		fNotice->Hide();
+}
+
+
+void
 DiscPanel::_HideRecordBanner()
 {
+	_HideNotice();
 	fBannerRecords.clear();
 	if (fBanner != NULL && !fBanner->IsHidden())
 		fBanner->Hide();
@@ -4973,6 +5042,7 @@ DiscPanel::_StartRip()
 	fStalled = false;
 	fSlowSince = 0;
 	fStruggleDismissed = false;
+	_HideNotice();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 
 	resume_thread(fRipThread);
@@ -5255,41 +5325,24 @@ DiscPanel::_RipFinished(BMessage* message)
 		text << line << "\n";
 	}
 	if (mergeOffer) {
-		text << "\n" << B_TRANSLATE("Another drive may read the doubtful spot differently. "
-			"Choose one and this disc goes to it; CD Masher reads the track there too, "
-			"combining what each drive saw.");
-		BAlert* alert = new BAlert("merge", text, B_TRANSLATE("Not now"),
-			B_TRANSLATE("Choose another drive" B_UTF8_ELLIPSIS), NULL, B_WIDTH_AS_USUAL,
-			B_WARNING_ALERT);
-		alert->SetShortcut(0, B_ESCAPE);
-		fAsk.troubled = unmatched;
-		fAsk.canceled = canceled;
-		fAsk.canRetry = false;
-		fAsk.eject = eject;
-		fAsk.summary = summary;
-		fAsk.recover = false;
-		fAsk.merge = true;
-		fAsk.drives = message->GetInt32("merge drives", 1);
-		alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+		// the banner offers the other drives; the disc stays in until one is chosen
+		fAsk.merge = false;
+		_ShowRecordBanner();
 		return;
 	}
 	fAsk.merge = false;
 	if (recoverOffer) {
-		text << "\n" << B_TRANSLATE("Recover rereads the doubtful spots slowly, many times, "
-			"and keeps the readings AccurateRip agrees with. It can take 10 minutes. "
-			"Details are in the rip log.");
-		BString recover;
+		BString recover, shortText;
 		recover.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)unmatched.size());
-		BAlert* alert = new BAlert("recover", text, B_TRANSLATE("Not now"), recover.String(),
-			NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetShortcut(0, B_ESCAPE);
+		shortText.SetToFormat(B_TRANSLATE("%d track(s) still don't match. Recover rereads the "
+			"doubtful spots many times, for up to 10 minutes."), (int)unmatched.size());
 		fAsk.troubled = unmatched;
 		fAsk.canceled = canceled;
 		fAsk.canRetry = false;
 		fAsk.eject = eject;
 		fAsk.summary = summary;
 		fAsk.recover = true;
-		alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+		_ShowNotice(shortText, recover.String(), NULL, text);
 		return;
 	}
 	fAsk.recover = false;
@@ -5301,33 +5354,37 @@ DiscPanel::_RipFinished(BMessage* message)
 			PostMessage(kMsgRetryEncodes);
 		return;
 	}
+	if (!offer && failed == 0 && (uncertain > 0 || !unmatched.empty())) {
+		// nothing more to try: say so, and that the track is still there to play
+		fAsk.eject = eject;
+		fAsk.summary = summary;
+		fAsk.canRetry = false;
+		_ShowNotice(B_TRANSLATE("There is nothing more to try for the track(s) that didn't "
+			"verify. The best copy is saved and will likely sound fine; play it when you like."),
+			NULL, NULL, text);
+		return;
+	}
 	if (!offer) {
 		(new BAlert("report", text, B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT))->Go(NULL);
 		return;
 	}
 
-	text << "\n" << B_TRANSLATE("Reading had trouble. Careful reading checks the audio, but "
-		"takes much longer. It replaces the files of the tracks it reads.");
 	BString those;
 	those.SetToFormat(B_TRANSLATE("Redo problem tracks (%d)"), (int)troubled.size());
 	// after Stop, redoing the whole rip would carry on with what was stopped
-	// with encodes to retry as well, the third choice is retrying them, not redoing it all
-	BAlert* alert = canceled || canRetry
-		? new BAlert("careful", text, B_TRANSLATE("Not now"),
-			canRetry ? B_TRANSLATE("Retry failed encodes") : those.String(),
-			canRetry ? those.String() : NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT)
-		: new BAlert("careful", text, B_TRANSLATE("Not now"),
-			B_TRANSLATE("Redo whole rip"), those.String(), B_WIDTH_AS_USUAL,
-			B_OFFSET_SPACING, B_WARNING_ALERT);
-	alert->SetShortcut(0, B_ESCAPE);
-	// asked without waiting, so the other tabs and the monitor go on while it is open
+	// with encodes to retry as well, the second choice is retrying them, not redoing it all
 	fAsk.troubled = troubled;
 	fAsk.canceled = canceled;
 	fAsk.canRetry = canRetry;
 	fAsk.eject = eject;
 	fAsk.summary = summary;
-	alert->Go(new BInvoker(new BMessage(kMsgRipAlertAnswer), BMessenger(this)));
+	text << "\n" << B_TRANSLATE("Careful reading checks the audio, but takes much longer. "
+		"It replaces the files of the tracks it reads.");
+	_ShowNotice(B_TRANSLATE("Reading had trouble."),
+		canceled || canRetry ? (canRetry ? B_TRANSLATE("Retry failed encodes") : those.String())
+			: B_TRANSLATE("Redo whole rip"),
+		canceled || canRetry ? (canRetry ? those.String() : NULL) : those.String(), text);
 }
 
 
