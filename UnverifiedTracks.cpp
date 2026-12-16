@@ -1,10 +1,22 @@
 #include "UnverifiedTracks.h"
 
 #include <Alert.h>
+#include <Autolock.h>
 #include <Button.h>
 #include <Catalog.h>
+#include <Entry.h>
+#include <File.h>
+#include <FilePanel.h>
 #include <LayoutBuilder.h>
+#include <ListView.h>
 #include <OS.h>
+#include <Path.h>
+#include <ScrollView.h>
+#include <StringItem.h>
+
+#include <map>
+#include <set>
+#include <string>
 
 #include <ColumnListView.h>
 #include <ColumnTypes.h>
@@ -106,8 +118,27 @@ RecordsToConsiderRemoving()
 
 enum {
 	kMsgForget = 'fgRc',
-	kMsgRefreshList = 'rfLs'
+	kMsgRefreshList = 'rfLs',
+	kMsgArtist = 'ulAr',
+	kMsgAlbum = 'ulAl',
+	kMsgSaveListAsk = 'svLs',
+	kMsgSaveList = 'svLf'
 };
+
+
+// The records keep "Artist - Album" in one string.
+static void
+SplitAlbum(const BString& full, BString& artist, BString& album)
+{
+	const int32 at = full.FindFirst(" - ");
+	if (at < 0) {
+		artist = "";
+		album = full;
+		return;
+	}
+	full.CopyInto(artist, 0, at);
+	full.CopyInto(album, at + 3, full.Length() - at - 3);
+}
 
 
 UnverifiedWindow::UnverifiedWindow(const BMessenger& owner)
@@ -133,17 +164,33 @@ UnverifiedWindow::UnverifiedWindow(const BMessenger& owner)
 	fList->SetSelectionMode(B_MULTIPLE_SELECTION_LIST);
 	fList->SetExplicitMinSize(BSize(em * 40, em * 12));
 
+	fArtists = new BListView("artists");
+	fArtists->SetSelectionMessage(new BMessage(kMsgArtist));
+	fAlbums = new BListView("albums");
+	fAlbums->SetSelectionMessage(new BMessage(kMsgAlbum));
+	BScrollView* artistScroll = new BScrollView("artists scroll", fArtists, 0, false, true);
+	BScrollView* albumScroll = new BScrollView("albums scroll", fAlbums, 0, false, true);
+	artistScroll->SetExplicitPreferredSize(BSize(em * 18, em * 8));
+	albumScroll->SetExplicitPreferredSize(BSize(em * 24, em * 8));
+
 	BButton* forget = new BButton("forget", B_TRANSLATE("Forget selected"),
 		new BMessage(kMsgForget));
 	BButton* recheck = new BButton("recheck", B_TRANSLATE("Look again now"),
 		new BMessage(kMsgRecheckNow));
 	recheck->SetTarget(owner);
+	BButton* save = new BButton("save", B_TRANSLATE("Save list" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgSaveListAsk));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
 		.SetInsets(B_USE_WINDOW_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(artistScroll, 1)
+			.Add(albumScroll, 2)
+		.End()
 		.Add(fList)
 		.AddGroup(B_HORIZONTAL)
 			.Add(recheck)
+			.Add(save)
 			.AddGlue()
 			.Add(forget)
 		.End();
@@ -151,11 +198,83 @@ UnverifiedWindow::UnverifiedWindow(const BMessenger& owner)
 }
 
 
+UnverifiedWindow::~UnverifiedWindow()
+{
+	delete fSavePanel;
+}
+
+
 void
 UnverifiedWindow::Refresh()
 {
+	// the main window calls this from its own thread
+	BAutolock lock(this);
+	if (!lock.IsLocked())
+		return;
+	fRecords = AllRecords();
+	fFilling = true;
+	std::set<std::string> artists;
+	for (const TrackRecord& record : fRecords) {
+		BString artist, album;
+		SplitAlbum(record.album, artist, album);
+		artists.insert(artist.String());
+	}
+	fArtists->MakeEmpty();
+	fArtists->AddItem(new BStringItem(B_TRANSLATE("All artists")));
+	int32 select = 0;
+	for (const std::string& artist : artists) {
+		if (BString(artist.c_str()) == fArtistChoice)
+			select = fArtists->CountItems();
+		fArtists->AddItem(new BStringItem(artist.empty() ? B_TRANSLATE("(no artist)")
+			: artist.c_str()));
+	}
+	if (select == 0)
+		fArtistChoice = "";
+	fArtists->Select(select);
+	fFilling = false;
+	_FillAlbums();
+}
+
+
+void
+UnverifiedWindow::_FillAlbums()
+{
+	fFilling = true;
+	std::set<std::string> albums;
+	for (const TrackRecord& record : fRecords) {
+		BString artist, album;
+		SplitAlbum(record.album, artist, album);
+		if (fArtistChoice.IsEmpty() || artist == fArtistChoice)
+			albums.insert(album.String());
+	}
+	fAlbums->MakeEmpty();
+	fAlbums->AddItem(new BStringItem(B_TRANSLATE("All albums")));
+	int32 select = 0;
+	for (const std::string& album : albums) {
+		if (BString(album.c_str()) == fAlbumChoice)
+			select = fAlbums->CountItems();
+		fAlbums->AddItem(new BStringItem(album.c_str()));
+	}
+	if (select == 0)
+		fAlbumChoice = "";
+	fAlbums->Select(select);
+	fFilling = false;
+	_FillTracks();
+}
+
+
+void
+UnverifiedWindow::_FillTracks()
+{
 	fList->Clear();
-	for (const TrackRecord& record : AllRecords()) {
+	fShown.clear();
+	for (const TrackRecord& record : fRecords) {
+		BString artist, album;
+		SplitAlbum(record.album, artist, album);
+		if ((!fArtistChoice.IsEmpty() && artist != fArtistChoice)
+				|| (!fAlbumChoice.IsEmpty() && album != fAlbumChoice))
+			continue;
+		fShown.push_back(record);
 		BRow* row = new BRow();
 		auto field = [&](int32 column, const BString& text) {
 			row->SetField(new BStringField(text), column);
@@ -180,13 +299,56 @@ UnverifiedWindow::Refresh()
 }
 
 
+// One entry for each disc, to take shopping.
+void
+UnverifiedWindow::_SaveList(BMessage* message)
+{
+	entry_ref directory;
+	BString name;
+	if (message->FindRef("directory", &directory) != B_OK
+			|| message->FindString("name", &name) != B_OK)
+		return;
+	BPath path(&directory);
+	path.Append(name.String());
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (file.InitCheck() != B_OK)
+		return;
+	std::map<std::string, std::vector<const TrackRecord*> > discs;
+	for (const TrackRecord& record : fRecords)
+		discs[std::string(record.album.String()) + "\t" + record.discID.String()].push_back(&record);
+	BString text("Discs with tracks that didn't verify\n\n");
+	for (const auto& disc : discs) {
+		const TrackRecord& first = *disc.second[0];
+		text << first.album << "\n";
+		for (const TrackRecord* record : disc.second)
+			text << "  " << record->trackNumber << ". " << record->title << "\n";
+		std::set<std::string> drives;
+		time_t latest = 0;
+		for (const TrackRecord* record : disc.second) {
+			for (const BString& drive : record->drives)
+				drives.insert(drive.String());
+			latest = std::max(latest, record->updated);
+		}
+		BString tried;
+		for (const std::string& drive : drives)
+			tried << (tried.IsEmpty() ? "" : ", ") << drive.c_str();
+		char when[32];
+		struct tm local;
+		localtime_r(&latest, &local);
+		strftime(when, sizeof(when), "%Y-%m-%d", &local);
+		text << "  Tried in: " << (tried.IsEmpty() ? "-" : tried.String()) << "; last tried "
+			<< when << "\n\n";
+	}
+	file.Write(text.String(), text.Length());
+}
+
+
 void
 UnverifiedWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgForget:
 		{
-			std::vector<TrackRecord> all = AllRecords();
 			std::vector<size_t> chosen;
 			BRow* row = NULL;
 			while ((row = fList->CurrentSelection(row)) != NULL)
@@ -203,12 +365,50 @@ UnverifiedWindow::MessageReceived(BMessage* message)
 			if (alert->Go() != 1)
 				break;
 			for (size_t index : chosen) {
-				if (index < all.size())
-					RemoveRecord(all[index].discID, all[index].trackNumber);
+				if (index < fShown.size())
+					RemoveRecord(fShown[index].discID, fShown[index].trackNumber);
 			}
 			Refresh();
 			break;
 		}
+
+		case kMsgArtist:
+		{
+			const int32 index = fArtists->CurrentSelection();
+			if (fFilling || index < 0)
+				break;
+			BStringItem* item = static_cast<BStringItem*>(fArtists->ItemAt(index));
+			fArtistChoice = index == 0 ? "" : BString(item->Text());
+			if (fArtistChoice == B_TRANSLATE("(no artist)"))
+				fArtistChoice = "";
+			fAlbumChoice = "";
+			_FillAlbums();
+			break;
+		}
+
+		case kMsgAlbum:
+		{
+			const int32 index = fAlbums->CurrentSelection();
+			if (fFilling || index < 0)
+				break;
+			BStringItem* item = static_cast<BStringItem*>(fAlbums->ItemAt(index));
+			fAlbumChoice = index == 0 ? "" : BString(item->Text());
+			_FillTracks();
+			break;
+		}
+
+		case kMsgSaveListAsk:
+			if (fSavePanel == NULL) {
+				fSavePanel = new BFilePanel(B_SAVE_PANEL, new BMessenger(this), NULL, 0, false,
+					new BMessage(kMsgSaveList));
+			}
+			fSavePanel->SetSaveText("Discs to find better copies of.txt");
+			fSavePanel->Show();
+			break;
+
+		case kMsgSaveList:
+			_SaveList(message);
+			break;
 
 		default:
 			BWindow::MessageReceived(message);

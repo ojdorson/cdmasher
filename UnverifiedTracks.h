@@ -8,6 +8,8 @@
 #include "Record.h"
 
 class BColumnListView;
+class BFilePanel;
+class BListView;
 
 
 // Sent to the main window for each record a re-check looked at and that now verifies:
@@ -34,11 +36,24 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual						~UnverifiedWindow();
 			void				Refresh();
 
 private:
+			void				_FillAlbums();
+			void				_FillTracks();
+			void				_SaveList(BMessage* message);
+
+			BListView*			fArtists;
+			BListView*			fAlbums;
 			BColumnListView*	fList;
+			BFilePanel*			fSavePanel = NULL;
 			BMessenger			fOwner;
+			std::vector<TrackRecord>	fRecords;	// all of them
+			std::vector<TrackRecord>	fShown;		// the rows of the track list
+			BString				fArtistChoice;		// "" for all
+			BString				fAlbumChoice;
+			bool				fFilling = false;
 };
 
 
