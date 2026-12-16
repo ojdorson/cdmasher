@@ -1964,7 +1964,7 @@ DiscPanel::MessageReceived(BMessage* message)
 			bool known = false;
 			for (DiscPanel* candidate : *fShared.panels)
 				known = known || candidate == panel;
-			if (!known || !panel->CanReceiveDisc() || fRipThread >= 0)
+			if (!known || panel->Ripping() || fRipThread >= 0)
 				break;
 			SendDiscAway();
 			if (panel->Tray() != TRAY_OPENED)
@@ -3529,8 +3529,8 @@ DiscPanel::_FreeDrives() const
 	if (fShared.panels == NULL)
 		return free;
 	for (DiscPanel* panel : *fShared.panels) {
-		if (panel == this || panel->Drive().IsEmpty() || panel->Busy()
-				|| !panel->CanReceiveDisc())
+		// any drive that isn't ripping, even one holding a disc: it is offered again once idle
+		if (panel == this || panel->Drive().IsEmpty() || panel->Ripping())
 			continue;
 		BString model(panel->DriveModel());
 		const int32 comma = model.FindFirst(", firmware");
@@ -3555,7 +3555,14 @@ DiscPanel::_ShowDriveMenu()
 		const int32 comma = label.FindFirst(", firmware");
 		if (comma >= 0)
 			label.Truncate(comma);
+		if (panel->HasDisc())
+			label << " (" << panel->DiscTitle() << ")";
 		menu->AddItem(new BMenuItem(label, pick));
+	}
+	if (menu->CountItems() == 0) {
+		BMenuItem* none = new BMenuItem(B_TRANSLATE("No other drive is idle right now"), NULL);
+		none->SetEnabled(false);
+		menu->AddItem(none);
 	}
 	menu->SetTargetForItems(this);
 	BPoint where;
@@ -3651,7 +3658,6 @@ DiscPanel::_ShowRecordBanner()
 				fBannerTried.push_back(drive);
 		}
 	}
-	const bool free = !_FreeDrives().empty();
 	BString here(fDriveModel);
 	const int32 hereComma = here.FindFirst(", firmware");
 	if (hereComma >= 0)
@@ -3670,8 +3676,6 @@ DiscPanel::_ShowRecordBanner()
 	if (triedHere) {
 		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track still didn't verify.")
 			: B_TRANSLATE("%d tracks still didn't verify."), (int)count);
-		if (!free)
-			text << " " << B_TRANSLATE("No other drive is free to try.");
 	} else {
 		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track didn't verify last time. Try it "
 			"in this drive?") : B_TRANSLATE("%d tracks didn't verify last time. Try them in "
@@ -3686,7 +3690,7 @@ DiscPanel::_ShowRecordBanner()
 	}
 	if (fBannerOther != NULL) {
 		// another drive is for when this one has had its go
-		const bool offerOther = triedHere && free;
+		const bool offerOther = triedHere;
 		if (offerOther && fBannerOther->IsHidden(fBannerOther))
 			fBannerOther->Show();
 		else if (!offerOther && !fBannerOther->IsHidden(fBannerOther))
