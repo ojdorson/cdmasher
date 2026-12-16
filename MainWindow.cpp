@@ -141,6 +141,7 @@ enum {
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgBannerOther = 'bnOt',
+	kMsgSessionAnswer = 'ssAn',
 	kMsgNoticeAct = 'ntA1',
 	kMsgNoticeAct2 = 'ntA2',
 	kMsgNoticeClose = 'ntCl',
@@ -1507,16 +1508,6 @@ DiscPanel::MessageReceived(BMessage* message)
 			TrayPutOnDesktop();
 			break;
 
-		case kMsgTrayAction:
-		{
-			const BString action = message->GetString("action", "");
-			if (action == "rip" && fRipThread < 0)
-				PostMessage(kMsgRip);
-			else if (action == "eject")
-				_Eject();
-			break;
-		}
-
 		case kMsgFirstRun:
 		case kMsgSetup:
 		{
@@ -1885,6 +1876,21 @@ DiscPanel::MessageReceived(BMessage* message)
 		case kMsgBannerOther:
 			_ShowDriveMenu();
 			break;
+
+		case kMsgSessionAnswer:
+		{
+			const int32 which = message->GetInt32("which", 0);
+			if (which == 1) {
+				fSessionDecided = true;
+				PostMessage(kMsgRip);
+			} else if (which == 2) {
+				// the tracks that didn't verify, read here too and combined with the others
+				fAgain = fSessionTracks;
+				fRecoverNext = true;
+				PostMessage(kMsgRipAgain);
+			}
+			break;
+		}
 
 		case kMsgNoticeAct:
 			_HideNotice();
@@ -2712,6 +2718,8 @@ DiscPanel::_CountDown()
 		return;
 	}
 	fStatus->SetText(B_TRANSLATE("Ready."));
+	// a stack of discs isn't stopped to be asked about earlier tries
+	fSessionDecided = true;
 	_StartRip();
 }
 
@@ -3546,12 +3554,15 @@ DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 	fNoticeAct->SetLabel(act != NULL ? act : "");
 	fNoticeAct2->SetLabel(act2 != NULL ? act2 : "");
 	for (BButton* button : { fNoticeAct, fNoticeAct2 }) {
+		// the label is new, so the button's size has to be asked for again
+		button->InvalidateLayout();
 		const bool wanted = button->Label() != NULL && button->Label()[0] != '\0';
 		if (wanted && button->IsHidden())
 			button->Show();
 		else if (!wanted && !button->IsHidden())
 			button->Hide();
 	}
+	fNotice->InvalidateLayout();
 	if (fNotice->IsHidden())
 		fNotice->Show();
 }
@@ -4817,6 +4828,59 @@ DiscPanel::_StartRip()
 	job.directRead = true;
 	job.recover = fRecoverNext && again;
 	fRipRecovering = job.recover;
+	// ripping the whole disc is a new session unless an earlier try is being added to
+	bool wholeDisc = true;
+	for (const Track& track : job.album.tracks)
+		wholeDisc = wholeDisc && track.selected;
+	if (wholeDisc && !again && !fRetrying && !fDisc.id.IsEmpty()) {
+		if (!fSessionDecided && !fRipScripted) {
+			std::set<int32> kept;
+			std::vector<BString> drives;
+			for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
+				TrackRecord record;
+				if (!LoadRecord(fDisc.id, fAlbum.tracks[t].number, record))
+					continue;
+				kept.insert(t);
+				for (const BString& drive : record.drives) {
+					if (std::find(drives.begin(), drives.end(), drive) == drives.end())
+						drives.push_back(drive);
+				}
+			}
+			if (!kept.empty()) {
+				BString here(fDriveModel);
+				const int32 comma = here.FindFirst(", firmware");
+				if (comma >= 0)
+					here.Truncate(comma);
+				const bool triedHere = std::find(drives.begin(), drives.end(), here)
+					!= drives.end();
+				fSessionTracks = kept;
+				BString text;
+				text.SetToFormat(B_TRANSLATE("%d track(s) of this disc didn't verify in an "
+					"earlier try, and %d drive(s) have read them."), (int)kept.size(),
+					(int)drives.size());
+				text << " ";
+				BAlert* alert;
+				if (triedHere) {
+					text << B_TRANSLATE("This drive is one of them. Start a new rip of the "
+						"whole disc?");
+					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
+						B_TRANSLATE("Start a new rip"), NULL, B_WIDTH_AS_USUAL,
+						B_WARNING_ALERT);
+				} else {
+					text << B_TRANSLATE("Add this drive's reads to them, or start a new rip of "
+						"the whole disc?");
+					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
+						B_TRANSLATE("Start a new rip"), B_TRANSLATE("Add this drive's reads"),
+						B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_WARNING_ALERT);
+				}
+				alert->SetShortcut(0, B_ESCAPE);
+				alert->Go(new BInvoker(new BMessage(kMsgSessionAnswer), BMessenger(this)));
+				return;
+			}
+		}
+		fSessionDecided = false;
+		RemoveDiscRecords(fDisc.id);
+	}
 	// reads of a drive whose offset isn't set can't be lined up with the others'
 	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {
 		(new BAlert("offset", B_TRANSLATE("This drive's offset isn't set, so what it reads "
@@ -6417,6 +6481,21 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgShowMonitor:
 			_ShowMonitor();
 			break;
+
+		case kMsgTrayAction:
+		{
+			const BString action = message->GetString("action", "");
+			if (action == "monitor")
+				_ShowMonitor();
+			else if (action == "rip" || action == "eject") {
+				// every drive that has a disc and isn't busy
+				for (DiscPanel* panel : fPanels) {
+					if (panel->HasDisc() && !panel->Busy())
+						PostMessage(action == "rip" ? kMsgRip : kMsgEjectDisc, panel);
+				}
+			}
+			break;
+		}
 
 		case kMsgMonitorSetColor:
 		{

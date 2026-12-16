@@ -331,9 +331,11 @@ public:
 		};
 		add("Show CD Masher", "show", true);
 		menu->AddSeparatorItem();
-		add("Rip", "rip", fState == TRAY_DISC || fState == TRAY_DONE
+		add("Show Rip monitor", "monitor", fState != TRAY_CLOSED);
+		menu->AddSeparatorItem();
+		add("Rip all discs", "rip", fState == TRAY_DISC || fState == TRAY_DONE
 			|| fState == TRAY_PROBLEM);
-		add("Eject", "eject", fState != TRAY_NO_DISC && fState != TRAY_RIPPING
+		add("Eject all discs", "eject", fState != TRAY_NO_DISC && fState != TRAY_RIPPING
 			&& fState != TRAY_CLOSED);
 		menu->AddSeparatorItem();
 		if (fWidget) {
@@ -474,8 +476,8 @@ private:
 			default: break;
 		}
 		const bool live = fState != TRAY_NO_DISC && fState != TRAY_CLOSED;
-		const float shown = fState == TRAY_RIPPING ? fProgress
-			: (fState == TRAY_DONE || fState == TRAY_PROBLEM) ? 1 : 0;
+		// progress is a wedge over the disc's face; done and problems are a badge
+		const float shown = fState == TRAY_RIPPING ? fProgress : 0;
 		BBitmap bitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
 		uint8* bits = (uint8*)bitmap.Bits();
 		const float radius = size / 2.0f;
@@ -510,10 +512,16 @@ private:
 					red = light + 14 * cosf(angle * 3 - phase);
 					green = light + 14 * cosf(angle * 3 - phase + 2.1f);
 					blue = light + 14 * cosf(angle * 3 - phase + 4.2f);
-					if (unit > 0.80f && turn <= shown) {
-						red = accent.red; green = accent.green; blue = accent.blue;
-					} else if (unit > 0.80f && live) {
-						red = red * 0.8f; green = green * 0.8f; blue = blue * 0.8f;
+					if (turn <= shown) {
+						red = red * 0.4f + accent.red * 0.6f;
+						green = green * 0.4f + accent.green * 0.6f;
+						blue = blue * 0.4f + accent.blue * 0.6f;
+					}
+					if (shown > 0 && shown < 1 && fabsf(turn - shown) * M_PI * 2 * unit * radius
+							< 0.7f) {
+						// the wedge's leading edge
+						red = accent.red * 0.6f; green = accent.green * 0.6f;
+						blue = accent.blue * 0.6f;
 					}
 				}
 				if (unit > 0.94f) {
@@ -532,6 +540,30 @@ private:
 		SetDrawingMode(B_OP_ALPHA);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 		DrawBitmap(&bitmap, r.LeftTop());
+
+		if (fState == TRAY_DONE || fState == TRAY_PROBLEM) {
+			// a badge in the corner: a check when done, an exclamation mark for problems
+			const float d = std::max(8.0f, size * 0.5f);
+			BRect badge(r.right - d + 1, r.bottom - d + 1, r.right, r.bottom);
+			SetDrawingMode(B_OP_ALPHA);
+			SetHighColor(accent);
+			FillEllipse(badge);
+			SetHighColor(tint_color(accent, B_DARKEN_2_TINT));
+			SetPenSize(1);
+			StrokeEllipse(badge);
+			SetHighColor(255, 255, 255);
+			SetPenSize(std::max(1.0f, d / 6));
+			const BPoint c((badge.left + badge.right) / 2, (badge.top + badge.bottom) / 2);
+			if (fState == TRAY_DONE) {
+				StrokeLine(BPoint(c.x - d * 0.24f, c.y), BPoint(c.x - d * 0.06f, c.y + d * 0.2f));
+				StrokeLine(BPoint(c.x - d * 0.06f, c.y + d * 0.2f),
+					BPoint(c.x + d * 0.26f, c.y - d * 0.22f));
+			} else {
+				StrokeLine(BPoint(c.x, c.y - d * 0.26f), BPoint(c.x, c.y + d * 0.06f));
+				StrokeLine(BPoint(c.x, c.y + d * 0.24f), BPoint(c.x, c.y + d * 0.24f));
+			}
+			SetPenSize(1);
+		}
 	}
 
 	void _Register()

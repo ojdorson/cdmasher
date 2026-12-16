@@ -369,6 +369,8 @@ private:
 			class BStringView*	fBannerText = NULL;
 			class BButton*		fBannerOther = NULL;
 			class BButton*		fBannerTry = NULL;
+			bool				fSessionDecided = false;	// the question about earlier tries was answered
+			std::set<int32>		fSessionTracks;
 			// what a rip that ended in trouble offers, where a window would stop the other tabs
 			class BGroupView*	fNotice = NULL;
 			class BStringView*	fNoticeText = NULL;
