@@ -103,6 +103,7 @@ enum {
 	kMsgPreferences = 'stup',
 	kMsgDeskbar = 'dskb',
 	kMsgDesktop = 'dsktp',
+	kMsgDriveWidgets = 'dkWd',
 	kMsgUserGuide = 'usGd',
 	kMsgUpdateCheck = 'upCk',
 	kMsgUpdateNow = 'upNw',
@@ -1554,10 +1555,6 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgDeskbar:
 			TrayDeskbarToggle();
-			break;
-
-		case kMsgDesktop:
-			TrayPutOnDesktop();
 			break;
 
 		case kMsgFirstRun:
@@ -6402,7 +6399,7 @@ MainWindow::_BuildMenus()
 			.AddItem(B_TRANSLATE("Rip monitor"), kMsgShowMonitor, 'M')
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Show in Deskbar"), kMsgDeskbar)
-			.AddItem(B_TRANSLATE("Desktop replicant" B_UTF8_ELLIPSIS), kMsgDesktop)
+			.AddItem(B_TRANSLATE("Desktop drive widgets" B_UTF8_ELLIPSIS), kMsgDriveWidgets)
 		.End();
 
 	fPanels[0]->BuildQueriesMenu(menuBar);
@@ -6576,6 +6573,10 @@ MainWindow::MessageReceived(BMessage* message)
 
 		case kMsgShowMonitor:
 			_ShowMonitor();
+			break;
+
+		case kMsgDriveWidgets:
+			_ShowDriveWidgets();
 			break;
 
 		case kMsgTrayAction:
@@ -6877,6 +6878,21 @@ MainWindow::_DriveLabel(const BString& device) const
 
 
 void
+MainWindow::_ShowDriveWidgets()
+{
+	std::vector<MonitorRow> rows;
+	for (DiscPanel* panel : fPanels)
+		rows.push_back(panel->Snapshot());
+	if (fDriveWidgets == NULL)
+		fDriveWidgets = new DriveWidgetsWindow(BMessenger(this), rows);
+	fDriveWidgets->SetRows(rows);
+	if (fDriveWidgets->IsHidden())
+		fDriveWidgets->Show();
+	fDriveWidgets->Activate();
+}
+
+
+void
 MainWindow::_ShowMonitor()
 {
 	if (fMonitor == NULL)
@@ -6893,14 +6909,17 @@ void
 MainWindow::_UpdateMonitor()
 {
 	const bool window = fMonitor != NULL && !fMonitor->IsHidden();
+	const bool drives = fDriveWidgets != NULL && !fDriveWidgets->IsHidden();
 	const bool widgets = MonitorWidgetsExist();
-	if (!window && !widgets)
+	if (!window && !drives && !widgets)
 		return;
 	std::vector<MonitorRow> rows;
 	for (DiscPanel* panel : fPanels)
 		rows.push_back(panel->Snapshot());
 	if (window)
 		fMonitor->SetRows(rows);
+	if (drives)
+		fDriveWidgets->SetRows(rows);
 	if (widgets)
 		MonitorWidgetPush(rows);
 }
@@ -7222,6 +7241,10 @@ MainWindow::MenusBeginning()
 bool
 MainWindow::QuitRequested()
 {
+	if (fDriveWidgets != NULL) {
+		fDriveWidgets->Dismiss();
+		fDriveWidgets = NULL;
+	}
 	if (fMonitor != NULL) {
 		fMonitor->Dismiss();
 		fMonitor = NULL;

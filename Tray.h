@@ -32,7 +32,6 @@ void TrayAppQuit();
 // what the Deskbar and Tracker menus in the app use
 bool TrayDeskbarHas();
 void TrayDeskbarToggle();
-void TrayPutOnDesktop();
 
 
 #endif

@@ -107,12 +107,12 @@ RowCount(const Geometry& g, size_t count)
 
 
 BSize
-MonitorSize(size_t rowCount, MonitorLayout layout, bool names)
+MonitorSize(size_t rowCount, MonitorLayout layout, bool names, bool totals)
 {
 	Geometry g = GeometryFor(layout, rowCount, names);
 	const float width = std::max(g.margin * 2 + g.perRow * g.blockW, g.em * 21);
 	return BSize(width, g.margin * 2 + std::max<int32>(1, RowCount(g, rowCount)) * g.blockH
-		+ g.totalsH);
+		+ (totals ? g.totalsH : 0));
 }
 
 
@@ -222,7 +222,7 @@ MonitorRowDetails(const MonitorRow& r)
 
 void
 DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook& look,
-	MonitorLayout layout, bool names)
+	MonitorLayout layout, bool names, bool showTotals)
 {
 	BRect bounds = v->Bounds();
 	const Geometry g = GeometryFor(layout, rows.size(), names);
@@ -459,6 +459,9 @@ DrawMonitorRows(BView* v, const std::vector<MonitorRow>& rows, const MonitorLook
 		finished += r.finished;
 		total += r.total;
 	}
+
+	if (!showTotals)
+		return;
 
 	// the totals, as live figures
 	const float top = g.margin + std::max<int32>(1, RowCount(g, rows.size())) * g.blockH;
@@ -770,10 +773,12 @@ SaveWindowLayout(int32 layout, bool names)
 class _EXPORT MonitorWidget : public BView {
 public:
 	// in the monitor window it is drawn on the panel; its handle drags a copy out to the desktop
-	MonitorWidget(BRect frame, const BMessenger* windowTarget = NULL)
+	MonitorWidget(BRect frame, const BMessenger* windowTarget = NULL,
+			const BString& device = BString())
 		:
 		BView(frame, kWidgetName, B_FOLLOW_NONE, B_WILL_DRAW | B_PULSE_NEEDED),
-		fWindowed(windowTarget != NULL)
+		fWindowed(windowTarget != NULL),
+		fDevice(device)
 	{
 		if (windowTarget != NULL) {
 			fTarget = *windowTarget;
@@ -791,7 +796,8 @@ public:
 		BView(archive),
 		fStyle(archive->GetInt32("style", WIDGET_LIGHT)),
 		fLayout(archive->GetInt32("layout", MONITOR_COLUMN)),
-		fNames(archive->GetBool("names", true))
+		fNames(archive->GetBool("names", true)),
+		fDevice(archive->GetString("device", ""))
 	{
 		// an earlier build had "discs only" as a third layout
 		if (fLayout >= MONITOR_LAYOUT_COUNT) {
@@ -814,6 +820,8 @@ public:
 			status = archive->AddInt32("layout", fLayout);
 		if (status == B_OK)
 			status = archive->AddBool("names", fNames);
+		if (status == B_OK)
+			status = archive->AddString("device", fDevice);
 		return status;
 	}
 
@@ -826,12 +834,22 @@ public:
 
 	void SetRows(const std::vector<MonitorRow>& rows)
 	{
-		fRows = rows;
+		if (fDevice.IsEmpty())
+			fRows = rows;
+		else {
+			// a widget for one drive keeps only that drive's row
+			std::vector<MonitorRow> mine;
+			for (const MonitorRow& row : rows) {
+				if (row.device == fDevice)
+					mine.push_back(row);
+			}
+			fRows = mine;
+		}
 		// the widget is as tall as its rows
-		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout, fNames);
+		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout, fNames, fDevice.IsEmpty());
 		if (fabsf(size.height - (Bounds().Height() + 1)) > 1) {
 			ResizeTo(size.width - 1, size.height - 1);
-			if (fWindowed && Window() != NULL)
+			if (fWindowed && fDevice.IsEmpty() && Window() != NULL)
 				Window()->ResizeTo(size.width - 1, size.height - 1);
 		}
 		Invalidate();
@@ -844,7 +862,7 @@ public:
 		if (!BMessenger(kSignature).IsValid()) {
 			// CD Masher isn't running: what Haiku has mounted is all that is known of the drives
 			if (fRows.empty())
-				fRows = LoadDrivesSeen();
+				SetRows(LoadDrivesSeen());
 			std::map<std::string, std::string> mounted;
 			BVolumeRoster roster;
 			BVolume volume;
@@ -899,7 +917,7 @@ public:
 				look.border = make_color(0, 0, 0, 200);
 			}
 		}
-		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout, fNames);
+		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout, fNames, fDevice.IsEmpty());
 	}
 
 	virtual bool GetToolTipAt(BPoint where, BToolTip** tip)
@@ -1106,6 +1124,7 @@ private:
 	int32					fStyle = WIDGET_LIGHT;
 	int32					fLayout = MONITOR_COLUMN;
 	bool					fNames = true;
+	BString					fDevice;				// empty for every drive
 	bigtime_t				fHeard = 0;
 	std::vector<MonitorRow>	fRows;
 };
@@ -1166,6 +1185,103 @@ RipMonitor::QuitRequested()
 
 void
 RipMonitor::Dismiss()
+{
+	fDismissed = true;
+	if (Lock())
+		Quit();
+}
+
+
+DriveWidgetsWindow::DriveWidgetsWindow(const BMessenger& target,
+	const std::vector<MonitorRow>& rows)
+	:
+	BWindow(BRect(80, 80, 200, 200), B_TRANSLATE("Desktop drive widgets"), B_TITLED_WINDOW,
+		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS),
+	fTarget(target)
+{
+	fBack = new BView(Bounds(), "back", B_FOLLOW_ALL, B_WILL_DRAW);
+	fBack->SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));
+	AddChild(fBack);
+	_Build(rows);
+	CenterOnScreen();
+	Hide();
+	Show();
+}
+
+
+// One widget for each drive, one above another, and a line saying what the handles are for.
+void
+DriveWidgetsWindow::_Build(const std::vector<MonitorRow>& rows)
+{
+	for (MonitorWidget* widget : fWidgets) {
+		widget->RemoveSelf();
+		delete widget;
+	}
+	fWidgets.clear();
+	fDevices.clear();
+	if (fHint != NULL) {
+		fHint->RemoveSelf();
+		delete fHint;
+		fHint = NULL;
+	}
+	int32 layout;
+	bool names;
+	LoadWindowLayout(layout, names);
+	const BSize size = MonitorSize(1, (MonitorLayout)layout, names, false);
+	const float gap = 8;
+	float y = gap;
+	for (const MonitorRow& row : rows) {
+		if (row.device.IsEmpty())
+			continue;
+		MonitorWidget* widget = new MonitorWidget(
+			BRect(gap, y, gap + size.width - 1, y + size.height - 1), &fTarget, row.device);
+		fBack->AddChild(widget);
+		widget->SetRows(rows);
+		fWidgets.push_back(widget);
+		fDevices.push_back(row.device);
+		y += size.height + gap;
+	}
+	BStringView* hint = new BStringView(BRect(gap, y, gap + size.width - 1, y + 16), "hint",
+		B_TRANSLATE("Drag a widget's lower-right handle to the desktop."));
+	hint->SetTruncation(B_TRUNCATE_END);
+	fBack->AddChild(hint);
+	fHint = hint;
+	ResizeTo(size.width + gap * 2 - 1, y + 16 + gap);
+}
+
+
+void
+DriveWidgetsWindow::SetRows(const std::vector<MonitorRow>& rows)
+{
+	if (!Lock())
+		return;
+	std::vector<BString> devices;
+	for (const MonitorRow& row : rows) {
+		if (!row.device.IsEmpty())
+			devices.push_back(row.device);
+	}
+	if (devices != fDevices)
+		_Build(rows);
+	else {
+		for (MonitorWidget* widget : fWidgets)
+			widget->SetRows(rows);
+	}
+	Unlock();
+}
+
+
+bool
+DriveWidgetsWindow::QuitRequested()
+{
+	if (fDismissed)
+		return true;
+	Hide();
+	return false;
+}
+
+
+void
+DriveWidgetsWindow::Dismiss()
 {
 	fDismissed = true;
 	if (Lock())

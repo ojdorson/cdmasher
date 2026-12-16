@@ -571,34 +571,6 @@ instantiate_deskbar_item(float maxWidth, float maxHeight)
 
 // ---- the app's menu items
 
-class TrayWindow : public BWindow {
-public:
-	TrayWindow()
-		:
-		BWindow(BRect(200, 200, 559, 369), "Desktop replicant",
-			B_TITLED_WINDOW, B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS)
-	{
-		BView* back = new BView(Bounds(), "back", B_FOLLOW_ALL, B_WILL_DRAW);
-		back->SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-		AddChild(back);
-		TrayView* widget = new TrayView(BRect(20, 14, 279, 109), true);
-		back->AddChild(widget);
-		BStringView* hint = new BStringView(BRect(20, 124, 340, 144),
-			"hint", "Drag the lower-right handle to the desktop.");
-		back->AddChild(hint);
-	}
-
-	virtual void MessageReceived(BMessage* message)
-	{
-		if (message->what == 'cdWf')
-			Activate();
-		else
-			BWindow::MessageReceived(message);
-	}
-};
-
-
-
 bool
 TrayDeskbarHas()
 {
@@ -622,17 +594,3 @@ TrayDeskbarToggle()
 }
 
 
-void
-TrayPutOnDesktop()
-{
-	// the replicant way: a window holds a live copy with its drag handle, and dropping
-	// the handle on the desktop leaves a copy there
-	static BMessenger sOpen;
-	if (sOpen.IsValid()) {
-		sOpen.SendMessage('cdWf');
-		return;
-	}
-	BWindow* window = new TrayWindow();
-	sOpen = BMessenger(window);
-	window->Show();
-}

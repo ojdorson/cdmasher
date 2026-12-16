@@ -68,9 +68,9 @@ enum MonitorLayout {
 
 // the room the rows need, drawing them into a view, which drive is at a point, and what to say
 // about one when the pointer rests on it
-BSize MonitorSize(size_t rowCount, MonitorLayout layout, bool names);
+BSize MonitorSize(size_t rowCount, MonitorLayout layout, bool names, bool totals = true);
 void DrawMonitorRows(BView* view, const std::vector<MonitorRow>& rows, const MonitorLook& look,
-	MonitorLayout layout, bool names);
+	MonitorLayout layout, bool names, bool totals = true);
 int32 MonitorRowAt(size_t rowCount, MonitorLayout layout, bool names, BPoint where);
 BString MonitorRowDetails(const MonitorRow& row);
 
@@ -98,6 +98,28 @@ public:
 private:
 			class MonitorWidgetHolder;
 			class MonitorWidget* fWidget;
+			bool				fDismissed = false;
+};
+
+
+// A window with one widget for each drive, each with its own drag handle for the desktop.
+class DriveWidgetsWindow : public BWindow {
+public:
+								DriveWidgetsWindow(const BMessenger& target,
+									const std::vector<MonitorRow>& rows);
+
+			void				SetRows(const std::vector<MonitorRow>& rows);
+	virtual	bool				QuitRequested();
+			void				Dismiss();
+
+private:
+			void				_Build(const std::vector<MonitorRow>& rows);
+
+			BMessenger			fTarget;
+			BView*				fBack;
+			std::vector<class MonitorWidget*>	fWidgets;
+			std::vector<BString>	fDevices;
+			BView*				fHint = NULL;
 			bool				fDismissed = false;
 };
 

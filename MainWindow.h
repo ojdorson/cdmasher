@@ -463,6 +463,7 @@ private:
 			void				_SyncDrivesMenu();
 			BMenu*				fDrivesMenu = NULL;
 			void				_ShowMonitor();
+			void				_ShowDriveWidgets();
 			void				_UpdateMonitor();
 			BString				_DriveLabel(const BString& device) const;
 
@@ -480,6 +481,7 @@ private:
 			std::vector<TrackRecord>	fOldRecords;	// offered for removal
 			bool				fRecheckForced = false;
 			RipMonitor*			fMonitor = NULL;
+			DriveWidgetsWindow*	fDriveWidgets = NULL;
 			bool				fSyncPending = false;
 			bigtime_t			fLastEvent = 0;
 			int32				fTicks = 0;
