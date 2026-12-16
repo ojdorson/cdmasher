@@ -2049,11 +2049,17 @@ DiscPanel::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgStruggleStop:
-			fEjectAfterStop = true;
+		{
+			// a stalled read never returns to see the cancel, so the disc is ejected at once:
+			// that is what makes the read give up
 			if (fStruggle != NULL && !fStruggle->IsHidden())
 				fStruggle->Hide();
-			PostMessage(kMsgStop);
+			fCancel = true;
+			fShared.sentAway = fDisc.id;
+			fStatus->SetText(B_TRANSLATE("Stopping and ejecting" B_UTF8_ELLIPSIS));
+			StartThread(EjectThread, "eject disc", new EjectRequest{ fDisc, BMessenger(this) });
 			break;
+		}
 
 		case kMsgStruggleKeep:
 			fStruggleDismissed = true;
@@ -2704,20 +2710,14 @@ TrayThread(void* data)
 {
 	TrayRequest* request = static_cast<TrayRequest*>(data);
 	if (request->mount) {
-		MountAudioCD();
-		bool mounted = false;
-		for (const auto& disc : MountedDiscs())
-			mounted = mounted || disc.first == request->device;
-		// Haiku can lose track of a disc; taking it out and back in makes it look again
-		if (!mounted && request->canClose) {
-			OpenTray(request->device.String());
-			snooze(6000000);
-			if (LoadTray(request->device.String()) == B_OK) {
-				for (int tries = 0; tries < 20 && !DriveHasMedia(request->device.String());
-						tries++)
-					snooze(2000000);
-				MountAudioCD();
-			}
+		for (int tries = 0; tries < 5; tries++) {
+			MountAudioCD();
+			bool mounted = false;
+			for (const auto& disc : MountedDiscs())
+				mounted = mounted || disc.first == request->device;
+			if (mounted)
+				break;
+			snooze(2000000);
 		}
 	} else if (request->close) {
 		status_t status = LoadTray(request->device.String());
@@ -3403,6 +3403,11 @@ DiscPanel::_ShowRecordBanner()
 	fBannerRecords.clear();
 	if (fBanner == NULL || fDisc.id.IsEmpty() || fRipThread >= 0)
 		return;
+	// a disc just sent to another drive is being tried again: the banner has nothing to add
+	if (fDisc.id == fShared.sentAway) {
+		_HideRecordBanner();
+		return;
+	}
 	for (const Track& track : fAlbum.tracks) {
 		TrackRecord record;
 		if (LoadRecord(fDisc.id, track.number, record))
@@ -3414,14 +3419,36 @@ DiscPanel::_ShowRecordBanner()
 	}
 	const TrackRecord& first = fBannerRecords[0];
 	const int32 days = (time(NULL) - first.updated) / (24 * 60 * 60);
+	// the drives that have tried, and whether this is one of them
+	BString thisDrive(fDriveModel);
+	const int32 comma = thisDrive.FindFirst(", firmware");
+	if (comma >= 0)
+		thisDrive.Truncate(comma);
+	std::vector<BString> tried;
+	for (const TrackRecord& record : fBannerRecords) {
+		for (const BString& drive : record.drives) {
+			if (std::find(tried.begin(), tried.end(), drive) == tried.end())
+				tried.push_back(drive);
+		}
+	}
+	BString names;
+	bool here = false;
+	for (const BString& drive : tried) {
+		if (!names.IsEmpty())
+			names << ", ";
+		names << drive;
+		here = here || drive == thisDrive;
+	}
 	BString text;
 	if (fBannerRecords.size() == 1) {
-		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d drives tried, %d days ago)."),
-			first.title.String(), (int)first.drives.size(), (int)days);
+		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d days ago). Tried in: %s."),
+			first.title.String(), (int)days, names.String());
 	} else {
-		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s."),
-			(int)fBannerRecords.size(), first.title.String());
+		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s. "
+			"Tried in: %s."), (int)fBannerRecords.size(), first.title.String(), names.String());
 	}
+	if (here)
+		text << " " << B_TRANSLATE("This drive has already tried.");
 	fBannerText->SetText(text);
 	if (fBanner->IsHidden())
 		fBanner->Show();
@@ -4843,11 +4870,8 @@ DiscPanel::_RipFinished(BMessage* message)
 	fSlowSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden())
 		fStruggle->Hide();
-	if (fEjectAfterStop) {
-		// the disc is to go to another drive
-		fEjectAfterStop = false;
-		PostMessage(kMsgEjectDisc);
-	}
+	if (fDisc.id == fShared.sentAway)
+		fShared.sentAway = "";
 	if (fBusHeld >= 0) {
 		FreeBus(fBusHeld, fDisc.device);
 		fBusHeld = -1;
@@ -5375,7 +5399,15 @@ DiscPanel::_ShowStats()
 void
 DiscPanel::_EjectAfterRip(const BString& outcome)
 {
-	fEjectedOutcome = outcome;
+	// the line stays until the next disc, so it says which disc it is about
+	BString rest(outcome);
+	if (rest.Length() > 0 && rest[0] >= 'A' && rest[0] <= 'Z') {
+		BString first(rest.String(), 1);
+		rest.Remove(0, 1);
+		rest.Prepend(first.ToLower());
+	}
+	fEjectedOutcome.SetToFormat("%s: %s; ", fAlbum.artist.String(), fAlbum.title.String());
+	fEjectedOutcome << rest;
 	EjectRequest* request = new EjectRequest{ fDisc, BMessenger(this) };
 	StartThread(EjectThread, "eject disc", request);
 }
@@ -5720,6 +5752,7 @@ DriveListThread(void* data)
 	struct Look {
 		TrayCondition	tray = TRAY_HAS_DISC;
 		bool			refuses = false;
+		bool			looked = false;
 	};
 	std::vector<Look> looks(drives.size());
 	std::vector<std::thread> workers;
@@ -5729,6 +5762,7 @@ DriveListThread(void* data)
 			if (DriveClaimed(drive.device))
 				return;
 			looks[i].tray = DriveTray(drive.device.String());
+			looks[i].looked = true;
 			bool first = false;
 			if (looks[i].tray == TRAY_HAS_DISC) {
 				std::lock_guard<std::mutex> lock(sProbedLock);
@@ -5740,6 +5774,27 @@ DriveListThread(void* data)
 	}
 	for (std::thread& worker : workers)
 		worker.join();
+	// a disc in a drive that Haiku hasn't mounted is never one that was unmounted on purpose, as
+	// unmounting ejects it: ask Haiku to look, a few times while the disc spins up
+	static std::map<BString, int> sMountTries;
+	std::set<BString> mounted;
+	for (const auto& disc : MountedDiscs())
+		mounted.insert(disc.first);
+	bool retry = false;
+	for (size_t i = 0; i < drives.size(); i++) {
+		int& tries = sMountTries[drives[i].device];
+		if (!looks[i].looked)
+			continue;
+		if (looks[i].tray != TRAY_HAS_DISC || mounted.count(drives[i].device) > 0)
+			tries = 0;
+		else if (tries < 6) {
+			tries++;
+			MountAudioCD();
+			retry = true;
+		}
+	}
+	if (retry)
+		message.AddBool("retry", true);
 	for (size_t i = 0; i < drives.size(); i++) {
 		message.AddString("device", drives[i].device);
 		message.AddString("name", drives[i].Name());
@@ -6170,6 +6225,11 @@ MainWindow::MessageReceived(BMessage* message)
 				fSettings.Save();
 			fDriveListBusy = false;
 			_SyncPanels();
+			if (message->GetBool("retry", false) && !fSyncPending) {
+				fSyncPending = true;
+				BMessage again(kMsgSyncPanels);
+				BMessageRunner::StartSending(BMessenger(this), &again, 4000000, 1);
+			}
 			break;
 		}
 
@@ -6363,6 +6423,7 @@ MainWindow::MessageReceived(BMessage* message)
 			DiscPanel* current = _Current();
 			for (DiscPanel* panel : fPanels)
 				panel->Selected(panel == current);
+			PostMessage(kMsgSyncPanels);
 			break;
 		}
 
@@ -6724,8 +6785,10 @@ void
 MainWindow::WindowActivated(bool active)
 {
 	BWindow::WindowActivated(active);
-	if (active && fTabView != NULL && !fPanels.empty())
+	if (active && fTabView != NULL && !fPanels.empty()) {
 		_Current()->CheckDiscStillThere();
+		PostMessage(kMsgSyncPanels);
+	}
 }
 
 

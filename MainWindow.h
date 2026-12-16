@@ -68,6 +68,7 @@ struct PanelShared {
 	bool		preferencesBuilding = false;	// on its own thread
 	bool		preferencesWanted = false;		// to open when built
 	int32		driveCount = 0;					// optical drives found; each has a tab
+	BString		sentAway;						// a disc told to go to another drive
 	// a track several drives are being asked to read, to combine what each saw
 	struct {
 		bool			active = false;
@@ -229,7 +230,6 @@ private:
 			class BStringView*	fStruggleText = NULL;
 			bigtime_t			fSlowSince = 0;			// when reading last became very slow
 			bool				fStruggleDismissed = false;
-			bool				fEjectAfterStop = false;
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
 			BString				fNickname;			// what the drive's tab is called
 			int					fBusHeld = -1;			// the controller this rip has to itself, or -1
