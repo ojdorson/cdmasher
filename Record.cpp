@@ -40,7 +40,8 @@ RecordPath(const BString& discID, int32 trackNumber)
 bool
 SaveRecord(const TrackRecord& record)
 {
-	if (record.discID.IsEmpty() || !record.state.Valid())
+	// a record with no sectors says only that the track didn't verify, and which drives tried
+	if (record.discID.IsEmpty() || (record.state.sectors != 0 && !record.state.Valid()))
 		return false;
 	const BString path = RecordPath(record.discID, record.trackNumber);
 	BPath parent(path.String());
@@ -175,7 +176,7 @@ LoadRecordFile(const BString& path, TrackRecord& record)
 	}
 	SectorSigs& state = loaded.state;
 	state.sectors = getNumber();
-	if (!ok || state.sectors <= 0 || state.sectors > 1000000)
+	if (!ok || state.sectors < 0 || state.sectors > 1000000)
 		return false;
 	state.votes.resize(state.sectors);
 	state.crc.resize(state.sectors);

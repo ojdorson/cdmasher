@@ -2394,7 +2394,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			int32 recordDrives = 0;
 			const bool haveRecord = !job.discID.IsEmpty()
 				&& LoadRecord(job.discID, track.number, record);
-			if (haveRecord) {
+			if (haveRecord && record.state.Valid()) {
 				std::vector<uint8> audio;
 				AlignedPool pool;
 				bool used = false;
@@ -3229,8 +3229,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				if (expected >= 3)
 					strong.insert(t);
 			}
-			// many mismatches point at the disc or the offset, not at a bad read of each
-			if (strong.size() <= 3)
+			// many mismatches point at the disc or the offset, not at a bad read of each: a third
+			// of the disc at most, and only where most of it verified
+			const size_t allowed = std::max<size_t>(3, job.album.tracks.size() / 3);
+			if (strong.size() <= allowed && state.verifiedTracks.size() * 2 >= job.album.tracks.size())
 				state.autoRedo = strong;
 			for (int32 t : strong) {
 				state.troubled.erase(t);
@@ -3239,6 +3241,45 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					"and this one doesn't match what several other rips of it have."));
 				state.Report(t, line, true);
 			}
+		}
+	}
+
+	// a track that didn't verify on a disc where others did is remembered, so the disc is
+	// recognised in another drive, or another day
+	if (!job.recover && !job.retry.size() && !cancel && !job.discID.IsEmpty()
+			&& !state.verifiedTracks.empty()) {
+		BString driveKey(job.driveName);
+		const int32 comma = driveKey.FindFirst(", firmware");
+		if (comma > 0)
+			driveKey.Truncate(comma);
+		for (size_t i = 0; i < state.logs.size() && i < job.album.tracks.size(); i++) {
+			const Track& track = job.album.tracks[i];
+			if (track.number < job.firstTrack || state.checkedTracks.count(i) == 0
+					|| state.verifiedTracks.count(i) > 0)
+				continue;
+			TrackRecord kept;
+			LoadRecord(job.discID, track.number, kept);
+			kept.discID = job.discID;
+			kept.album = BString(job.album.artist) << " - " << job.album.title;
+			kept.title = track.title;
+			kept.trackNumber = track.number;
+			kept.firstTrack = job.firstTrack;
+			kept.toc = TrimToc(job.toc, job.firstTrack);
+			kept.firstOnDisc = track.number == job.firstTrack;
+			kept.lastOnDisc = track.number - job.firstTrack == discTracks - 1;
+			if (kept.created == 0)
+				kept.created = time(NULL);
+			kept.updated = time(NULL);
+			if (!driveKey.IsEmpty() && std::find(kept.drives.begin(), kept.drives.end(), driveKey)
+					== kept.drives.end())
+				kept.drives.push_back(driveKey);
+			kept.files.clear();
+			for (const LogFile& file : state.logs[i].files) {
+				if (file.attempted)
+					kept.files.push_back({ BString(FormatName(file.format)), file.path });
+			}
+			if (!kept.files.empty())
+				SaveRecord(kept);
 		}
 	}
 

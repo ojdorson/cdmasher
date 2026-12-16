@@ -4882,7 +4882,8 @@ DiscPanel::_StartRip()
 						B_WARNING_ALERT);
 				} else {
 					text << B_TRANSLATE("Add this drive's reads to them, or start a new rip of "
-						"the whole disc?");
+						"the whole disc? For a different copy of the disc, cancel and choose "
+						"More\xE2\x80\xA6 on the banner.");
 					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
 						B_TRANSLATE("Start a new rip"), B_TRANSLATE("Add this drive's reads"),
 						B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_WARNING_ALERT);
