@@ -1131,11 +1131,21 @@ struct RipState {
 
 
 // hidden, and in the output folder so a finished file only has to be renamed
+// each job has its own, named for its drive: another rip finishing must not remove the folder
+// this one's next file is about to be made in
 static BString
-WorkingFolder(const Output& output)
+WorkingFolder(const RipJob& job, const Output& output)
 {
 	BString folder(output.folder);
 	folder << "/.cdmasher-work";
+	BString drive(job.device);
+	for (int32 i = 0; i < drive.Length(); i++) {
+		const char c = drive[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+			drive.SetByteAt(i, '_');
+	}
+	if (!drive.IsEmpty())
+		folder << "-" << drive;
 	return folder;
 }
 
@@ -1161,7 +1171,7 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 	folder.Truncate(folder.FindLast('/'));
 	// Each file is finished outside its album folder and then moved in. Made inside
 	// it, a file replacing another leaves an open Tracker window calling it generic.
-	BString working = WorkingFolder(output);
+	BString working = WorkingFolder(job, output);
 	// unique to this track and thread, and with the extension the tools expect
 	BString partial(working);
 	partial << "/" << work.index << "-" << find_thread(NULL) << "." << extension;
@@ -1636,7 +1646,7 @@ FinishImage(RipState& state, const Output& output, const BString& path, ImageBui
 
 	BString folder(path);
 	folder.Truncate(folder.FindLast('/'));
-	BString working = WorkingFolder(output);
+	BString working = WorkingFolder(job, output);
 	BString partial(working);
 	partial << "/image.flac";
 	status_t status = create_directory(folder.String(), 0755);
@@ -3099,7 +3109,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 
 	// only if it's empty
 	for (const Output& output : job.outputs)
-		BEntry(WorkingFolder(output).String()).Remove();
+		BEntry(WorkingFolder(job, output).String()).Remove();
 
 	for (const BString& file : { state.cover, state.mp3Cover, state.losslessCover }) {
 		if (!file.IsEmpty())
