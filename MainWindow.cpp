@@ -1209,11 +1209,20 @@ DiscPanel::_BuildLayout()
 		new BMessage(kMsgBannerTry));
 	fBannerOther = new BButton("banner other", B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgBannerOther));
+	fBannerTry->SetToolTip(B_TRANSLATE("Reads the tracks that didn't verify in this drive and "
+		"combines what it sees with what the other drives saw."));
+	fBannerOther->SetToolTip(B_TRANSLATE("Moves the disc to another drive that hasn't read "
+		"these tracks yet."));
 	fBanner->AddChild(fBannerTry);
 	fBanner->AddChild(fBannerOther);
-	fBanner->AddChild(new BButton("banner more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
-		new BMessage(kMsgBannerMore)));
-	fBanner->AddChild(new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater)));
+	BButton* more = new BButton("banner more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgBannerMore));
+	more->SetToolTip(B_TRANSLATE("Mark this as a different copy of the disc, or forget what "
+		"was learned."));
+	fBanner->AddChild(more);
+	BButton* later = new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater));
+	later->SetToolTip(B_TRANSLATE("Not now"));
+	fBanner->AddChild(later);
 	fBanner->Hide();
 
 	fNotice = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
@@ -1232,7 +1241,9 @@ DiscPanel::_BuildLayout()
 	fNoticeAct2 = new BButton("notice act 2", "", new BMessage(kMsgNoticeAct2));
 	fNotice->AddChild(fNoticeAct);
 	fNotice->AddChild(fNoticeAct2);
-	fNotice->AddChild(new BButton("notice close", "\xE2\x9C\x95", new BMessage(kMsgNoticeClose)));
+	BButton* close = new BButton("notice close", "\xE2\x9C\x95", new BMessage(kMsgNoticeClose));
+	close->SetToolTip(B_TRANSLATE("Not now"));
+	fNotice->AddChild(close);
 	fNotice->Hide();
 
 	// the strip that says this drive is having a hard time with the disc
@@ -3547,8 +3558,10 @@ DiscPanel::SendDiscAway()
 
 void
 DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
-	const BString& details)
+	const BString& details, const char* tip, const char* tip2)
 {
+	fNoticeAct->SetToolTip(tip);
+	fNoticeAct2->SetToolTip(tip2);
 	fNoticeText->SetText(text);
 	fNoticeText->SetToolTip(details.String());
 	fNoticeAct->SetLabel(act != NULL ? act : "");
@@ -3557,9 +3570,10 @@ DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 		// the label is new, so the button's size has to be asked for again
 		button->InvalidateLayout();
 		const bool wanted = button->Label() != NULL && button->Label()[0] != '\0';
-		if (wanted && button->IsHidden())
+		// asked of the button alone: while the strip is hidden IsHidden() is true for all
+		if (wanted && button->IsHidden(button))
 			button->Show();
-		else if (!wanted && !button->IsHidden())
+		else if (!wanted && !button->IsHidden(button))
 			button->Hide();
 	}
 	fNotice->InvalidateLayout();
@@ -3625,9 +3639,9 @@ DiscPanel::_ShowRecordBanner()
 	const bool triedHere = std::find(fBannerTried.begin(), fBannerTried.end(), here)
 		!= fBannerTried.end();
 	if (fBannerTry != NULL) {
-		if (!triedHere && fBannerTry->IsHidden())
+		if (!triedHere && fBannerTry->IsHidden(fBannerTry))
 			fBannerTry->Show();
-		else if (triedHere && !fBannerTry->IsHidden())
+		else if (triedHere && !fBannerTry->IsHidden(fBannerTry))
 			fBannerTry->Hide();
 	}
 	BString text;
@@ -3641,9 +3655,9 @@ DiscPanel::_ShowRecordBanner()
 	if (!free)
 		text << " " << B_TRANSLATE("No other drive is free to try.");
 	if (fBannerOther != NULL) {
-		if (free && fBannerOther->IsHidden())
+		if (free && fBannerOther->IsHidden(fBannerOther))
 			fBannerOther->Show();
-		else if (!free && !fBannerOther->IsHidden())
+		else if (!free && !fBannerOther->IsHidden(fBannerOther))
 			fBannerOther->Hide();
 	}
 	fBannerText->SetText(text);
@@ -5406,7 +5420,9 @@ DiscPanel::_RipFinished(BMessage* message)
 		fAsk.eject = eject;
 		fAsk.summary = summary;
 		fAsk.recover = true;
-		_ShowNotice(shortText, recover.String(), NULL, text);
+		_ShowNotice(shortText, recover.String(), NULL, text,
+			B_TRANSLATE("Reads the doubtful spots again and again, and keeps the readings "
+				"the databases agree with. It can take 10 minutes."), NULL);
 		return;
 	}
 	fAsk.recover = false;
@@ -5445,10 +5461,17 @@ DiscPanel::_RipFinished(BMessage* message)
 	fAsk.summary = summary;
 	text << "\n" << B_TRANSLATE("Careful reading checks the audio, but takes much longer. "
 		"It replaces the files of the tracks it reads.");
+	const char* redoTip = B_TRANSLATE("Reads only the tracks that didn't verify again with "
+		"Careful reading, which compares two reads. It replaces their files.");
 	_ShowNotice(B_TRANSLATE("Reading had trouble."),
 		canceled || canRetry ? (canRetry ? B_TRANSLATE("Retry failed encodes") : those.String())
 			: B_TRANSLATE("Redo whole rip"),
-		canceled || canRetry ? (canRetry ? those.String() : NULL) : those.String(), text);
+		canceled || canRetry ? (canRetry ? those.String() : NULL) : those.String(), text,
+		canceled || canRetry ? (canRetry ? B_TRANSLATE("Encodes the failed files again from the "
+			"audio that was kept, without reading the disc.") : redoTip)
+			: B_TRANSLATE("Reads every track again with Careful reading, which compares two "
+				"reads. It takes much longer and replaces the files."),
+		canceled || canRetry ? (canRetry ? redoTip : NULL) : redoTip);
 }
 
 

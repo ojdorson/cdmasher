@@ -377,7 +377,8 @@ private:
 			class BButton*		fNoticeAct = NULL;
 			class BButton*		fNoticeAct2 = NULL;
 			void				_ShowNotice(const BString& text, const char* act, const char* act2,
-									const BString& details);
+									const BString& details, const char* tip = NULL,
+									const char* tip2 = NULL);
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;
