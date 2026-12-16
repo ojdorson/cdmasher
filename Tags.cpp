@@ -157,6 +157,37 @@ WriteExtraTags(const BString& path, const Album& album, const Track& track, int3
 
 
 bool
+CarryOverTags(const BString& oldPath, const BString& newPath)
+{
+	TagLib::FileRef old(oldPath.String(), false);
+	TagLib::FileRef fresh(newPath.String(), false);
+	if (old.isNull() || old.file() == NULL || !old.file()->isValid() || fresh.isNull()
+			|| fresh.file() == NULL || !fresh.file()->isValid())
+		return false;
+	const TagLib::PropertyMap kept = old.file()->properties();
+	TagLib::PropertyMap properties = fresh.file()->properties();
+	for (TagLib::PropertyMap::ConstIterator it = kept.begin(); it != kept.end(); ++it) {
+		// what describes the audio stays what the new file says
+		if (it->first.startsWith("REPLAYGAIN_") || it->first.startsWith("R128_")
+				|| it->first == "CDMASHER_TOC")
+			continue;
+		properties.replace(it->first, it->second);
+	}
+	fresh.file()->setProperties(properties);
+	const TagLib::List<TagLib::VariantMap> pictures = old.file()->complexProperties("PICTURE");
+	if (!pictures.isEmpty())
+		fresh.file()->setComplexProperties("PICTURE", pictures);
+	TagLib::MPEG::File* mpeg = dynamic_cast<TagLib::MPEG::File*>(fresh.file());
+	if (mpeg == NULL)
+		return fresh.save();
+	TagLib::ID3v2::Tag* tag = mpeg->ID3v2Tag(false);
+	bool v4 = tag != NULL && tag->header() != NULL && tag->header()->majorVersion() == 4;
+	return mpeg->save(TagLib::MPEG::File::ID3v2, TagLib::File::StripNone,
+		v4 ? TagLib::ID3v2::v4 : TagLib::ID3v2::v3, TagLib::File::DoNotDuplicate);
+}
+
+
+bool
 AddTagFields(const BString& path, const TagFields& fields)
 {
 	TagLib::FileRef file(path.String(), false);

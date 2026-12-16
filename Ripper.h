@@ -84,6 +84,7 @@ struct RipJob {
 	bool	bothNames = true;	// attributes under both their Audio: and Media: names
 	bool	replayGain = true;	// loudness tags
 	bool	extraTags = true;	// identifiers and label details beyond the basics
+	bool	keepMetadata = false;	// a file this replaces keeps its tags, cover and attributes
 	std::vector<RetryEntry> retry;	// if not empty, only these are encoded, from the kept audio
 };
 

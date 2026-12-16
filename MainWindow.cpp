@@ -4889,6 +4889,7 @@ DiscPanel::_StartRip()
 	job.directRead = true;
 	job.recover = fRecoverNext && again;
 	fRipRecovering = job.recover;
+	job.keepMetadata = again;
 	// ripping the whole disc is a new session unless an earlier try is being added to
 	bool wholeDisc = true;
 	for (const Track& track : job.album.tracks)

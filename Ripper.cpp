@@ -26,6 +26,7 @@
 #include <FindDirectory.h>
 #include <Locker.h>
 #include <Message.h>
+#include <fs_attr.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <OS.h>
@@ -420,6 +421,32 @@ struct RipFacts {
 	int32	offset = 0;
 	time_t	date = 0;
 };
+
+
+// What the user made of an old file, other than what describes how this one was read.
+static void
+CarryOverAttributes(const BString& oldPath, const BString& newPath)
+{
+	BNode from(oldPath.String());
+	BNode to(newPath.String());
+	if (from.InitCheck() != B_OK || to.InitCheck() != B_OK)
+		return;
+	char name[B_ATTR_NAME_LENGTH];
+	from.RewindAttrs();
+	while (from.GetNextAttrName(name) == B_OK) {
+		if (strncmp(name, "Rip:", 4) == 0 || strncmp(name, "BEOS:", 5) == 0
+				|| strcmp(name, "Audio:Bitrate") == 0 || strcmp(name, "Media:Length") == 0
+				|| strcmp(name, "Audio:Length") == 0)
+			continue;
+		attr_info info;
+		if (from.GetAttrInfo(name, &info) != B_OK || info.size <= 0 || info.size > (1 << 20))
+			continue;
+		std::vector<char> buffer((size_t)info.size);
+		if (from.ReadAttr(name, info.type, 0, buffer.data(), buffer.size())
+				== (ssize_t)buffer.size())
+			to.WriteAttr(name, info.type, 0, buffer.data(), buffer.size());
+	}
+}
 
 
 // Returns false if the volume refused any attribute.
@@ -1294,6 +1321,14 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 		facts.date = state.startedAt;
 		attributes = WriteAttributes(partial, job.album, track, output.format, facts,
 			job.extraTags, job.bothNames);
+		// a file replaced after a redo or a recovery keeps what the user made of it
+		if (job.keepMetadata && BEntry(path.String()).Exists()) {
+			if (!CarryOverTags(path, partial)) {
+				state.Report(work.index, BString(extension) << ": "
+					<< B_TRANSLATE("the old file's tags and cover couldn't be carried over"));
+			}
+			CarryOverAttributes(path, partial);
+		}
 		status = BEntry(partial.String()).Rename(path.String(), true);
 	}
 

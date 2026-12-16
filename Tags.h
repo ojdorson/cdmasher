@@ -16,6 +16,11 @@ bool WriteExtraTags(const BString& path, const Album& album, const Track& track,
 	int32 trackTotal, Format format, const BString& cover, bool identifiers,
 	const TagFields& fields = TagFields());
 
+// Copies the tags and the cover of one file onto another that holds the same music, for
+// when a file is replaced and what the user made of the old one should stay. The new
+// file keeps its own ReplayGain and disc layout.
+bool CarryOverTags(const BString& oldPath, const BString& newPath);
+
 // Adds or replaces fields (such as the album's ReplayGain) in a file already written.
 bool AddTagFields(const BString& path, const TagFields& fields);
 
