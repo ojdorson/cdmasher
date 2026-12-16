@@ -552,6 +552,16 @@ CreditsThread(void* data)
 }
 
 
+// A button takes the width its label needs and no more.
+static void
+TightenButton(BButton* button)
+{
+	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
+	button->InvalidateLayout();
+	button->SetExplicitMaxSize(BSize(button->PreferredSize().width, B_SIZE_UNSET));
+}
+
+
 struct EjectRequest {
 	Disc		disc;
 	BMessenger	target;
@@ -1203,8 +1213,15 @@ DiscPanel::_BuildLayout()
 	fBannerText->SetTruncation(B_TRUNCATE_END);
 	fBannerText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
 	fBannerText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fBanner->AddChild(fBannerText);
-	fBanner->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	fBannerSub = new BStringView("banner sub", "");
+	fBannerSub->SetTruncation(B_TRUNCATE_END);
+	fBannerSub->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
+	fBannerSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	// two lines that take all the width the buttons leave
+	BGroupView* texts = new BGroupView(B_VERTICAL, 0);
+	texts->AddChild(fBannerText);
+	texts->AddChild(fBannerSub);
+	fBanner->GroupLayout()->AddView(texts, 1.0f);
 	fBannerTry = new BButton("banner try", B_TRANSLATE("Try in this drive"),
 		new BMessage(kMsgBannerTry));
 	fBannerOther = new BButton("banner other", B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS),
@@ -1215,13 +1232,17 @@ DiscPanel::_BuildLayout()
 		"these tracks yet."));
 	fBanner->AddChild(fBannerTry);
 	fBanner->AddChild(fBannerOther);
+	TightenButton(fBannerTry);
+	TightenButton(fBannerOther);
 	BButton* more = new BButton("banner more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgBannerMore));
 	more->SetToolTip(B_TRANSLATE("Mark this as a different copy of the disc, or forget what "
 		"was learned."));
+	TightenButton(more);
 	fBanner->AddChild(more);
 	BButton* later = new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater));
 	later->SetToolTip(B_TRANSLATE("Not now"));
+	TightenButton(later);
 	fBanner->AddChild(later);
 	fBanner->Hide();
 
@@ -1235,14 +1256,14 @@ DiscPanel::_BuildLayout()
 	fNoticeText->SetTruncation(B_TRUNCATE_END);
 	fNoticeText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
 	fNoticeText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fNotice->AddChild(fNoticeText);
-	fNotice->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	fNotice->GroupLayout()->AddView(fNoticeText, 1.0f);
 	fNoticeAct = new BButton("notice act", "", new BMessage(kMsgNoticeAct));
 	fNoticeAct2 = new BButton("notice act 2", "", new BMessage(kMsgNoticeAct2));
 	fNotice->AddChild(fNoticeAct);
 	fNotice->AddChild(fNoticeAct2);
 	BButton* close = new BButton("notice close", "\xE2\x9C\x95", new BMessage(kMsgNoticeClose));
 	close->SetToolTip(B_TRANSLATE("Not now"));
+	TightenButton(close);
 	fNotice->AddChild(close);
 	fNotice->Hide();
 
@@ -3568,7 +3589,7 @@ DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 	fNoticeAct2->SetLabel(act2 != NULL ? act2 : "");
 	for (BButton* button : { fNoticeAct, fNoticeAct2 }) {
 		// the label is new, so the button's size has to be asked for again
-		button->InvalidateLayout();
+		TightenButton(button);
 		const bool wanted = button->Label() != NULL && button->Label()[0] != '\0';
 		// asked of the button alone: while the strip is hidden IsHidden() is true for all
 		if (wanted && button->IsHidden(button))
@@ -3622,7 +3643,6 @@ DiscPanel::_ShowRecordBanner()
 		return;
 	}
 	const TrackRecord& first = fBannerRecords[0];
-	const int32 days = (time(NULL) - first.updated) / (24 * 60 * 60);
 	// the drives that have tried are never offered again
 	fBannerTried.clear();
 	for (const TrackRecord& record : fBannerRecords) {
@@ -3644,23 +3664,40 @@ DiscPanel::_ShowRecordBanner()
 		else if (triedHere && !fBannerTry->IsHidden(fBannerTry))
 			fBannerTry->Hide();
 	}
+	// what it says depends on whether this drive has just had its go
 	BString text;
-	if (fBannerRecords.size() == 1) {
-		text.SetToFormat(B_TRANSLATE("%s didn't verify last time (%d days ago)."),
-			first.title.String(), (int)days);
+	const int32 count = (int32)fBannerRecords.size();
+	if (triedHere) {
+		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track still didn't verify.")
+			: B_TRANSLATE("%d tracks still didn't verify."), (int)count);
+		if (!free)
+			text << " " << B_TRANSLATE("No other drive is free to try.");
 	} else {
-		text.SetToFormat(B_TRANSLATE("%d tracks didn't verify last time, among them %s."),
-			(int)fBannerRecords.size(), first.title.String());
+		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track didn't verify last time. Try it "
+			"in this drive?") : B_TRANSLATE("%d tracks didn't verify last time. Try them in "
+			"this drive?"), (int)count);
 	}
-	if (!free)
-		text << " " << B_TRANSLATE("No other drive is free to try.");
+	BString suspects(count == 1 ? B_TRANSLATE("Suspect track: ") : B_TRANSLATE("Suspect tracks: "));
+	suspects << first.title;
+	if (count > 1) {
+		BString more;
+		more.SetToFormat(B_TRANSLATE(", and %d more"), (int)count - 1);
+		suspects << more;
+	}
 	if (fBannerOther != NULL) {
-		if (free && fBannerOther->IsHidden(fBannerOther))
+		// another drive is for when this one has had its go
+		const bool offerOther = triedHere && free;
+		if (offerOther && fBannerOther->IsHidden(fBannerOther))
 			fBannerOther->Show();
-		else if (!free && !fBannerOther->IsHidden(fBannerOther))
+		else if (!offerOther && !fBannerOther->IsHidden(fBannerOther))
 			fBannerOther->Hide();
 	}
 	fBannerText->SetText(text);
+	fBannerSub->SetText(suspects);
+	BString all;
+	for (const TrackRecord& record : fBannerRecords)
+		all << record.trackNumber << ". " << record.title << "\n";
+	fBannerSub->SetToolTip(all.String());
 	if (fBanner->IsHidden())
 		fBanner->Show();
 }

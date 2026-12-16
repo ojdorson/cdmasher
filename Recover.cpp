@@ -410,6 +410,32 @@ Settled(const std::vector<Candidate>& list)
 }
 
 
+// Whether the readings so far already agree on every sector and add up to what a database
+// has for the track.
+bool
+MatchesSoFar(Pool& pool, int64 skip, int32 frameCount, const Place& place,
+	const std::set<uint32>& targets, const std::set<uint32>& crcTargets)
+{
+	AlignedPool aligned;
+	BuildAligned(pool, (int32)skip, frameCount, aligned);
+	const std::vector<const AlignedPool*> pools(1, &aligned);
+	std::vector<uint8> audio((size_t)frameCount * kBlock, 0);
+	std::vector<Candidate> list;
+	uint32 v1 = 0, v2 = 0;
+	for (int32 b = 0; b < frameCount; b++) {
+		Gather(pools, b, list);
+		if (list.size() != 1)
+			return false;
+		memcpy(audio.data() + (size_t)b * kBlock, list[0].data.data(), kBlock);
+		const Share share = ShareOf(list[0].data.data(), b, place);
+		v1 += share.v1;
+		v2 += share.v2;
+	}
+	return targets.count(v1) != 0 || targets.count(v2) != 0
+		|| (!crcTargets.empty() && crcTargets.count(Crc32Of(audio.data(), audio.size())) != 0);
+}
+
+
 // Tries combinations of the candidates for the sectors in doubt.
 struct Search {
 	const std::vector<std::vector<Share> >* shares;
@@ -599,6 +625,10 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 		}
 		AddReading(pool, reading);
 		result.passes++;
+		// a track the drive read cleanly the first time needs no more passes
+		if (pass + 1 < kFullPasses && (!targets.empty() || !crcTargets.empty())
+				&& MatchesSoFar(pool, skip, frameCount, place, targets, crcTargets))
+			break;
 	}
 
 	for (int32 f = 0; f < needed; f++) {

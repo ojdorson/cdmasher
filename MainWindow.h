@@ -367,6 +367,7 @@ private:
 			// what an earlier try left on record, offered when its disc goes in
 			class BGroupView*	fBanner = NULL;
 			class BStringView*	fBannerText = NULL;
+			class BStringView*	fBannerSub = NULL;
 			class BButton*		fBannerOther = NULL;
 			class BButton*		fBannerTry = NULL;
 			bool				fSessionDecided = false;	// the question about earlier tries was answered

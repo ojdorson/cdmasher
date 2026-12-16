@@ -12,6 +12,7 @@
 #include <OS.h>
 #include <Path.h>
 #include <ScrollView.h>
+#include <SplitView.h>
 #include <StringItem.h>
 
 #include <map>
@@ -170,8 +171,15 @@ UnverifiedWindow::UnverifiedWindow(const BMessenger& owner)
 	fAlbums->SetSelectionMessage(new BMessage(kMsgAlbum));
 	BScrollView* artistScroll = new BScrollView("artists scroll", fArtists, 0, false, true);
 	BScrollView* albumScroll = new BScrollView("albums scroll", fAlbums, 0, false, true);
-	artistScroll->SetExplicitPreferredSize(BSize(em * 18, em * 8));
-	albumScroll->SetExplicitPreferredSize(BSize(em * 24, em * 8));
+	artistScroll->SetExplicitMinSize(BSize(em * 8, em * 4));
+	albumScroll->SetExplicitMinSize(BSize(em * 8, em * 4));
+	// both dividers can be moved
+	BSplitView* lists = new BSplitView(B_HORIZONTAL, 0);
+	lists->AddChild(artistScroll, 1);
+	lists->AddChild(albumScroll, 2);
+	BSplitView* panes = new BSplitView(B_VERTICAL, 0);
+	panes->AddChild(lists, 1);
+	panes->AddChild(fList, 3);
 
 	BButton* forget = new BButton("forget", B_TRANSLATE("Forget selected"),
 		new BMessage(kMsgForget));
@@ -183,11 +191,7 @@ UnverifiedWindow::UnverifiedWindow(const BMessenger& owner)
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.AddGroup(B_HORIZONTAL)
-			.Add(artistScroll, 1)
-			.Add(albumScroll, 2)
-		.End()
-		.Add(fList)
+		.Add(panes)
 		.AddGroup(B_HORIZONTAL)
 			.Add(recheck)
 			.Add(save)
