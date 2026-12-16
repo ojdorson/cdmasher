@@ -1219,7 +1219,14 @@ DiscPanel::_BuildLayout()
 	fBannerSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	// two lines that take all the width the buttons leave
 	BGroupView* texts = new BGroupView(B_VERTICAL, 0);
-	texts->SetViewColor(B_TRANSPARENT_COLOR);
+	// the same warm colour as the strip, so no grey shows through
+	const rgb_color warm = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		make_color(255, 190, 70), 60);
+	texts->SetViewColor(warm);
+	for (BStringView* line : { fBannerText, fBannerSub }) {
+		line->SetViewColor(warm);
+		line->SetLowColor(warm);
+	}
 	texts->AddChild(fBannerText);
 	texts->AddChild(fBannerSub);
 	fBanner->GroupLayout()->AddView(texts, 1.0f);
@@ -1262,7 +1269,11 @@ DiscPanel::_BuildLayout()
 	fNoticeSub->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
 	fNoticeSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	BGroupView* noticeTexts = new BGroupView(B_VERTICAL, 0);
-	noticeTexts->SetViewColor(B_TRANSPARENT_COLOR);
+	noticeTexts->SetViewColor(warm);
+	for (BStringView* line : { fNoticeText, fNoticeSub }) {
+		line->SetViewColor(warm);
+		line->SetLowColor(warm);
+	}
 	noticeTexts->AddChild(fNoticeText);
 	noticeTexts->AddChild(fNoticeSub);
 	fNotice->GroupLayout()->AddView(noticeTexts, 1.0f);
