@@ -10,6 +10,9 @@
 #include <MenuItem.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
+#include <Volume.h>
+#include <VolumeRoster.h>
+#include <fs_info.h>
 #include <StringView.h>
 #include <FindDirectory.h>
 #include <Font.h>
@@ -21,6 +24,7 @@
 #include <View.h>
 
 #include <algorithm>
+#include <map>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -135,7 +139,8 @@ MonitorStateText(MonitorState state)
 		case MONITOR_STALLED:	return B_TRANSLATE("Not responding");
 		case MONITOR_STOPPED:	return B_TRANSLATE("Stopped");
 		case MONITOR_RECOVERING:	return B_TRANSLATE("Recovering");
-		case MONITOR_APP_CLOSED:	return B_TRANSLATE("CD Masher isn't running");
+		case MONITOR_APP_CLOSED:	return B_TRANSLATE("No disc mounted");
+		case MONITOR_DISC_IN:	return B_TRANSLATE("Disc in drive");
 	}
 	return "";
 }
@@ -524,9 +529,75 @@ MonitorWidgetsExist()
 }
 
 
+static BString
+DrivesSeenFile()
+{
+	BPath path;
+	find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	path.Append("CDMasher/drives-seen");
+	return BString(path.Path());
+}
+
+
+// The drives as of the last run, so a widget can show them before CD Masher has started.
+static void
+SaveDrivesSeen(const std::vector<MonitorRow>& rows)
+{
+	BString text;
+	for (const MonitorRow& r : rows) {
+		if (r.device.IsEmpty())
+			continue;
+		text << r.device << "\t" << r.name << "\t" << (r.hasColor ? 1 : 0) << "\t"
+			<< (int32)((r.color.red << 16) | (r.color.green << 8) | r.color.blue) << "\n";
+	}
+	static BString sLast;
+	if (text == sLast)
+		return;
+	sLast = text;
+	if (FILE* file = fopen(DrivesSeenFile().String(), "w")) {
+		fputs(text.String(), file);
+		fclose(file);
+	}
+}
+
+
+static std::vector<MonitorRow>
+LoadDrivesSeen()
+{
+	std::vector<MonitorRow> rows;
+	if (FILE* file = fopen(DrivesSeenFile().String(), "r")) {
+		char line[1024];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			BString text(line);
+			text.RemoveAll("\n");
+			int32 first = text.FindFirst('\t');
+			if (first < 0)
+				continue;
+			MonitorRow row;
+			text.CopyInto(row.device, 0, first);
+			BString rest;
+			text.CopyInto(rest, first + 1, text.Length() - first - 1);
+			int32 second = rest.FindFirst('\t');
+			if (second < 0)
+				continue;
+			rest.CopyInto(row.name, 0, second);
+			int colored = 0, packed = 0;
+			sscanf(rest.String() + second + 1, "%d\t%d", &colored, &packed);
+			row.hasColor = colored != 0;
+			row.color = make_color((packed >> 16) & 255, (packed >> 8) & 255, packed & 255);
+			row.state = MONITOR_APP_CLOSED;
+			rows.push_back(row);
+		}
+		fclose(file);
+	}
+	return rows;
+}
+
+
 void
 MonitorWidgetPush(const std::vector<MonitorRow>& rows)
 {
+	SaveDrivesSeen(rows);
 	BMessage message(kMsgMonitorWidgetRows);
 	for (const MonitorRow& r : rows) {
 		BMessage one;
@@ -767,18 +838,33 @@ public:
 		if (system_time() - fHeard <= 4000000)
 			return;
 		if (!BMessenger(kSignature).IsValid()) {
-			// the app has quit: nothing is known of what is in the drives, which isn't "no disc"
+			// CD Masher isn't running: what Haiku has mounted is all that is known of the drives
+			if (fRows.empty())
+				fRows = LoadDrivesSeen();
+			std::map<std::string, std::string> mounted;
+			BVolumeRoster roster;
+			BVolume volume;
+			while (roster.GetNextVolume(&volume) == B_OK) {
+				fs_info info;
+				if (fs_stat_dev(volume.Device(), &info) == B_OK
+						&& strcmp(info.fsh_name, "cdda") == 0)
+					mounted[info.device_name] = info.volume_name;
+			}
 			bool changed = false;
 			for (MonitorRow& row : fRows) {
-				if (row.state != MONITOR_APP_CLOSED || !row.album.IsEmpty()) {
-					row.state = MONITOR_APP_CLOSED;
-					row.album = "";
+				const auto found = mounted.find(row.device.String());
+				const MonitorState state = found != mounted.end() ? MONITOR_DISC_IN
+					: MONITOR_APP_CLOSED;
+				const BString album = found != mounted.end() ? found->second.c_str() : "";
+				if (row.state != state || row.album != album) {
+					row.state = state;
+					row.album = album;
 					row.progress = 0;
 					changed = true;
 				}
 			}
 			if (changed)
-				Invalidate();
+				SetRows(fRows);
 		} else {
 			// the app may have been started (or restarted) since
 			_Register();

@@ -1219,6 +1219,7 @@ DiscPanel::_BuildLayout()
 	fBannerSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	// two lines that take all the width the buttons leave
 	BGroupView* texts = new BGroupView(B_VERTICAL, 0);
+	texts->SetViewColor(B_TRANSPARENT_COLOR);
 	texts->AddChild(fBannerText);
 	texts->AddChild(fBannerSub);
 	fBanner->GroupLayout()->AddView(texts, 1.0f);
@@ -1261,6 +1262,7 @@ DiscPanel::_BuildLayout()
 	fNoticeSub->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
 	fNoticeSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	BGroupView* noticeTexts = new BGroupView(B_VERTICAL, 0);
+	noticeTexts->SetViewColor(B_TRANSPARENT_COLOR);
 	noticeTexts->AddChild(fNoticeText);
 	noticeTexts->AddChild(fNoticeSub);
 	fNotice->GroupLayout()->AddView(noticeTexts, 1.0f);
