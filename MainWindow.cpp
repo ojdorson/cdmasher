@@ -4918,21 +4918,20 @@ DiscPanel::_StartRip()
 				fSessionTracks = kept;
 				BString text;
 				text.SetToFormat(B_TRANSLATE("%d track(s) of this disc didn't verify in an "
-					"earlier try, and %d drive(s) have read them."), (int)kept.size(),
+					"earlier try (%d drive(s) have read them)."), (int)kept.size(),
 					(int)drives.size());
 				text << " ";
 				BAlert* alert;
 				if (triedHere) {
-					text << B_TRANSLATE("This drive is one of them. Start a new rip of the "
-						"whole disc?");
+					text << B_TRANSLATE("This drive is one of them. Rip the whole disc again?");
 					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
-						B_TRANSLATE("Start a new rip"), NULL, B_WIDTH_AS_USUAL,
+						B_TRANSLATE("Rip the whole disc again"), NULL, B_WIDTH_AS_USUAL,
 						B_WARNING_ALERT);
 				} else {
-					text << B_TRANSLATE("Add this drive's reads to them, or start a new rip of "
-						"the whole disc?");
+					text << B_TRANSLATE("Rip only those tracks here, adding to what the other "
+						"drives saw, or rip the whole disc again?");
 					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
-						B_TRANSLATE("Start a new rip"), B_TRANSLATE("Add this drive's reads"),
+						B_TRANSLATE("Rip the whole disc again"), B_TRANSLATE("Rip only those tracks"),
 						B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_WARNING_ALERT);
 				}
 				alert->SetShortcut(0, B_ESCAPE);
