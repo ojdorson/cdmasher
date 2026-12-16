@@ -1917,6 +1917,12 @@ DiscPanel::MessageReceived(BMessage* message)
 				PostMessage(kMsgRip);
 			} else if (which == 2) {
 				// the tracks that didn't verify, read here too and combined with the others
+				std::vector<bool> chosen(fAlbum.tracks.size(), false);
+				for (int32 index : fSessionTracks) {
+					if (index >= 0 && index < (int32)chosen.size())
+						chosen[index] = true;
+				}
+				_ChooseTracks(chosen, false);
 				fAgain = fSessionTracks;
 				fRecoverNext = true;
 				PostMessage(kMsgRipAgain);
