@@ -4,6 +4,7 @@
 
 #include <Archivable.h>
 #include <Autolock.h>
+#include <Box.h>
 #include <Catalog.h>
 #include <ColorControl.h>
 #include <Deskbar.h>
@@ -1195,7 +1196,7 @@ RipMonitor::Dismiss()
 DriveWidgetsWindow::DriveWidgetsWindow(const BMessenger& target,
 	const std::vector<MonitorRow>& rows)
 	:
-	BWindow(BRect(80, 80, 200, 200), B_TRANSLATE("Desktop drive widgets"), B_TITLED_WINDOW,
+	BWindow(BRect(80, 80, 200, 200), B_TRANSLATE("Desktop drive replicants"), B_TITLED_WINDOW,
 		B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS),
 	fTarget(target)
 {
@@ -1219,17 +1220,34 @@ DriveWidgetsWindow::_Build(const std::vector<MonitorRow>& rows)
 	}
 	fWidgets.clear();
 	fDevices.clear();
-	if (fHint != NULL) {
-		fHint->RemoveSelf();
-		delete fHint;
-		fHint = NULL;
+	for (BView* note : fNotes) {
+		note->RemoveSelf();
+		delete note;
 	}
+	fNotes.clear();
 	int32 layout;
 	bool names;
 	LoadWindowLayout(layout, names);
 	const BSize size = MonitorSize(1, (MonitorLayout)layout, names, false);
 	const float gap = 8;
 	float y = gap;
+	// what the handles are for, then a line, and below it a widget for each drive
+	const float line = ceilf(be_plain_font->Size() * 1.3f);
+	for (const char* text : { B_TRANSLATE("Drag a drive's lower-right handle"),
+			B_TRANSLATE("onto the desktop to keep it there.") }) {
+		BStringView* note = new BStringView(BRect(gap, y, gap + size.width - 1, y + line - 1),
+			"note", text);
+		note->SetTruncation(B_TRUNCATE_END);
+		fBack->AddChild(note);
+		fNotes.push_back(note);
+		y += line;
+	}
+	y += gap / 2;
+	BBox* rule = new BBox(BRect(gap, y, gap + size.width - 1, y + 1), "rule", B_FOLLOW_NONE,
+		B_WILL_DRAW, B_FANCY_BORDER);
+	fBack->AddChild(rule);
+	fNotes.push_back(rule);
+	y += 2 + gap;
 	for (const MonitorRow& row : rows) {
 		if (row.device.IsEmpty())
 			continue;
@@ -1241,12 +1259,7 @@ DriveWidgetsWindow::_Build(const std::vector<MonitorRow>& rows)
 		fDevices.push_back(row.device);
 		y += size.height + gap;
 	}
-	BStringView* hint = new BStringView(BRect(gap, y, gap + size.width - 1, y + 16), "hint",
-		B_TRANSLATE("Drag a widget's lower-right handle to the desktop."));
-	hint->SetTruncation(B_TRUNCATE_END);
-	fBack->AddChild(hint);
-	fHint = hint;
-	ResizeTo(size.width + gap * 2 - 1, y + 16 + gap);
+	ResizeTo(size.width + gap * 2 - 1, y);
 }
 
 

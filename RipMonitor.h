@@ -119,7 +119,7 @@ private:
 			BView*				fBack;
 			std::vector<class MonitorWidget*>	fWidgets;
 			std::vector<BString>	fDevices;
-			BView*				fHint = NULL;
+			std::vector<BView*>	fNotes;			// the line of help and its separator
 			bool				fDismissed = false;
 };
 

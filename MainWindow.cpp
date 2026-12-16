@@ -6399,7 +6399,7 @@ MainWindow::_BuildMenus()
 			.AddItem(B_TRANSLATE("Rip monitor"), kMsgShowMonitor, 'M')
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Show in Deskbar"), kMsgDeskbar)
-			.AddItem(B_TRANSLATE("Desktop drive widgets" B_UTF8_ELLIPSIS), kMsgDriveWidgets)
+			.AddItem(B_TRANSLATE("Desktop drive replicants" B_UTF8_ELLIPSIS), kMsgDriveWidgets)
 		.End();
 
 	fPanels[0]->BuildQueriesMenu(menuBar);
