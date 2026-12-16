@@ -9,7 +9,7 @@ and a record of how each file was read.
 
 1. Insert an audio CD. CD Masher looks it up.
 2. Check the album details and cover.
-3. Check **Save lossless files**, **Save lossy files** or both, and choose a format for each.
+3. At the bottom of the window, tick the lossless format, the lossy format or both, and choose each one's format (and the lossy quality) from the menus beside the boxes.
 4. Click **Rip**. If a format has no folder yet, you're asked for one.
 
 > The setup assistant opens by itself the first time you run CD Masher, and is always under **App > Setup assistant**. It lists what needs setting up (tools, folders, attributes, indexes, verification, your drive's offset and where disc details come from), says what is recommended, and either applies it for you or opens the place where you can choose for yourself. Preferences changes take effect right away.
@@ -19,11 +19,13 @@ and a record of how each file was read.
 CD Masher shows the likeliest release first. When there are several, the arrows beside
 the details step through them, and the **Source** menu switches between them:
 
+The menu lists the sources best first:
+
 - **MusicBrainz:** releases, covers, composers and original years.
-- **gnudb:** a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb requires. Your address is sent only to gnudb.
-- **CD-Text:** titles stored on some discs. Works offline.
-- **Haiku:** the names Haiku itself shows for the disc.
 - **Discogs:** genre, label, catalog numbers and track titles, found by the disc's barcode or by the album's names. It needs a free token from your own Discogs account: in **Preferences > Lookup** choose **Get a token on Discogs**, sign in, choose **Generate new token**, and paste it into the token field. The token stays on your computer. Without one, Discogs is simply skipped. Discogs censors some titles, so MusicBrainz is usually better for names.
+- **gnudb:** a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb requires. Your address is sent only to gnudb.
+- **Haiku:** the names Haiku itself shows for the disc.
+- **CD-Text:** titles stored on some discs. Works offline. It is read only when you choose it from the Source menu, because some drives spend five to ten seconds over it, and the other drives on the same controller would wait.
 
 **Preferences > Lookup** has a checkbox for each source. A source that is turned off isn't asked and isn't in the Source menu.
 
@@ -56,11 +58,11 @@ original cover in the album folder** keeps the full picture beside the music.
 
 To change one track's title, artist or composer, double-click it. A small window stays
 open beside the main one, with **Previous** and **Next** (or Alt+[ and Alt+]) to step
-through the tracks. Click the check mark to include or skip a track.
+through the tracks; each track shows its own details as you go.
 
 ## Formats
 
-One lossless and one lossy format can be made from a single read of the disc.
+One lossless and one lossy format can be made from a single read of the disc. Choose them in the row at the bottom of the main window: a box and a format for the lossless files (FLAC or ALAC), a box and a format for the lossy files, and the lossy quality. Preferences > Ripping shows the same choices.
 
 ![Ripping preferences](screenshots/preferences-ripping.png)
 
@@ -107,7 +109,7 @@ If files already exist, you can replace them or skip them.
 
 ## Ripping
 
-Click **Rip**. The disc beside the format menus fills as it's read. Each file is
+Click **Rip**. The disc beside the status lines fills as it's read. Each file is
 encoded and then checked: it has to decode to the right length, and lossless files have
 to match the audio that was read. When the rip succeeds, a small window lists the saved
 files. Click it to open their folder.
@@ -116,23 +118,28 @@ files. Click it to open their folder.
 - **Stop:** ends the rip. Unfinished files are removed.
 - **Eject:** at the bottom left, or **Disc > Eject disc**.
 
+Each track's **Status** stays until the disc is taken out, so a redo of one or two tracks leaves the others' results in place, and the **Last rip** figures stay on a drive's tab until its next rip finishes.
+
 Hidden audio before track 1 is offered as track 0, and isn't saved if it's only
 silence.
 
-## The Deskbar item and the desktop replicant
+## The Rip monitor, the Deskbar item and the desktop widget
 
-Haiku can put small live views, called replicants, in the Deskbar and on the desktop. CD Masher offers two, both in the **App** menu:
+With several drives ripping, the **Rip monitor** shows all of them at once. Open it from **Window > Rip monitor** (Alt+M). Each drive has a disc that fills as it rips, with the percentage in its middle, the drive's nickname, the album, and the reading and encoding speeds. At the bottom, under a rule, are the totals: how many are ripping, the combined speed and how many tracks are done.
 
-- **Show in Deskbar** adds a small disc to the tray. It's grey with no disc, silver with one, and its rim fills in blue as a rip goes, then turns green when it's done or orange if something needs a look.
-- **Desktop replicant...** opens a window with a larger one that adds the album, artist and a progress bar. Drag the small handle at its lower right onto the desktop.
+![The Rip monitor](screenshots/rip-monitor-column.png)
 
-Click either to bring CD Masher forward (it's started if it isn't running). Right-click for **Rip**, **Eject**, and, on the desktop replicant, **Light text**, **Dark text** or **Panel background** (pick whichever reads best on your wallpaper), **Show or hide drag handle** and **Remove from desktop**. The Deskbar item has **Remove from Deskbar**.
+- **A mark on the disc** says where it stands: a check for done, an exclamation mark for done with problems, a question mark for not responding, an hourglass for waiting its turn behind another drive on its controller, an eject symbol for an open tray, a square for stopped, and two circular arrows while a track is being recovered.
+- **Hover a disc** for the drive, the album, the time left and how many tracks are done. **Click a drive** in the window to bring its tab forward.
+- **Right-click** for the layout (**Column**, or **Blocks** with the disc above its text), **Drive and album names** (turn it off for just the discs and their speeds) and **Colour of this drive's disc**: twelve colours, or **Other...** for the colour chooser. The colour is remembered for that drive model.
+
+The same view can sit on the desktop. **Window > Desktop replicant...** opens a window with it; drag the small handle at its lower right onto the desktop. Each widget remembers its own layout and look: right-click for **Show CD Masher**, the layout and names choices, **Light text**, **Dark text** or **Panel background** (pick whichever reads best on your wallpaper), **Show or hide drag handle** and **Remove from the desktop**. A widget shows its drives as empty once CD Masher is quit.
+
+**Window > Show in Deskbar** adds a small disc to the tray. It's grey with no disc, silver with one, and its rim fills in blue as a rip goes, then turns green when it's done or orange if something needs a look. Click it to bring CD Masher forward (it's started if it isn't running); right-click for **Rip**, **Eject** and **Remove from Deskbar**.
 
 ![The Deskbar item](screenshots/deskbar-item.png)
 
-![The desktop replicant](screenshots/replicant.png)
-
-The replicants load their code from the installed CD Masher, so they need it installed (not just run from a build folder).
+The Deskbar item and the widget load their code from the installed CD Masher, so they need it installed (not just run from a build folder).
 
 ## Rip when inserted
 
@@ -186,7 +193,11 @@ If a track matches neither AccurateRip nor CTDB, and CTDB knows the disc, CD Mas
 
 ### Several drives
 
-Each optical drive has its own tab, labelled with its nickname and the album in it (set nicknames in **Preferences > Drive**). The **Drives** menu lists them all and opens **Drive preferences**. Drives rip at the same time, though drives on one controller card may share its speed.
+Each optical drive has its own tab, labelled with the album in it and, while it rips, its progress. The tabs share the strip: each gets the room its label needs, and when they don't all fit only the longest are cut. A set's discs say which they are, such as "Spiders (disc 2)". Hover a tab for the drive's make and model and your nickname for it (set nicknames in **Preferences > Drive**). The **Drives** menu lists them all and opens **Drive preferences**.
+
+Drives rip at the same time. Haiku's AHCI driver can make drives on one controller card wait for each other, so how fast several rips go depends on your hardware. If a drive is struggling with a disc, reading below 0.3x for 45 seconds, a strip appears in its tab: **Stop and eject** stops the rip and ejects the disc so you can try it in another drive, and **Keep trying** hides the strip. When the tab isn't the one in front, or the window isn't, a notification says which drive is struggling, and clicking it brings that tab forward.
+
+Some drives never tell Haiku that a disc was taken out, so Haiku keeps listing it. When you look at a drive's tab, CD Masher asks the drive whether it still has a disc, and clears the tab if it doesn't.
 
 You can choose which tracks to rip with the check boxes. Click a track's box to rip only it; Command or Control click adds or removes one; Shift click selects a range. A grey check means the track comes along because you chose something around it. Right-click a track for **Only this track**, **All except this track**, **Select all tracks**, **Recover this track** and **Use another release's copy**.
 
@@ -194,7 +205,7 @@ You can choose which tracks to rip with the check boxes. Click a track's box to 
 
 When a track matches neither database, CD Masher says what happened rather than asking you to rip it again. A disc the databases don't know, read without trouble, is simply saved as a good copy. Otherwise:
 
-- If your drive gave the other tracks AccurateRip matches and only this one fails, **Recover this track** reads it again and again, with every drive that has the disc, combining what they read until the audio matches a database. Put the disc in more drives and run it again to add their reads. When three or more drives of different makes read every sector alike, the track is marked **Drives agree**, which is evidence of its own.
+- If your drive gave the other tracks AccurateRip matches and only this one fails, **Recover this track** reads it again and again, with every drive that has the disc, combining what they read until the audio matches a database. Put the disc in more drives and run it again to add their reads. When three or more drives of different makes read every sector alike, the track is marked **Drives agree**, which is evidence of its own, but only when no database knows other people's rips of that track. If CTDB has rips of it and none match, drives that agree are probably all misreading a damaged spot in the same way: the track isn't called verified, and ripping the whole disc in one go may repair it from CTDB's recovery data. Recover also tries CTDB's checksum of the whole track, which settles tracks AccurateRip has no matching entry for.
 - If it still doesn't match, the best copy is kept and its trouble spots are saved in a small record (Library > Tracks that didn't verify). A banner offers to try again when the disc comes back. Once a week CD Masher also looks the track up again from the saved sector checksums, without the disc, in case someone has since submitted a matching rip; this can be turned off in Preferences > Verification. Records older than a year, or beyond 200 MB, are offered for removal.
 - The report says how likely the doubtful sectors are to be heard: a click or gap, a faint tick, or unlikely to be audible.
 - **Use another release's copy** finds the same recording on another album you have ripped and verified (lossless first), and replaces the track with it after you confirm. The new file gets this album's tags and is marked Substituted. It may be a different master than the disc's own.
@@ -295,6 +306,7 @@ Other readable and settable properties include PreferredSource (musicbrainz, gnu
 - **Alt+R:** look up the album again
 - **Alt+E:** eject the disc
 - **Alt+1 to Alt+9:** go to the tab of the first nine drives (the **Drives** menu lists every drive, with its album)
+- **Alt+M:** the Rip monitor
 - **Alt+,:** Preferences
 - **Alt+Q:** quit
 
@@ -303,6 +315,8 @@ These use your Command key, which is Alt unless you've changed it.
 ## Troubleshooting
 
 - **No match:** try another source, or type the details in. Rip when inserted waits for you.
+- **A disc is in the drive but isn't mounted:** click **Mount**, or open the tray and close it again by hand. Some drives don't tell Haiku about a disc that was put in or taken out, and a fresh start of the tray makes it look again.
+- **A drive is very slow on one disc:** the strip in its tab offers to eject the disc for another drive. A disc that is slow in every drive wants cleaning, from the centre outwards.
 - **A tool is missing:** **App > Setup assistant** shows what's needed and can install it.
 - **A USB drive doesn't show the disc:** Haiku may not mount audio CDs over USB.
 - **MediaPlayer shows a black video area:** that's how Haiku shows files with an embedded cover. The files are fine.

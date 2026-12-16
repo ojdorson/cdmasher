@@ -20,6 +20,14 @@ Since beta 1:
 - **Another release's copy.** Replace a track that never verified with the same recording from another verified release in your library.
 - **ReplayGain.** Track and album gain and peak tags in every format, plus R128 tags for Opus.
 - **Glitch grading.** The report says how audible the doubtful sectors are likely to be.
+- **Rip monitor.** One window, or a desktop widget, with a disc for every drive that fills as it rips, a mark for its state (done, problems, not responding, waiting, tray open, stopped, recovering), speeds, and totals. Column or Blocks layout, names on or off, a colour for each drive, and a tooltip with the time left.
+- **Format row.** The lossless and lossy formats and the lossy quality are back in the main window, in one row.
+- **Tabs share the strip.** Each tab gets what its label needs, longer labels are cut only when they must, discs of a set are told apart, and a tooltip names the drive.
+- **A drive that struggles.** Reading below 0.3x for 45 seconds shows a strip offering to eject the disc for another drive, with a notification when you're looking elsewhere.
+- **CD-Text on request.** Some drives spend 5 to 10 seconds over it, and drives on one controller wait for each other, so it is read only when chosen from the Source menu. Sources are listed best first.
+- **Statuses stay.** A redo of some tracks leaves the others' status alone, and the last rip's figures stay on the tab until the next rip finishes.
+- **CTDB in Recover.** Recover also compares readings with CTDB's checksum of the whole track.
+- **Fixes.** The track window now saves edits and steps correctly; a track CTDB verified is no longer redone because AccurateRip disagreed; "Drives agree" doesn't verify a track CTDB has other rips of; simultaneous rips to one folder no longer remove each other's working files; ghost tabs clear when the drive says the disc is gone.
 - **Before the first rip**, a missing set of indexes or attributes is offered to you, so a
   rip is never left unsearchable by accident.
 

@@ -32,8 +32,12 @@ See the [user guide](docs/user-guide.md) and the
 - Adds the music indexes a drive is missing and re-indexes existing files
 - Checks every track against AccurateRip and the CUETools Database (CTDB), and can
   repair damaged tracks from CTDB's recovery data
-- A Deskbar item and a desktop replicant show the disc, the rip's progress and its
-  outcome, and click through to the app
+- Rips from several drives at once, each in its own tab, with a Rip monitor window
+  and desktop widget that show every drive's progress, speed and state
+- Recovers a damaged track by combining several drives' reads, and writes ReplayGain
+  tags
+- A Deskbar item shows the disc, the rip's progress and its outcome, and clicks through
+  to the app
 
 Rips are read straight from the drive. Careful reading adds error checking, and the
 AccurateRip and CTDB checks say whether a track is known to be accurate.
@@ -42,6 +46,10 @@ The Haiku file attributes it writes, and how it handles the `Audio:` / `Media:` 
 documented in the shared [attribute reference](https://github.com/ojdorson/haiku-music-attributes).
 
 ## Screenshots
+
+Several drives ripping at once, in the Rip monitor:
+
+![The Rip monitor](docs/screenshots/rip-monitor-column.png)
 
 Each format has its own folder:
 
