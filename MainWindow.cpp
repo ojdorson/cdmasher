@@ -454,8 +454,13 @@ ScanThread(void* data)
 
 		if (request->useDiscogs) {
 			matches = new std::vector<Album>;
+			std::vector<bigtime_t> lengths;
+			for (const Track& track : copy.info.tracks) {
+				if (track.number >= copy.firstTrack)
+					lengths.push_back(track.length);
+			}
 			result = LookUpDiscogs(named.artist, named.title, copy.barcode,
-				AccurateRipTrackCount(copy.offsets, copy.firstTrack), *matches);
+				AccurateRipTrackCount(copy.offsets, copy.firstTrack), lengths, *matches);
 			SendMatches(*request, kMsgOtherMatches, SOURCE_DISCOGS, result, matches);
 		}
 		TraceScan("discogs done");

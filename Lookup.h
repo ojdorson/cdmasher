@@ -33,7 +33,7 @@ status_t SearchByName(const BString& artist, const BString& title, int32 trackCo
 // Looks Discogs up by barcode, or else by artist and album, for releases with this
 // many tracks. Needs the token; B_NOT_ALLOWED without it. Details only, no disc ID.
 status_t LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
-	int32 trackCount, std::vector<Album>& matches);
+	int32 trackCount, const std::vector<bigtime_t>& lengths, std::vector<Album>& matches);
 
 // Fills in composers and ISRCs for one disc of a release.
 // Puts the releases in the order to offer them, for this disc's barcode (if it has one) and the

@@ -10,6 +10,7 @@
 #include <FindDirectory.h>
 #include <Message.h>
 #include <algorithm>
+#include <map>
 #include <functional>
 #include <string>
 #include <dirent.h>
@@ -602,6 +603,30 @@ Loose(const BString& text)
 }
 
 
+// An album's own name: without a parenthesis or bracket, and without what follows a dash, which
+// are often a promo's or an edition's notes.
+static BString
+SimpleTitle(const BString& title)
+{
+	BString result;
+	int32 depth = 0;
+	for (int32 i = 0; i < title.Length(); i++) {
+		const char c = title[i];
+		if (c == '(' || c == '[')
+			depth++;
+		else if (c == ')' || c == ']')
+			depth = std::max<int32>(0, depth - 1);
+		else if (depth == 0)
+			result << c;
+	}
+	const int32 dash = result.FindFirst(" - ");
+	if (dash >= 3)
+		result.Truncate(dash);
+	result.Trim();
+	return result;
+}
+
+
 static bool
 Similar(const BString& found, const BString& wanted)
 {
@@ -816,15 +841,57 @@ DiscogsDuration(const BMessage& entry)
 
 
 static bool
-ParseDiscogsRelease(const BMessage& release, int32 trackCount, Album& album)
+ParseDiscogsRelease(const BMessage& release, int32 trackCount,
+	const std::vector<bigtime_t>& lengths, Album& album)
 {
-	std::vector<BMessage> entries;
+	std::vector<BMessage> listed;
 	for (const BMessage& entry : Array(release, "tracklist")) {
 		if (IsDiscogsTrack(entry))
-			entries.push_back(entry);
+			listed.push_back(entry);
 	}
-	if ((int32)entries.size() != trackCount || trackCount == 0)
+	if (trackCount == 0)
 		return false;
+	// a set of discs lists them all together, with positions like "2-5" or "CD2-5": the disc in
+	// the drive is the group of the same size whose lengths come nearest
+	std::map<int32, std::vector<BMessage> > groups;
+	for (const BMessage& entry : listed) {
+		const BString position = Raw(entry, "position");
+		int32 disc = 1;
+		int32 digit = 0;
+		while (digit < position.Length() && !isdigit((unsigned char)position[digit]))
+			digit++;
+		if (digit < position.Length()) {
+			int32 end = digit;
+			while (end < position.Length() && isdigit((unsigned char)position[end]))
+				end++;
+			if (end < position.Length() && (position[end] == '-' || position[end] == '.')
+					&& end + 1 < position.Length() && isdigit((unsigned char)position[end + 1]))
+				disc = atoi(position.String() + digit);
+		}
+		groups[disc].push_back(entry);
+	}
+	std::vector<BMessage> entries;
+	int32 chosenDisc = 1;
+	double best = 1e18;
+	for (const auto& group : groups) {
+		if ((int32)group.second.size() != trackCount)
+			continue;
+		double distance = 0;
+		for (size_t i = 0; i < group.second.size() && i < lengths.size(); i++) {
+			const bigtime_t length = DiscogsDuration(group.second[i]);
+			if (length > 0 && lengths[i] > 0)
+				distance += fabs((double)(length - lengths[i]));
+		}
+		if (distance < best) {
+			best = distance;
+			entries = group.second;
+			chosenDisc = group.first;
+		}
+	}
+	if (entries.empty())
+		return false;
+	album.disc = chosenDisc;
+	album.discCount = groups.size();
 
 	album.title = Raw(release, "title");
 	album.artist = JoinedArtists(release);
@@ -896,7 +963,7 @@ TraceDiscogs(const char* format, ...)
 
 status_t
 LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
-	int32 trackCount, std::vector<Album>& matches)
+	int32 trackCount, const std::vector<bigtime_t>& lengths, std::vector<Album>& matches)
 {
 	{
 		if (!DiscogsReady())
@@ -958,6 +1025,15 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 			reached = search(BString("&q=") << Encoded(BString(artist) << " " << title))
 				|| reached;
 		}
+		// a promo's or a set's title carries more than the album's own name, and the artist may
+		// be known by another name there: the plain title, with and without the artist
+		BString simple = SimpleTitle(title);
+		if (ids.empty() && !simple.IsEmpty() && simple != title) {
+			reached = search(BString("&artist=") << Encoded(artist) << "&release_title="
+				<< Encoded(simple)) || reached;
+			if (ids.empty())
+				reached = search(BString("&release_title=") << Encoded(simple)) || reached;
+		}
 	}
 	if (getenv("CDMASHER_TRACE") != NULL) {
 		FILE* file = fopen("/tmp/cdm-trace.txt", "a");
@@ -985,7 +1061,7 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 			listed += IsDiscogsTrack(entry) ? 1 : 0;
 		TraceDiscogs("discogs: release %s \"%s\": %d tracks listed, disc has %d", id.String(),
 			Raw(release, "title").String(), (int)listed, (int)trackCount);
-		if (ParseDiscogsRelease(release, trackCount, album)) {
+		if (ParseDiscogsRelease(release, trackCount, lengths, album)) {
 			// a barcode match is the same product; a name match needs to look alike
 			if (barcode.IsEmpty() || album.barcode != barcode) {
 				if (!title.IsEmpty() && !Similar(album.title, title))
