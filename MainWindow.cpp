@@ -4578,12 +4578,21 @@ DiscPanel::_RebuildCovers()
 			fCoverLabels[entry.id] = entry.label;
 		}
 	}
-	// the largest first, whichever source it came from; the rest keep their order
+	// the largest first, whichever source it came from; the rest keep their order. A disc's front
+	// is square, so a tall or wide picture (a cassette's, a booklet page) comes after those
 	auto area = [&](const BString& id) {
 		int32 width, height;
 		return KnownCoverSize(id, width, height) ? (int64)width * height : (int64)0;
 	};
+	auto square = [&](const BString& id) {
+		int32 width, height;
+		if (!KnownCoverSize(id, width, height) || width <= 0)
+			return false;
+		return abs(width - height) * 100 <= std::max(width, height) * 8;
+	};
 	std::stable_sort(fCovers.begin(), fCovers.end(), [&](const BString& a, const BString& b) {
+		if (square(a) != square(b))
+			return square(a);
 		return area(a) > area(b);
 	});
 	std::vector<BString> unmeasured;
@@ -5236,6 +5245,17 @@ DiscPanel::_ChooseLayoutFolder(uint32 what, const char* label)
 	BMessenger target(this);
 	fLayoutPanel = new BFilePanel(B_OPEN_PANEL, &target, NULL, B_DIRECTORY_NODE, false,
 		&message);
+	// it starts at the library, or at home, rather than wherever it was last
+	entry_ref start;
+	BString where;
+	for (int32 format = 0; format < FORMAT_IMAGE && where.IsEmpty(); format++)
+		where = fSettings.formats[format].folder;
+	if (where.IsEmpty() || get_ref_for_path(where.String(), &start) != B_OK) {
+		BPath home;
+		find_directory(B_USER_DIRECTORY, &home);
+		get_ref_for_path(home.Path(), &start);
+	}
+	fLayoutPanel->SetPanelDirectory(&start);
 	fLayoutPanel->SetButtonLabel(B_DEFAULT_BUTTON, label);
 	fLayoutPanel->Show();
 }
