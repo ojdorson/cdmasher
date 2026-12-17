@@ -413,11 +413,9 @@ Settled(const std::vector<Candidate>& list)
 // Whether the readings so far already agree on every sector and add up to what a database
 // has for the track.
 bool
-MatchesSoFar(Pool& pool, int64 skip, int32 frameCount, const Place& place,
+AlignedMatches(const AlignedPool& aligned, int32 frameCount, const Place& place,
 	const std::set<uint32>& targets, const std::set<uint32>& crcTargets)
 {
-	AlignedPool aligned;
-	BuildAligned(pool, (int32)skip, frameCount, aligned);
 	const std::vector<const AlignedPool*> pools(1, &aligned);
 	std::vector<uint8> audio((size_t)frameCount * kBlock, 0);
 	std::vector<Candidate> list;
@@ -433,6 +431,16 @@ MatchesSoFar(Pool& pool, int64 skip, int32 frameCount, const Place& place,
 	}
 	return targets.count(v1) != 0 || targets.count(v2) != 0
 		|| (!crcTargets.empty() && crcTargets.count(Crc32Of(audio.data(), audio.size())) != 0);
+}
+
+
+bool
+MatchesSoFar(Pool& pool, int64 skip, int32 frameCount, const Place& place,
+	const std::set<uint32>& targets, const std::set<uint32>& crcTargets)
+{
+	AlignedPool aligned;
+	BuildAligned(pool, (int32)skip, frameCount, aligned);
+	return AlignedMatches(aligned, frameCount, place, targets, crcTargets);
 }
 
 
@@ -655,7 +663,20 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 		BuildAligned(pool, (int32)skip, frameCount, own);
 		pools.assign(1, &own);
 		result.misaligned = 0;
+		// a drive whose readings alone agree with a database is believed: the votes of other
+		// drives, which may all misread a spot in the same way, can't outweigh it
+		const AlignedPool* sole = NULL;
+		if (canSearch) {
+			if (AlignedMatches(own, frameCount, place, targets, crcTargets))
+				sole = &own;
+			for (size_t k = 0; sole == NULL && k < others.size(); k++) {
+				if (AlignedMatches(others[k], frameCount, place, targets, crcTargets))
+					sole = &others[k];
+			}
+		}
 		for (const AlignedPool& other : others) {
+			if (sole != NULL)
+				break;
 			// drives with the right offsets agree on nearly every sector; one that doesn't is
 			// shifted, and its readings would only muddy the vote
 			int64 shared = 0, same = 0;
@@ -672,6 +693,10 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 				result.misaligned++;
 			else
 				pools.push_back(&other);
+		}
+		if (sole != NULL) {
+			pools.assign(1, sole);
+			result.misaligned = 0;
 		}
 		result.drives = pools.size();
 
