@@ -11,6 +11,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <map>
+#include <string>
 #include <vector>
 
 
@@ -81,10 +83,48 @@ HoldsAudio(const char* folder)
 }
 
 
+// An album folder holds audio files that belong together: no folder below it holds audio too
+// (an artist's folder with loose tracks and albums in it is not one), and the files that name
+// an album mostly name the same.
+bool
+IsAlbumFolder(const char* folder)
+{
+	if (!HoldsAudio(folder))
+		return false;
+	BDirectory directory(folder);
+	BEntry entry;
+	std::map<std::string, int32> albums;
+	int32 named = 0;
+	while (directory.GetNextEntry(&entry, false) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK)
+			continue;
+		if (entry.IsDirectory()) {
+			BPath path(&entry);
+			if (HoldsAudio(path.Path()))
+				return false;
+		} else if (entry.IsFile() && IsAudioName(name)) {
+			BNode node(&entry);
+			BString album;
+			if (node.ReadAttrString("Audio:Album", &album) == B_OK && !album.IsEmpty()) {
+				albums[album.String()]++;
+				named++;
+			}
+		}
+	}
+	if (named < 2)
+		return true;
+	int32 most = 0;
+	for (const auto& entry : albums)
+		most = std::max(most, entry.second);
+	return most * 5 >= named * 4;
+}
+
+
 void
 FindAudioFolders(const char* folder, BStringList& folders)
 {
-	if (HoldsAudio(folder))
+	if (IsAlbumFolder(folder))
 		folders.Add(folder);
 
 	BDirectory directory(folder);
@@ -96,6 +136,10 @@ FindAudioFolders(const char* folder, BStringList& folders)
 	while (directory.GetNextEntry(&entry, false) == B_OK) {
 		struct stat st;
 		if (entry.GetStat(&st) != B_OK || !S_ISDIR(st.st_mode) || st.st_dev != here.st_dev)
+			continue;
+		// hidden folders and the Trash aren't the library
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) != B_OK || name[0] == '.' || strcasecmp(name, "Trash") == 0)
 			continue;
 		BPath path(&entry);
 		FindAudioFolders(path.Path(), folders);
@@ -128,7 +172,7 @@ HasMusicColumns(const BMessage& layout)
 status_t
 ApplyLayout(const char* folder, const BMessage& layout)
 {
-	if (!HoldsAudio(folder))
+	if (!IsAlbumFolder(folder))
 		return B_NOT_ALLOWED;
 	BNode node(folder);
 	if (node.InitCheck() != B_OK)

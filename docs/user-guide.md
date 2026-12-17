@@ -289,7 +289,7 @@ That's the job of **Pantry**, CD Masher's companion for managing the library
 
 Arrange one album folder the way you like, close it, and copy its layout in
 **Preferences > Library**. New album folders get it, and **Library > Apply music column
-layout** gives it to existing ones. Only folders that hold audio files are changed.
+layout** gives it to existing ones. Only album folders are changed: folders of audio files that belong together. An artist's folder, or one of loose tracks from different albums, is left alone.
 
 ## Scripting (for developers)
 

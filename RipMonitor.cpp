@@ -952,8 +952,14 @@ public:
 					pick.AddString("device", fRows[index].device);
 					fTarget.SendMessage(&pick);
 				}
-			} else
-				_Action("show");
+			} else {
+				// on the desktop a click takes you to that drive's tab, or just to the app
+				int32 index = MonitorRowAt(fRows.size(), (MonitorLayout)fLayout, fNames, where);
+				if (index >= 0)
+					_Pick(fRows[index].device);
+				else
+					_Action("show");
+			}
 			return;
 		}
 		BPopUpMenu* menu = new BPopUpMenu("monitor", false, false);
@@ -1104,6 +1110,21 @@ private:
 		BMessage message(kMsgMonitorWidgetRegister);
 		app.SendMessage(&message, BMessenger(this), 200000);
 		fHeard = system_time();
+	}
+
+	// brings CD Masher forward at the tab of a drive, starting it first if it isn't running
+	void _Pick(const BString& device)
+	{
+		BMessenger app(kSignature);
+		if (!app.IsValid()) {
+			const char* arguments[] = { "--show-drive", device.String() };
+			be_roster->Launch(kSignature, 2, arguments);
+			return;
+		}
+		BMessage pick(kMsgMonitorPick);
+		pick.AddString("device", device);
+		app.SendMessage(&pick);
+		be_roster->ActivateApp(app.Team());
 	}
 
 	void _Action(const char* action)

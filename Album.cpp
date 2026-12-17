@@ -14,6 +14,8 @@ BString
 Album::MatchDescription() const
 {
 	BString text;
+	if (guess)
+		text = "Possible match (disc length only)";
 	const BString* parts[] = { &country, &releaseDate, &label, &catalog, &barcode };
 	for (const BString* part : parts) {
 		if (part->IsEmpty())

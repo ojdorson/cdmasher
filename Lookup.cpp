@@ -14,7 +14,9 @@
 #include <string>
 #include <dirent.h>
 #include <stdarg.h>
+#include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -305,6 +307,91 @@ FindMedium(const std::vector<BMessage>& media, const Disc& disc, BMessage& found
 }
 
 
+// One release as an album for this disc. A release the user chose is believed; one found by a
+// fuzzy lookup for a disc with very few tracks has to agree in length, and is still a guess.
+static bool
+AlbumFromRelease(const BMessage& release, const Disc& disc, bool chosen, Album& album)
+{
+	std::vector<BMessage> media = Array(release, "media");
+	BMessage medium;
+	if (!FindMedium(media, disc, medium))
+		return false;
+	std::vector<BMessage> tracks = Array(medium, "tracks");
+	if (tracks.size() != ListedTracks(disc))
+		return false;
+
+	bool exact = false;
+	for (const BMessage& entry : Array(medium, "discs"))
+		exact = exact || String(entry, "id") == disc.id;
+	bool guess = false;
+	if (!exact && !chosen && disc.info.tracks.size() <= 3) {
+		// a close layout isn't enough for a disc with so few tracks: each track has to be about
+		// as long as this disc's
+		const size_t first = disc.info.tracks.size() - tracks.size();
+		for (size_t i = 0; i < tracks.size(); i++) {
+			double length = 0;
+			if (tracks[i].FindDouble("length", &length) == B_OK && length > 0
+					&& fabs(length - disc.info.tracks[first + i].length / 1000.0) > 3000)
+				return false;
+		}
+		guess = true;
+	}
+
+	album = disc.info;
+	album.guess = guess;
+	album.releaseID = String(release, "id");
+	album.title = String(release, "title");
+	album.artist = ArtistCredit(release, &album.artistID);
+	album.releaseDate = String(release, "date");
+	album.country = String(release, "country");
+	album.barcode = String(release, "barcode");
+	album.official = String(release, "status") == "Official";
+	album.exactDisc = false;
+	for (const BMessage& entry : Array(medium, "discs"))
+		album.exactDisc = album.exactDisc || String(entry, "id") == disc.id;
+
+	BMessage group = Object(release, "release-group");
+	album.releaseGroupID = String(group, "id");
+	BString first = String(group, "first-release-date");
+	if (first.Length() >= 4)
+		first.CopyInto(album.year, 0, 4);
+
+	std::vector<BMessage> labels = Array(release, "label-info");
+	if (!labels.empty()) {
+		album.label = String(Object(labels[0], "label"), "name");
+		album.catalog = String(labels[0], "catalog-number");
+	}
+
+	Object(release, "cover-art-archive").FindBool("front", &album.hasCover);
+
+	double position = 1;
+	medium.FindDouble("position", &position);
+	album.disc = (int32)position;
+	album.discCount = media.size();
+	album.compilation = album.artist == "Various Artists";
+
+	const size_t unlisted = album.tracks.size() - tracks.size();
+	auto fill = [&](Track& track, const BMessage& entry) {
+		track.title = String(entry, "title");
+		track.artist = ArtistCredit(entry, &track.artistID);
+		track.trackID = String(entry, "id");
+		track.recordingID = String(Object(entry, "recording"), "id");
+		if (track.artist.IsEmpty())
+			track.artist = album.artist;
+	};
+	for (size_t i = 0; i < tracks.size(); i++)
+		fill(album.tracks[unlisted + i], tracks[i]);
+	if (unlisted > 0) {
+		BMessage pregap = Object(medium, "pregap");
+		if (!String(pregap, "title").IsEmpty())
+			fill(album.tracks[0], pregap);
+		else
+			album.tracks[0].artist = album.artist;
+	}
+	return true;
+}
+
+
 void
 RankByDisc(std::vector<Album>& releases, const BString& barcode)
 {
@@ -334,68 +421,29 @@ LookUpReleases(const Disc& disc, std::vector<Album>& releases)
 		return status;
 
 	for (const BMessage& release : Array(reply, "releases")) {
-		std::vector<BMessage> media = Array(release, "media");
-		BMessage medium;
-		if (!FindMedium(media, disc, medium))
-			continue;
-		std::vector<BMessage> tracks = Array(medium, "tracks");
-		if (tracks.size() != ListedTracks(disc))
-			continue;
-
-		Album album = disc.info;
-		album.releaseID = String(release, "id");
-		album.title = String(release, "title");
-		album.artist = ArtistCredit(release, &album.artistID);
-		album.releaseDate = String(release, "date");
-		album.country = String(release, "country");
-		album.barcode = String(release, "barcode");
-		album.official = String(release, "status") == "Official";
-		album.exactDisc = false;
-		for (const BMessage& entry : Array(medium, "discs"))
-			album.exactDisc = album.exactDisc || String(entry, "id") == disc.id;
-
-		BMessage group = Object(release, "release-group");
-		album.releaseGroupID = String(group, "id");
-		BString first = String(group, "first-release-date");
-		if (first.Length() >= 4)
-			first.CopyInto(album.year, 0, 4);
-
-		std::vector<BMessage> labels = Array(release, "label-info");
-		if (!labels.empty()) {
-			album.label = String(Object(labels[0], "label"), "name");
-			album.catalog = String(labels[0], "catalog-number");
-		}
-
-		Object(release, "cover-art-archive").FindBool("front", &album.hasCover);
-
-		double position = 1;
-		medium.FindDouble("position", &position);
-		album.disc = (int32)position;
-		album.discCount = media.size();
-		album.compilation = album.artist == "Various Artists";
-
-		const size_t unlisted = album.tracks.size() - tracks.size();
-		auto fill = [&](Track& track, const BMessage& entry) {
-			track.title = String(entry, "title");
-			track.artist = ArtistCredit(entry, &track.artistID);
-			track.trackID = String(entry, "id");
-			track.recordingID = String(Object(entry, "recording"), "id");
-			if (track.artist.IsEmpty())
-				track.artist = album.artist;
-		};
-		for (size_t i = 0; i < tracks.size(); i++)
-			fill(album.tracks[unlisted + i], tracks[i]);
-		if (unlisted > 0) {
-			BMessage pregap = Object(medium, "pregap");
-			if (!String(pregap, "title").IsEmpty())
-				fill(album.tracks[0], pregap);
-			else
-				album.tracks[0].artist = album.artist;
-		}
-		releases.push_back(album);
+		Album album;
+		if (AlbumFromRelease(release, disc, false, album))
+			releases.push_back(album);
 	}
 	RankByDisc(releases, disc.barcode);
 	return releases.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+status_t
+LookUpReleaseByID(const Disc& disc, const BString& releaseID, Album& album)
+{
+	BString url("https://musicbrainz.org/ws/2/release/");
+	url << releaseID << "?fmt=json&inc=artist-credits+recordings+labels+release-groups+discids";
+	BString body;
+	status_t status = Fetch(url, NULL, body);
+	if (status != B_OK)
+		return status;
+	BMessage release;
+	status = BPrivate::BJson::Parse(body, release);
+	if (status != B_OK)
+		return status;
+	return AlbumFromRelease(release, disc, true, album) ? B_OK : B_ENTRY_NOT_FOUND;
 }
 
 
@@ -956,4 +1004,140 @@ FindReleasesOfRecording(const BString& recordingID, std::vector<BString>& releas
 			releases.push_back(title);
 	}
 	return B_OK;
+}
+
+
+bool
+CoverPixelSize(const BString& path, int32& width, int32& height)
+{
+	FILE* file = fopen(path.String(), "rb");
+	if (file == NULL)
+		return false;
+	unsigned char head[24];
+	const size_t got = fread(head, 1, sizeof(head), file);
+	bool ok = false;
+	if (got == sizeof(head) && memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0) {
+		width = (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+		height = (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23];
+		ok = true;
+	} else if (got >= 4 && head[0] == 0xFF && head[1] == 0xD8) {
+		// the segments one after another, until the one that says how big the picture is
+		fseek(file, 2, SEEK_SET);
+		for (int guard = 0; guard < 512 && !ok; guard++) {
+			int byte = fgetc(file);
+			if (byte == EOF)
+				break;
+			if (byte != 0xFF)
+				continue;
+			int marker;
+			do {
+				marker = fgetc(file);
+			} while (marker == 0xFF);
+			if (marker == EOF)
+				break;
+			if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01)
+				continue;
+			unsigned char size[2];
+			if (fread(size, 1, 2, file) != 2)
+				break;
+			const int length = (size[0] << 8) | size[1];
+			if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8
+					&& marker != 0xCC) {
+				unsigned char data[5];
+				if (fread(data, 1, 5, file) != 5)
+					break;
+				height = (data[1] << 8) | data[2];
+				width = (data[3] << 8) | data[4];
+				ok = true;
+			} else if (length < 2 || fseek(file, length - 2, SEEK_CUR) != 0)
+				break;
+		}
+	}
+	fclose(file);
+	return ok && width > 0 && height > 0;
+}
+
+
+// One line in a quoted Lucene search, without the characters that would end it.
+static BString
+Quoted(const BString& text)
+{
+	BString clean(text);
+	clean.RemoveAll("\"");
+	clean.ReplaceAll("\\", " ");
+	clean.Trim();
+	return clean;
+}
+
+
+status_t
+SearchByName(const BString& artist, const BString& title, int32 trackCount,
+	bigtime_t discLength, std::vector<NameHit>& hits)
+{
+	hits.clear();
+	const BString name = Quoted(artist), words = Quoted(title);
+	if (name.IsEmpty() && words.IsEmpty())
+		return B_BAD_VALUE;
+	// a disc of a few tracks is found by its length, so the recordings are searched: they say
+	// how long each is. Longer discs are found as releases, by their track count.
+	const bool byRecording = trackCount > 0 && trackCount <= 3;
+	BString query;
+	if (!words.IsEmpty())
+		query << (byRecording ? "recording" : "release") << ":\"" << words << "\"";
+	if (!name.IsEmpty())
+		query << (query.IsEmpty() ? "" : " AND ") << "artist:\"" << name << "\"";
+	BString url("https://musicbrainz.org/ws/2/");
+	url << (byRecording ? "recording" : "release") << "/?query=" << Encoded(query)
+		<< "&fmt=json&limit=40";
+	BString body;
+	status_t status = Fetch(url, NULL, body);
+	if (status != B_OK)
+		return status;
+	BMessage reply;
+	status = BPrivate::BJson::Parse(body, reply);
+	if (status != B_OK)
+		return status;
+
+	auto addRelease = [&](const BMessage& release, const BString& artistName, double length) {
+		NameHit hit;
+		hit.releaseID = String(release, "id");
+		hit.title = String(release, "title");
+		hit.artist = artistName;
+		hit.date = String(release, "date");
+		hit.country = String(release, "country");
+		double count = 0;
+		for (const BMessage& medium : Array(release, "media")) {
+			double tracks = 0;
+			medium.FindDouble("track-count", &tracks);
+			count += tracks;
+		}
+		hit.tracks = (int32)count;
+		hit.length = (bigtime_t)(length * 1000);
+		hit.fits = length > 0 && discLength > 0
+			&& fabs(length * 1000.0 - (double)discLength) <= 3000000.0;
+		hit.sameCount = trackCount > 0 && hit.tracks == trackCount;
+		if (!hit.releaseID.IsEmpty())
+			hits.push_back(hit);
+	};
+	if (byRecording) {
+		for (const BMessage& recording : Array(reply, "recordings")) {
+			double length = 0;
+			recording.FindDouble("length", &length);
+			const BString who = ArtistCredit(recording);
+			for (const BMessage& release : Array(recording, "releases"))
+				addRelease(release, who, length);
+		}
+	} else {
+		for (const BMessage& release : Array(reply, "releases"))
+			addRelease(release, ArtistCredit(release), 0);
+	}
+	// those that fit this disc first, then the same track count, then the earliest
+	std::stable_sort(hits.begin(), hits.end(), [](const NameHit& a, const NameHit& b) {
+		if (a.fits != b.fits)
+			return a.fits;
+		if (a.sameCount != b.sameCount)
+			return a.sameCount;
+		return a.date < b.date;
+	});
+	return hits.empty() ? B_ENTRY_NOT_FOUND : B_OK;
 }

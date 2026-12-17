@@ -247,6 +247,9 @@ LookUpGnudb(const Disc& disc, const BString& email, std::vector<Album>& matches)
 		album.releaseID = "";
 		album.hasCover = false;
 		if (ParseXmcd(entry, disc.firstTrack, album)) {
+			// the ID of a disc with one or two tracks is little but its length in seconds, which
+			// many discs share
+			album.guess = disc.info.tracks.size() <= 2;
 			album.label = BString("gnudb: ") << category;
 			matches.push_back(album);
 		}

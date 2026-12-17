@@ -36,6 +36,7 @@ public:
 			void				SetCanCloseTray(const BString& drive, bool can);
 
 			BString				ChosenRelease(const BString& discID) const;
+			const BMessage&		ChosenReleases() const { return fReleases; }
 			void				SetChosenRelease(const BString& discID,
 									const BString& releaseID);
 

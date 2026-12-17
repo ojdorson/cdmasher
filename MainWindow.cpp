@@ -1,4 +1,7 @@
 #include "MainWindow.h"
+
+#include "LibraryCheck.h"
+#include "NameSearch.h"
 #include "TrackSelection.h"
 #include "Substitute.h"
 #include "UnverifiedTracks.h"
@@ -98,6 +101,13 @@ enum {
 	kMsgCoverReady = 'cvrR',
 	kMsgCredits = 'crdt',
 	kMsgCoverCandidates = 'cvCd',
+	kMsgCoverMeasured = 'cvMs',
+	kMsgSearchByName = 'srNm',
+	kMsgLibraryChecked = 'lbCk',
+	kMsgLayoutFound = 'lyFd',
+	kMsgLayoutApplied = 'lyAd',
+	kMsgLibraryAnswer = 'lbAn',
+	kMsgReleaseLoaded = 'rlLd',
 	kMsgLibrary = 'lbry',
 	kMsgOpenPantry = 'opPn',
 	kMsgPreferences = 'stup',
@@ -336,6 +346,7 @@ struct ScanRequest {
 	bool		useCDText = true;
 	bool		useDiscogs = false;	// on, and the token is set
 	bool		mount = false;		// mount discs that nobody has mounted: only as the app opens
+	BMessage	releases;			// the release chosen for each disc, by disc ID
 };
 
 
@@ -420,6 +431,19 @@ ScanThread(void* data)
 		status_t result = request->useMusicBrainz ? LookUpReleases(copy, *matches)
 			: B_ENTRY_NOT_FOUND;
 		TraceScan("musicbrainz done");
+		// a release chosen by hand is found again, even when MusicBrainz doesn't list this disc
+		BString remembered;
+		if (request->useMusicBrainz && request->releases.FindString(copy.id.String(),
+				&remembered) == B_OK && !remembered.IsEmpty()) {
+			bool listed = false;
+			for (const Album& album : *matches)
+				listed = listed || album.releaseID == remembered;
+			Album chosen;
+			if (!listed && LookUpReleaseByID(copy, remembered, chosen) == B_OK) {
+				matches->insert(matches->begin(), chosen);
+				result = B_OK;
+			}
+		}
 		copy.barcode = barcodeFuture.get();
 		RankByDisc(*matches, copy.barcode);
 		// Discogs is searched by barcode and by names, so it borrows the best name found
@@ -482,6 +506,147 @@ CoverThread(void* data)
 	message.AddString("release", request->releaseID);
 	message.AddString("path", status == B_OK ? path.String() : "");
 	request->target.SendMessage(&message);
+	delete request;
+	return 0;
+}
+
+
+// How big each picture on offer is, measured once: the largest is usually the best quality.
+static BLocker sCoverSizeLock("cover sizes");
+static std::map<std::string, std::pair<int32, int32> > sCoverSizes;
+
+
+static bool
+KnownCoverSize(const BString& id, int32& width, int32& height)
+{
+	BAutolock lock(sCoverSizeLock);
+	const auto found = sCoverSizes.find(id.String());
+	if (found == sCoverSizes.end())
+		return false;
+	width = found->second.first;
+	height = found->second.second;
+	return true;
+}
+
+
+// Looking through a drive's folders for albums can take a while, so it is done off the window's
+// thread, and so is giving them the layout.
+struct LayoutRequest {
+	BMessenger				target;
+	BString					folder;
+	std::vector<BString>	folders;	// for applying
+	BMessage				layout;
+	bool					apply;
+};
+
+
+static int32
+LayoutThread(void* data)
+{
+	LayoutRequest* request = static_cast<LayoutRequest*>(data);
+	if (!request->apply) {
+		BStringList folders;
+		FindAudioFolders(request->folder.String(), folders);
+		BMessage found(kMsgLayoutFound);
+		int32 custom = 0;
+		for (int32 i = 0; i < folders.CountStrings(); i++) {
+			found.AddString("folder", folders.StringAt(i));
+			custom += HasLayout(folders.StringAt(i)) ? 1 : 0;
+		}
+		found.AddInt32("custom", custom);
+		request->target.SendMessage(&found);
+	} else {
+		int32 failed = 0;
+		for (const BString& folder : request->folders)
+			failed += ApplyLayout(folder.String(), request->layout) != B_OK ? 1 : 0;
+		BMessage done(kMsgLayoutApplied);
+		done.AddInt32("failed", failed);
+		done.AddInt32("count", request->folders.size());
+		request->target.SendMessage(&done);
+	}
+	delete request;
+	return 0;
+}
+
+
+struct LibraryRequest {
+	BMessenger				target;
+	int32					generation;
+	BString					key;
+	BString					discID;
+	std::vector<BString>	folders;
+};
+
+
+static int32
+LibraryThread(void* data)
+{
+	LibraryRequest* request = static_cast<LibraryRequest*>(data);
+	const LibraryReport report = CheckLibrary(request->discID, request->folders);
+	BMessage done(kMsgLibraryChecked);
+	done.AddInt32("generation", request->generation);
+	done.AddString("key", request->key);
+	for (int32 track : report.tracks)
+		done.AddInt32("track", track);
+	for (int32 track : report.verified)
+		done.AddInt32("verified", track);
+	BString formats;
+	for (const BString& format : report.formats)
+		formats << (formats.IsEmpty() ? "" : ", ") << format;
+	done.AddString("formats", formats);
+	done.AddString("folder", report.folder);
+	request->target.SendMessage(&done);
+	delete request;
+	return 0;
+}
+
+
+struct ReleaseRequest {
+	BMessenger	target;
+	int32		generation;
+	Disc		disc;
+	BString		release;
+};
+
+
+static int32
+ReleaseThread(void* data)
+{
+	ReleaseRequest* request = static_cast<ReleaseRequest*>(data);
+	Album* album = new Album;
+	status_t status = LookUpReleaseByID(request->disc, request->release, *album);
+	BMessage done(kMsgReleaseLoaded);
+	done.AddInt32("generation", request->generation);
+	done.AddInt32("status", status);
+	done.AddPointer("album", album);
+	request->target.SendMessage(&done);
+	delete request;
+	return 0;
+}
+
+
+struct CoverProbe {
+	BMessenger			target;
+	int32				generation;
+	std::vector<BString>	ids;
+};
+
+
+static int32
+CoverProbeThread(void* data)
+{
+	CoverProbe* request = static_cast<CoverProbe*>(data);
+	for (const BString& id : request->ids) {
+		BString path;
+		int32 width = 0, height = 0;
+		if (FetchCover(id, path) == B_OK)
+			CoverPixelSize(path, width, height);
+		BAutolock lock(sCoverSizeLock);
+		sCoverSizes[id.String()] = { width, height };
+	}
+	BMessage done(kMsgCoverMeasured);
+	done.AddInt32("generation", request->generation);
+	request->target.SendMessage(&done);
 	delete request;
 	return 0;
 }
@@ -1467,6 +1632,7 @@ DiscPanel::MessageReceived(BMessage* message)
 						_ShowStats();
 					}
 					fDisc = *disc;
+					fDiscDevice = dev_for_path(fDisc.mountPoint.String());
 					fDriveName = fDisc.driveName;
 					_SendPreferences();
 					// a drive that's already turning reads without stalling early on
@@ -1474,6 +1640,14 @@ DiscPanel::MessageReceived(BMessage* message)
 					for (std::vector<Album>& source : fSources)
 						source.clear();
 					fSources[SOURCE_DISC].assign(1, fDisc.info);
+					// Haiku's names for a disc of one or two tracks come from an ID that is little
+					// but its length, so they are only a guess
+					{
+						bool named = false;
+						for (const Track& track : fDisc.info.tracks)
+							named = named || !track.title.IsEmpty();
+						fSources[SOURCE_DISC][0].guess = named && fDisc.info.tracks.size() <= 2;
+					}
 					fSource = SOURCE_DISC;
 					fSourcePicked = false;
 					fMatches = fSources[SOURCE_DISC];
@@ -1634,6 +1808,202 @@ DiscPanel::MessageReceived(BMessage* message)
 			if (fRipThread < 0) {
 				fRipAfterFolder = false;
 				_ChooseFolder(message->GetInt32("format", 0));
+			}
+			break;
+
+		case kMsgLayoutFound:
+		{
+			std::vector<BString> folders;
+			BString folder;
+			for (int32 i = 0; message->FindString("folder", i, &folder) == B_OK; i++)
+				folders.push_back(folder);
+			if (folders.empty()) {
+				fStatus->SetText("");
+				(new BAlert("layout", B_TRANSLATE("No album folders there."),
+					B_TRANSLATE("OK")))->Go(NULL);
+				break;
+			}
+			BString text;
+			text.SetToFormat(B_TRANSLATE("Album folders: %d.\nThose that already have a "
+				"layout, which will be replaced: %d.\n\nFolders that aren't albums aren't "
+				"changed. Close their Tracker windows first, or Tracker will save the old "
+				"layout again."), (int)folders.size(), (int)message->GetInt32("custom", 0));
+			BAlert* alert = new BAlert("layout", text, B_TRANSLATE("Cancel"),
+				B_TRANSLATE("Apply"));
+			alert->SetShortcut(0, B_ESCAPE);
+			fStatus->SetText("");
+			if (alert->Go() != 1)
+				break;
+			fStatus->SetText(B_TRANSLATE("Giving the album folders their layout" B_UTF8_ELLIPSIS));
+			StartThread(LayoutThread, "apply layout", new LayoutRequest{ BMessenger(this), "",
+				folders, fSettings.layout, true });
+			break;
+		}
+
+		case kMsgLayoutApplied:
+		{
+			const int32 count = message->GetInt32("count", 0);
+			const int32 failed = message->GetInt32("failed", 0);
+			BString text;
+			text.SetToFormat(B_TRANSLATE("Layouts set: %d, failed: %d."), (int)(count - failed),
+				(int)failed);
+			fStatus->SetText(text);
+			break;
+		}
+
+		case kMsgLibraryChecked:
+			if (message->GetString("key", "") == fLibraryKey
+					&& message->GetInt32("generation", 0) == fScanGeneration && fRipThread < 0
+					&& !fRipDone) {
+				int32 found = 0, verified = 0, total = 0, number;
+				fLibraryHave.clear();
+				fLibraryGood.clear();
+				for (int32 i = 0; message->FindInt32("track", i, &number) == B_OK; i++)
+					fLibraryHave.insert(number);
+				found = fLibraryHave.size();
+				for (int32 i = 0; message->FindInt32("verified", i, &number) == B_OK; i++)
+					fLibraryGood.insert(number);
+				verified = fLibraryGood.size();
+				for (const Track& track : fAlbum.tracks)
+					total += track.number >= fDisc.firstTrack ? 1 : 0;
+				const bool allVerified = found > 0 && verified >= total && total > 0;
+				if (found > 0) {
+					// the formats found, and any the main window has ticked that aren't there yet
+					const BString extensions = BString(",") << message->GetString("formats", "")
+						<< ",";
+					BString present, missing;
+					auto note = [](BString& list, const char* name) {
+						if (list.FindFirst(name) < 0)
+							list << (list.IsEmpty() ? "" : ", ") << name;
+					};
+					const char* kKnown[][2] = { { "m4a", "ALAC or AAC" }, { "mp3", "MP3" },
+						{ "flac", "FLAC" }, { "ogg", "Ogg Vorbis" }, { "opus", "Opus" },
+						{ "wav", "WAV" }, { "aiff", "AIFF" } };
+					for (const auto& known : kKnown) {
+						if (extensions.FindFirst(BString(",") << known[0] << ",") >= 0)
+							note(present, known[1]);
+					}
+					for (int32 row = 0; row < 2; row++) {
+						if (fEnabled[row]->Value() != B_CONTROL_ON)
+							continue;
+						const Format format = _RowFormat(row);
+						if (extensions.FindFirst(BString(",") << Extension(format) << ",") < 0)
+							note(missing, FormatName(format));
+					}
+					// a disc that is all there and verified, in every format ticked, needs no rip
+					fLibraryVerified = allVerified && missing.IsEmpty();
+					BString head;
+					if (fLibraryVerified)
+						head = B_TRANSLATE("Already in your library, and verified.");
+					else if (allVerified) {
+						head.SetToFormat(B_TRANSLATE("In your library and verified, but not yet "
+							"as %s."), missing.String());
+					} else {
+						head.SetToFormat(B_TRANSLATE("Already in your library: %d of %d tracks, "
+							"%d verified."), (int)found, (int)total, (int)verified);
+						if (!missing.IsEmpty())
+							head << " " << BString(B_TRANSLATE("Not yet as ")) << missing << ".";
+					}
+					BString sub(present);
+					const BString folder = message->GetString("folder", "");
+					if (!folder.IsEmpty())
+						sub << (sub.IsEmpty() ? "" : "  \xC2\xB7  ") << folder;
+					fLibraryFolder = folder;
+					fLibraryNotice = true;
+					// what is missing, or didn't verify, can be ripped on its own
+					const int32 gaps = _LibraryGaps();
+					fLibraryGaps = gaps > 0 && !fLibraryGood.empty();
+					BString gapLabel;
+					if (fLibraryGaps)
+						gapLabel.SetToFormat(B_TRANSLATE("Rip the %d missing or unverified"),
+							(int)gaps);
+					const char* open = folder.IsEmpty() ? NULL : B_TRANSLATE("Show folder");
+					_ShowNotice(head, fLibraryGaps ? gapLabel.String() : open,
+						fLibraryGaps ? open : NULL, sub,
+						fLibraryGaps ? B_TRANSLATE("Reads only the tracks the library lacks, or "
+							"has but couldn't verify, and replaces those files.")
+							: B_TRANSLATE("Opens the album's folder in Tracker."),
+						B_TRANSLATE("Opens the album's folder in Tracker."), sub);
+				}
+			}
+			break;
+
+		case kMsgSearchByName:
+		{
+			if (fRipThread >= 0 || fAlbum.tracks.empty())
+				break;
+			// the names to start from are only the ones the person typed
+			BString artist = fEdited ? fAlbum.artist : BString();
+			BString title = fEdited ? fAlbum.title : BString();
+			int32 count = 0;
+			bigtime_t length = 0;
+			for (const Track& track : fDisc.info.tracks) {
+				if (track.number < fDisc.firstTrack)
+					continue;
+				count++;
+				length += track.length;
+			}
+			(new NameSearchWindow(BMessenger(this), artist, title, count, length))->Show();
+			break;
+		}
+
+		case kMsgNameChosen:
+		{
+			BString release;
+			if (message->FindString("release", &release) != B_OK || fRipThread >= 0)
+				break;
+			fStatus->SetText(B_TRANSLATE("Loading that release" B_UTF8_ELLIPSIS));
+			ReleaseRequest* request = new ReleaseRequest{ BMessenger(this), fScanGeneration,
+				fDisc, release };
+			StartThread(ReleaseThread, "chosen release", request);
+			break;
+		}
+
+		case kMsgReleaseLoaded:
+		{
+			Album* album = NULL;
+			message->FindPointer("album", (void**)&album);
+			const status_t status = message->GetInt32("status", B_ERROR);
+			if (album != NULL && status == B_OK
+					&& message->GetInt32("generation", 0) == fScanGeneration
+					&& fRipThread < 0) {
+				std::vector<Album>& list = fSources[SOURCE_MUSICBRAINZ];
+				for (size_t i = 0; i < list.size();) {
+					if (list[i].releaseID == album->releaseID)
+						list.erase(list.begin() + i);
+					else
+						i++;
+				}
+				list.insert(list.begin(), *album);
+				fSettings.SetChosenRelease(fDisc.id, album->releaseID);
+				_SaveSettings();
+				if (album->hasCover) {
+					BString label("MusicBrainz: ");
+					label << album->title;
+					fCaaCovers.insert(fCaaCovers.begin(), { album->releaseID, label, 0 });
+				}
+				fSourcePicked = true;
+				fCoverPinned = false;
+				fEdited = false;
+				_ShowSource(SOURCE_MUSICBRAINZ);
+				_RebuildCovers();
+				_ChooseDefaultCover();
+				_FindMoreCovers();
+				fStatus->SetText(B_TRANSLATE("Ready."));
+			} else if (album != NULL && status != B_OK) {
+				fStatus->SetText(B_TRANSLATE("That release doesn't fit this disc: its track "
+					"count is different."));
+			}
+			delete album;
+			break;
+		}
+
+		case kMsgCoverMeasured:
+			fCoverProbing = false;
+			if (message->GetInt32("generation", 0) == fScanGeneration) {
+				_RebuildCovers();
+				if (fRipThread < 0)
+					_ChooseDefaultCover();
 			}
 			break;
 
@@ -1926,6 +2296,17 @@ DiscPanel::MessageReceived(BMessage* message)
 			_ShowDriveMenu();
 			break;
 
+		case kMsgLibraryAnswer:
+		{
+			const int32 which = message->GetInt32("which", 0);
+			if (which == 1) {
+				fLibraryDecided = true;
+				PostMessage(kMsgRip);
+			} else if (which == 2)
+				_RipLibraryGaps();
+			break;
+		}
+
 		case kMsgSessionAnswer:
 		{
 			const int32 which = message->GetInt32("which", 0);
@@ -1948,19 +2329,39 @@ DiscPanel::MessageReceived(BMessage* message)
 		}
 
 		case kMsgNoticeAct:
+			if (fLibraryNotice) {
+				if (fLibraryGaps)
+					_RipLibraryGaps();
+				else {
+					entry_ref ref;
+					if (get_ref_for_path(fLibraryFolder.String(), &ref) == B_OK)
+						be_roster->Launch(&ref);
+				}
+				break;
+			}
 			_HideNotice();
 			_RipAlertAnswered(1);
 			break;
 
 		case kMsgNoticeAct2:
+			if (fLibraryNotice) {
+				entry_ref ref;
+				if (get_ref_for_path(fLibraryFolder.String(), &ref) == B_OK)
+					be_roster->Launch(&ref);
+				break;
+			}
 			_HideNotice();
 			_RipAlertAnswered(2);
 			break;
 
 		case kMsgNoticeClose:
+		{
+			const bool library = fLibraryNotice;
 			_HideNotice();
-			_RipAlertAnswered(0);
+			if (!library)
+				_RipAlertAnswered(0);
 			break;
+		}
 
 		case kMsgBannerMore:
 		{
@@ -2731,10 +3132,19 @@ DiscPanel::_StartCountdown()
 	if (!_AutoRipAllowed() || fRipThread >= 0 || fAlbum.tracks.empty() || fEdited
 		|| fSourcePicked)
 		return;
-	// without a match the files would be badly named
-	if (fSource == SOURCE_DISC) {
-		fStatus->SetText(B_TRANSLATE("No match found, so this disc won't rip by itself. "
-			"Check the details, then click Rip."));
+	// the library already has it, all verified: nothing to do unless it is asked for
+	if (fLibraryVerified) {
+		fStatus->SetText(B_TRANSLATE("Already in your library and verified, so it won't rip "
+			"by itself. Click Rip to rip it again."));
+		return;
+	}
+	// without a match the files would be badly named, and a guess isn't a match
+	if (fSource == SOURCE_DISC || fAlbum.guess) {
+		fStatus->SetText(fAlbum.guess
+			? B_TRANSLATE("Only a guess matches this disc, so it won't rip by itself. Check "
+				"the details, or use Source > Search by name, then click Rip.")
+			: B_TRANSLATE("No match found, so this disc won't rip by itself. "
+				"Check the details, then click Rip."));
 		return;
 	}
 	fCountdown = kAutoRipSeconds + 1;
@@ -2773,8 +3183,9 @@ DiscPanel::_CountDown()
 		return;
 	}
 	fStatus->SetText(B_TRANSLATE("Ready."));
-	// a stack of discs isn't stopped to be asked about earlier tries
+	// a stack of discs isn't stopped to be asked about earlier tries or what the library holds
 	fSessionDecided = true;
+	fLibraryDecided = true;
 	_StartRip();
 }
 
@@ -2991,6 +3402,10 @@ DiscPanel::_AffectsChosenDrive(BMessage* message, int32 opcode)
 	if (fDriveChoice.IsEmpty())
 		return true;
 	dev_t volume = message->GetInt32(opcode == B_DEVICE_MOUNTED ? "new device" : "device", -1);
+	// a volume that has been unmounted can't be asked about its drive, so it is this panel's
+	// only if it is the volume of the disc shown here: ejecting another drive changes nothing
+	if (opcode != B_DEVICE_MOUNTED)
+		return fDiscDevice >= 0 && volume == fDiscDevice;
 	fs_info info;
 	return volume < 0 || fs_stat_dev(volume, &info) != B_OK
 		|| fDriveChoice == info.device_name;
@@ -3012,7 +3427,7 @@ DiscPanel::_Scan()
 	sMounted = true;
 	ScanRequest* request = new ScanRequest{ BMessenger(this), ++fScanGeneration, fDriveChoice, email,
 		fSettings.useMusicBrainz, fSettings.useCDText,
-		fSettings.useDiscogsInfo && DiscogsReady(), mount };
+		fSettings.useDiscogsInfo && DiscogsReady(), mount, fSettings.ChosenReleases() };
 	StartThread(ScanThread, "disc scan", request);
 	_UpdateControls();
 }
@@ -3032,6 +3447,9 @@ DiscPanel::_ClearDisc(const char* status)
 	fQueuedRip = false;
 	_HideRecordBanner();
 	fDisc = Disc();
+	fDiscDevice = -1;
+	fLibraryKey = "";
+	fLibraryVerified = false;
 	fDriveName = "";
 	TraySetDisc(this, false, "", "");
 	bool ejected = !fEjectedOutcome.IsEmpty();
@@ -3080,12 +3498,18 @@ int32
 DiscPanel::_BestSource() const
 {
 	int32 preferred = fSettings.preferredSource;
-	if (preferred >= 0 && preferred < SOURCE_COUNT && !fSources[preferred].empty()
-		&& _SourceOn(preferred))
-		return preferred;
-	for (int32 source = 0; source < SOURCE_COUNT; source++) {
-		if (!fSources[source].empty() && _SourceOn(source))
-			return source;
+	// a match that is only a guess is shown only when there is nothing better
+	for (int pass = 0; pass < 2; pass++) {
+		auto usable = [&](int32 source) {
+			return !fSources[source].empty() && _SourceOn(source)
+				&& (pass == 1 || !fSources[source].front().guess);
+		};
+		if (preferred >= 0 && preferred < SOURCE_COUNT && usable(preferred))
+			return preferred;
+		for (int32 source = 0; source < SOURCE_COUNT; source++) {
+			if (usable(source))
+				return source;
+		}
 	}
 	return SOURCE_DISC;
 }
@@ -3181,6 +3605,13 @@ DiscPanel::_UpdateSources()
 		if (source == fSource)
 			fSourceMenu->MenuBar()->ItemAt(0)->SetLabel(label);
 	}
+	// for a disc nothing matched, or matched only on its length
+	menu->AddSeparatorItem();
+	BMenuItem* search = new BMenuItem(B_TRANSLATE("Search by name" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgSearchByName));
+	search->SetTarget(this);
+	search->SetEnabled(fRipThread < 0 && !fAlbum.tracks.empty());
+	menu->AddItem(search);
 }
 
 
@@ -3242,6 +3673,7 @@ DiscPanel::_SourceArrived(BMessage* message)
 			}
 		}
 		fStatus->SetText(B_TRANSLATE("Ready."));
+		_CheckLibrary();
 	}
 	if (source == SOURCE_DISCOGS) {
 		// Discogs often lists no durations, but the disc knows its own
@@ -3607,6 +4039,74 @@ DiscPanel::SendDiscAway()
 }
 
 
+// The tracks of this disc the library lacks, or has but couldn't verify.
+int32
+DiscPanel::_LibraryGaps() const
+{
+	int32 gaps = 0;
+	for (const Track& track : fAlbum.tracks) {
+		if (track.number >= fDisc.firstTrack && fLibraryGood.count(track.number) == 0)
+			gaps++;
+	}
+	return gaps;
+}
+
+
+void
+DiscPanel::_RipLibraryGaps()
+{
+	if (fRipThread >= 0)
+		return;
+	std::vector<bool> chosen(fAlbum.tracks.size(), false);
+	bool any = false;
+	for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
+		if (fAlbum.tracks[i].number >= fDisc.firstTrack
+				&& fLibraryGood.count(fAlbum.tracks[i].number) == 0) {
+			chosen[i] = true;
+			any = true;
+		}
+	}
+	if (!any)
+		return;
+	_ChooseTracks(chosen, false);
+	_HideNotice();
+	fLibraryDecided = true;
+	PostMessage(kMsgRip);
+}
+
+
+// Whether the library already holds this disc, so a double isn't ripped without knowing it.
+void
+DiscPanel::_CheckLibrary()
+{
+	if (fDisc.id.IsEmpty() || fRipThread >= 0 || (fRipStarted != 0 && fLastRipDisc == fDisc.id))
+		return;
+	const BString key = BString(fDisc.id) << "|" << fAlbum.releaseID;
+	if (key == fLibraryKey)
+		return;
+	fLibraryKey = key;
+	fLibraryVerified = false;
+	LibraryRequest* request = new LibraryRequest{ BMessenger(this), fScanGeneration, key,
+		fDisc.id, std::vector<BString>() };
+	// the folder the names would put each track in, in every format that has one
+	if (!fAlbum.tracks.empty()) {
+		for (int32 format = 0; format < FORMAT_IMAGE; format++) {
+			if (fSettings.formats[format].folder.IsEmpty())
+				continue;
+			Output output;
+			output.format = (Format)format;
+			output.folder = fSettings.formats[format].folder;
+			output.names = fSettings.names;
+			BPath parent;
+			if (BPath(OutputPath(fAlbum, fAlbum.tracks[0], output).String()).GetParent(&parent)
+					== B_OK)
+				request->folders.push_back(BString(parent.Path()));
+		}
+	}
+	StartThread(LibraryThread, "library check", request);
+}
+
+
 void
 DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 	const BString& details, const char* tip, const char* tip2, const BString& sub)
@@ -3637,6 +4137,7 @@ DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 void
 DiscPanel::_HideNotice()
 {
+	fLibraryNotice = false;
 	if (fNotice != NULL && !fNotice->IsHidden())
 		fNotice->Hide();
 }
@@ -4055,6 +4556,38 @@ DiscPanel::_RebuildCovers()
 			fCoverLabels[entry.id] = entry.label;
 		}
 	}
+	// the largest first, whichever source it came from; the rest keep their order
+	auto area = [&](const BString& id) {
+		int32 width, height;
+		return KnownCoverSize(id, width, height) ? (int64)width * height : (int64)0;
+	};
+	std::stable_sort(fCovers.begin(), fCovers.end(), [&](const BString& a, const BString& b) {
+		return area(a) > area(b);
+	});
+	std::vector<BString> unmeasured;
+	for (const BString& id : fCovers) {
+		int32 width, height;
+		if (KnownCoverSize(id, width, height)) {
+			if (width > 0) {
+				BString size;
+				size.SetToFormat("%d\xC3\x97%d", (int)width, (int)height);
+				fCoverLabels[id] = BString(fCoverLabels[id]) << " \xC2\xB7 " << size;
+			}
+		} else if (!id.StartsWith("/"))
+			unmeasured.push_back(id);
+		else {
+			// a picture already on disk is measured at once
+			int32 w = 0, h = 0;
+			CoverPixelSize(id, w, h);
+			BAutolock lock(sCoverSizeLock);
+			sCoverSizes[id.String()] = { w, h };
+		}
+	}
+	if (!unmeasured.empty() && !fCoverProbing) {
+		fCoverProbing = true;
+		StartThread(CoverProbeThread, "cover sizes", new CoverProbe{ BMessenger(this),
+			fScanGeneration, unmeasured });
+	}
 	fCover = -1;
 	for (size_t i = 0; i < fCovers.size(); i++) {
 		if (fCovers[i] == fCoverID)
@@ -4070,10 +4603,9 @@ DiscPanel::_ChooseDefaultCover()
 {
 	if (fCoverPinned)
 		return;
+	// the largest picture, whichever match or source it belongs to
 	BString want;
-	if (fCoverLabels.count(fAlbum.releaseID) > 0)
-		want = fAlbum.releaseID;
-	else if (!fCovers.empty())
+	if (!fCovers.empty())
 		want = fCovers.front();
 	if (want != fCoverID)
 		_SelectCover(want);
@@ -4724,33 +5256,9 @@ DiscPanel::_ApplyLayoutBelow(const entry_ref& ref)
 {
 	BEntry entry(&ref, true);
 	BPath path(&entry);
-	BStringList folders;
-	FindAudioFolders(path.Path(), folders);
-	if (folders.IsEmpty()) {
-		(new BAlert("layout", B_TRANSLATE("No folders there contain audio files."),
-			B_TRANSLATE("OK")))->Go(NULL);
-		return;
-	}
-
-	int32 custom = 0;
-	for (int32 i = 0; i < folders.CountStrings(); i++)
-		custom += HasLayout(folders.StringAt(i)) ? 1 : 0;
-	BString text;
-	text.SetToFormat(B_TRANSLATE("Folders containing audio: %d.\nThose that already have "
-		"a layout, which will be replaced: %d.\n\nFolders without audio files aren't "
-		"changed. Close their Tracker windows first, or Tracker will save the old layout "
-		"again."), (int)folders.CountStrings(), (int)custom);
-	BAlert* alert = new BAlert("layout", text, B_TRANSLATE("Cancel"), B_TRANSLATE("Apply"));
-	alert->SetShortcut(0, B_ESCAPE);
-	if (alert->Go() != 1)
-		return;
-
-	int32 failed = 0;
-	for (int32 i = 0; i < folders.CountStrings(); i++)
-		failed += ApplyLayout(folders.StringAt(i), fSettings.layout) != B_OK ? 1 : 0;
-	text.SetToFormat(B_TRANSLATE("Layouts set: %d, failed: %d."),
-		(int)(folders.CountStrings() - failed), (int)failed);
-	fStatus->SetText(text);
+	fStatus->SetText(B_TRANSLATE("Looking for album folders" B_UTF8_ELLIPSIS));
+	StartThread(LayoutThread, "find albums", new LayoutRequest{ BMessenger(this), path.Path(),
+		std::vector<BString>(), BMessage(), false });
 }
 
 
@@ -4960,6 +5468,25 @@ DiscPanel::_StartRip()
 		}
 		fSessionDecided = false;
 		clearRecords = true;
+		// the library may hold most of the disc already: say so, rather than doing it all again
+		const int32 gaps = _LibraryGaps();
+		if (!fLibraryDecided && !fRipScripted && !fLibraryGood.empty() && gaps > 0) {
+			int32 total = 0;
+			for (const Track& track : fAlbum.tracks)
+				total += track.number >= fDisc.firstTrack ? 1 : 0;
+			BString text, those;
+			text.SetToFormat(B_TRANSLATE("%d of %d tracks are already in your library and "
+				"verified. Rip only the %d that are missing or didn't verify, or rip the whole "
+				"disc again?"), (int)fLibraryGood.size(), (int)total, (int)gaps);
+			those.SetToFormat(B_TRANSLATE("Rip only those %d"), (int)gaps);
+			BAlert* alert = new BAlert("library", text, B_TRANSLATE("Cancel"),
+				B_TRANSLATE("Rip the whole disc again"), those.String(), B_WIDTH_AS_USUAL,
+				B_OFFSET_SPACING, B_WARNING_ALERT);
+			alert->SetShortcut(0, B_ESCAPE);
+			alert->Go(new BInvoker(new BMessage(kMsgLibraryAnswer), BMessenger(this)));
+			return;
+		}
+		fLibraryDecided = false;
 	}
 	// reads of a drive whose offset isn't set can't be lined up with the others'
 	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {

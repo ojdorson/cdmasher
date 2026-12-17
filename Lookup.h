@@ -9,6 +9,27 @@
 // service answered but knows no match.
 status_t LookUpReleases(const Disc& disc, std::vector<Album>& releases);
 
+// One MusicBrainz release, as chosen by hand, made into an album for this disc.
+status_t LookUpReleaseByID(const Disc& disc, const BString& releaseID, Album& album);
+
+// A release found by searching MusicBrainz for names, for the disc's owner to choose from.
+struct NameHit {
+	BString		releaseID;
+	BString		artist;
+	BString		title;
+	BString		date;
+	BString		country;
+	int32		tracks = 0;
+	bigtime_t	length = 0;			// of the recording, when the search says
+	bool		fits = false;		// about as long as the disc
+	bool		sameCount = false;	// as many tracks as the disc
+};
+
+// Searches by artist and album or track title. For a disc of a few tracks it searches
+// recordings, so the length can say which release is likely. B_ENTRY_NOT_FOUND if nothing.
+status_t SearchByName(const BString& artist, const BString& title, int32 trackCount,
+	bigtime_t discLength, std::vector<NameHit>& hits);
+
 // Looks Discogs up by barcode, or else by artist and album, for releases with this
 // many tracks. Needs the token; B_NOT_ALLOWED without it. Details only, no disc ID.
 status_t LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
@@ -26,6 +47,8 @@ status_t FindReleasesOfRecording(const BString& recordingID, std::vector<BString
 // Fetches a cover, at its original size, into the cache. The ID is a MusicBrainz
 // release, or a web address from FindCoverURLs().
 status_t FetchCover(const BString& releaseID, BString& path);
+// The width and height of a JPEG or PNG file, read from its header.
+bool CoverPixelSize(const BString& path, int32& width, int32& height);
 
 // A cover found on another service: the address of the largest picture, and a line
 // saying where it came from.

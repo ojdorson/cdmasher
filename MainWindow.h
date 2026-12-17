@@ -266,6 +266,7 @@ private:
 			BString				fCoverID;
 			BString				fCoverPath;
 			bool				fCoverPinned;
+			bool				fCoverProbing = false;	// the sizes of the pictures are being measured
 			bool				fCoverLoading;
 
 			thread_id			fRipThread;
@@ -370,6 +371,18 @@ private:
 			class BStringView*	fBannerSub = NULL;
 			class BButton*		fBannerOther = NULL;
 			class BButton*		fBannerTry = NULL;
+			dev_t				fDiscDevice = -1;			// the volume of the disc shown
+			BString				fLibraryKey;			// the disc and release the library was checked for
+			bool				fLibraryVerified = false;	// it is all there, and verified
+			bool				fLibraryNotice = false;	// the strip shows what the library holds
+			BString				fLibraryFolder;
+			void				_CheckLibrary();
+			int32				_LibraryGaps() const;
+			void				_RipLibraryGaps();
+			std::set<int32>		fLibraryHave;			// track numbers the library holds
+			std::set<int32>		fLibraryGood;			// and those of them that verified
+			bool				fLibraryDecided = false;	// the question about it was answered
+			bool				fLibraryGaps = false;	// the strip offers to rip what's missing
 			bool				fSessionDecided = false;	// the question about earlier tries was answered
 			std::set<int32>		fSessionTracks;
 			// what a rip that ended in trouble offers, where a window would stop the other tabs

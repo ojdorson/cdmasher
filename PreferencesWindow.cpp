@@ -252,7 +252,7 @@ PreferencesWindow::_LibraryPage()
 		.AddStrut(B_USE_DEFAULT_SPACING)
 		.Add(Heading(B_TRANSLATE("Tracker layout")))
 		.Add(Note(B_TRANSLATE("Arrange an album folder in Tracker, close its window, then "
-			"choose it here. Only folders that hold audio files get the layout.")))
+			"choose it here. Only album folders get the layout.")))
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fLayout, 10)

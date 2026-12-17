@@ -53,6 +53,7 @@ struct Album {
 	bool	exactDisc = false;		// lists this disc's ID
 	bool	official = false;
 	bool	barcodeMatch = false;	// has the barcode stored on the disc
+	bool	guess = false;			// matched on the disc's length alone, which many discs share
 	std::vector<Track> tracks;
 
 	BString	MatchDescription() const;
