@@ -2347,6 +2347,8 @@ DiscPanel::MessageReceived(BMessage* message)
 				PostMessage(kMsgRip);
 			} else if (which == 2)
 				_RipLibraryGaps();
+			else
+				_ShowRecordBanner();
 			break;
 		}
 
@@ -2367,7 +2369,8 @@ DiscPanel::MessageReceived(BMessage* message)
 				fAgain = fSessionTracks;
 				fRecoverNext = true;
 				PostMessage(kMsgRipAgain);
-			}
+			} else
+				_ShowRecordBanner();
 			break;
 		}
 
@@ -2650,7 +2653,7 @@ DiscPanel::MessageReceived(BMessage* message)
 		{
 			// a stalled read never returns to see the cancel, so the disc is ejected at once:
 			// that is what makes the read give up
-			if (fStruggle != NULL && !fStruggle->IsHidden())
+			if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 				fStruggle->Hide();
 			fCancel = true;
 			fShared.sentAway = fDisc.id;
@@ -2662,7 +2665,7 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgStruggleKeep:
 			fStruggleDismissed = true;
-			if (fStruggle != NULL && !fStruggle->IsHidden())
+			if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 				fStruggle->Hide();
 			break;
 
@@ -3043,9 +3046,9 @@ DiscPanel::MessageReceived(BMessage* message)
 					fSlowSince = 0;
 				else if (fSlowSince == 0)
 					fSlowSince = system_time();
-				if (!fStruggleDismissed && fSlowSince != 0
+				if (!fStruggleDismissed && !fRipRecovering && fSlowSince != 0
 						&& system_time() - fSlowSince > 45000000 && !fCancel
-						&& fStruggle != NULL && fStruggle->IsHidden()) {
+						&& fStruggle != NULL && fStruggle->IsHidden(fStruggle)) {
 					BString text;
 					text.SetToFormat(B_TRANSLATE("This drive is having a hard time with this disc "
 						"(reading at %.1f\xc3\x97). Another drive may do better."),
@@ -3067,7 +3070,8 @@ DiscPanel::MessageReceived(BMessage* message)
 						notification.AddOnClickArg(fDriveChoice);
 						notification.Send();
 					}
-				} else if (fSlowSince == 0 && fStruggle != NULL && !fStruggle->IsHidden())
+				} else if ((fSlowSince == 0 || fRipRecovering) && fStruggle != NULL
+						&& !fStruggle->IsHidden(fStruggle))
 					fStruggle->Hide();
 				const bigtime_t quiet = system_time() - fLastProgress;
 				if (quiet > 90000000 && !fCancel) {
@@ -3447,8 +3451,9 @@ DiscPanel::_AffectsChosenDrive(BMessage* message, int32 opcode)
 	dev_t volume = message->GetInt32(opcode == B_DEVICE_MOUNTED ? "new device" : "device", -1);
 	// a volume that has been unmounted can't be asked about its drive, so it is this panel's
 	// only if it is the volume of the disc shown here: ejecting another drive changes nothing
+	// (when the volume of this panel's disc isn't known, any unmount is looked at, to be safe)
 	if (opcode != B_DEVICE_MOUNTED)
-		return fDiscDevice >= 0 && volume == fDiscDevice;
+		return fDiscDevice < 0 || volume == fDiscDevice;
 	fs_info info;
 	return volume < 0 || fs_stat_dev(volume, &info) != B_OK
 		|| fDriveChoice == info.device_name;
@@ -4173,7 +4178,7 @@ DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
 			button->Hide();
 	}
 	fNotice->InvalidateLayout();
-	if (fNotice->IsHidden())
+	if (fNotice->IsHidden(fNotice))
 		fNotice->Show();
 }
 
@@ -4182,7 +4187,7 @@ void
 DiscPanel::_HideNotice()
 {
 	fLibraryNotice = false;
-	if (fNotice != NULL && !fNotice->IsHidden())
+	if (fNotice != NULL && !fNotice->IsHidden(fNotice))
 		fNotice->Hide();
 }
 
@@ -4192,7 +4197,7 @@ DiscPanel::_HideRecordBanner()
 {
 	_HideNotice();
 	fBannerRecords.clear();
-	if (fBanner != NULL && !fBanner->IsHidden())
+	if (fBanner != NULL && !fBanner->IsHidden(fBanner))
 		fBanner->Hide();
 }
 
@@ -4271,7 +4276,7 @@ DiscPanel::_ShowRecordBanner()
 	for (const TrackRecord& record : fBannerRecords)
 		all << record.trackNumber << ". " << record.title << "\n";
 	fBannerSub->SetToolTip(all.String());
-	if (fBanner->IsHidden())
+	if (fBanner->IsHidden(fBanner))
 		fBanner->Show();
 }
 
@@ -5813,7 +5818,7 @@ DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
 	fSlowSince = 0;
-	if (fStruggle != NULL && !fStruggle->IsHidden())
+	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 		fStruggle->Hide();
 	if (fDisc.id == fShared.sentAway)
 		fShared.sentAway = "";
