@@ -1156,14 +1156,32 @@ struct RipState {
 };
 
 
-// hidden, and in the output folder so a finished file only has to be renamed
-// each job has its own, named for its drive: another rip finishing must not remove the folder
-// this one's next file is about to be made in
+// On the same drive as the output, so a finished file only has to be renamed, and at the top of
+// that drive, so it isn't among the music. Each job has its own, named for its drive: another rip
+// finishing must not remove the folder this one's next file is about to be made in.
+static BString
+WorkingRoot(const Output& output)
+{
+	const dev_t device = dev_for_path(output.folder.String());
+	if (device >= 0) {
+		BDirectory top;
+		BPath path;
+		if (BVolume(device).GetRootDirectory(&top) == B_OK && path.SetTo(&top, NULL) == B_OK) {
+			BString root(path.Path());
+			root << "/.cdmasher-work";
+			if (BEntry(root.String()).Exists() || create_directory(root.String(), 0755) == B_OK)
+				return root;
+		}
+	}
+	// the top of the drive can't be written to: the output folder is next best
+	return BString(output.folder) << "/.cdmasher-work";
+}
+
+
 static BString
 WorkingFolder(const RipJob& job, const Output& output)
 {
-	BString folder(output.folder);
-	folder << "/.cdmasher-work";
+	BString folder = WorkingRoot(output);
 	BString drive(job.device);
 	for (int32 i = 0; i < drive.Length(); i++) {
 		const char c = drive[i];
@@ -1171,8 +1189,17 @@ WorkingFolder(const RipJob& job, const Output& output)
 			drive.SetByteAt(i, '_');
 	}
 	if (!drive.IsEmpty())
-		folder << "-" << drive;
+		folder << "/" << drive;
 	return folder;
+}
+
+
+// The job's folder goes, and the drive's common one with it when nothing else is using it.
+static void
+RemoveWorkingFolder(const RipJob& job, const Output& output)
+{
+	BEntry(WorkingFolder(job, output).String()).Remove();
+	BEntry(WorkingRoot(output).String()).Remove();
 }
 
 
@@ -3179,7 +3206,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 
 	// only if it's empty
 	for (const Output& output : job.outputs)
-		BEntry(WorkingFolder(job, output).String()).Remove();
+		RemoveWorkingFolder(job, output);
 
 	for (const BString& file : { state.cover, state.mp3Cover, state.losslessCover }) {
 		if (!file.IsEmpty())
