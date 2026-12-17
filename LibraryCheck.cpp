@@ -72,12 +72,17 @@ CheckLibrary(const BString& discID, const std::vector<BString>& albumFolders)
 		node.ReadAttr("Audio:Track", B_INT32_TYPE, 0, &number, sizeof(number));
 		if (number <= 0)
 			return;
+		const BString extension = FormatOf(BString(path.Leaf()));
+		const bool vouched = TextOf(node, "Rip:AccurateRip") == "Verified"
+			|| TextOf(node, "Rip:CTDB") == "Verified" || TextOf(node, "Rip:Check") == "Drives agree"
+			|| TextOf(node, "Rip:Check") == "Verified later";
 		report.tracks.insert(number);
-		if (TextOf(node, "Rip:AccurateRip") == "Verified" || TextOf(node, "Rip:CTDB") == "Verified"
-				|| TextOf(node, "Rip:Check") == "Drives agree"
-				|| TextOf(node, "Rip:Check") == "Verified later")
+		report.inFormat[extension].insert(number);
+		if (vouched) {
 			report.verified.insert(number);
-		report.formats.insert(FormatOf(BString(path.Leaf())));
+			report.goodInFormat[extension].insert(number);
+		}
+		report.formats.insert(extension);
 		if (report.folder.IsEmpty()) {
 			BPath parent;
 			path.GetParent(&parent);

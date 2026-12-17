@@ -590,10 +590,16 @@ LibraryThread(void* data)
 		done.AddInt32("track", track);
 	for (int32 track : report.verified)
 		done.AddInt32("verified", track);
-	BString formats;
-	for (const BString& format : report.formats)
-		formats << (formats.IsEmpty() ? "" : ", ") << format;
-	done.AddString("formats", formats);
+	// by format: "have:<extension>" and "good:<extension>" hold the track numbers
+	for (const auto& entry : report.inFormat) {
+		done.AddString("extension", entry.first);
+		for (int32 track : entry.second)
+			done.AddInt32(BString("have:") << entry.first, track);
+	}
+	for (const auto& entry : report.goodInFormat) {
+		for (int32 track : entry.second)
+			done.AddInt32(BString("good:") << entry.first, track);
+	}
 	done.AddString("folder", report.folder);
 	request->target.SendMessage(&done);
 	delete request;
@@ -1855,56 +1861,72 @@ DiscPanel::MessageReceived(BMessage* message)
 			if (message->GetString("key", "") == fLibraryKey
 					&& message->GetInt32("generation", 0) == fScanGeneration && fRipThread < 0
 					&& !fRipDone) {
-				int32 found = 0, verified = 0, total = 0, number;
+				// what the library holds of each format, and which of it verified
+				std::map<std::string, std::set<int32> > have, good;
+				BString extension;
+				for (int32 i = 0; message->FindString("extension", i, &extension) == B_OK; i++) {
+					int32 number;
+					for (int32 k = 0; message->FindInt32(BString("have:") << extension, k, &number)
+							== B_OK; k++)
+						have[extension.String()].insert(number);
+					for (int32 k = 0; message->FindInt32(BString("good:") << extension, k, &number)
+							== B_OK; k++)
+						good[extension.String()].insert(number);
+				}
+				std::set<int32> numbers;
+				for (const Track& track : fAlbum.tracks) {
+					if (track.number >= fDisc.firstTrack)
+						numbers.insert(track.number);
+				}
+				// the formats ticked in the main window; with none ticked, whatever is there
+				std::vector<std::pair<std::string, BString> > wanted;
+				for (int32 row = 0; row < 2; row++) {
+					if (fEnabled[row]->Value() == B_CONTROL_ON) {
+						const Format format = _RowFormat(row);
+						wanted.push_back({ Extension(format), FormatName(format) });
+					}
+				}
+				if (wanted.empty()) {
+					for (const auto& entry : have)
+						wanted.push_back({ entry.first, BString(entry.first.c_str()) });
+				}
 				fLibraryHave.clear();
 				fLibraryGood.clear();
-				for (int32 i = 0; message->FindInt32("track", i, &number) == B_OK; i++)
-					fLibraryHave.insert(number);
-				found = fLibraryHave.size();
-				for (int32 i = 0; message->FindInt32("verified", i, &number) == B_OK; i++)
-					fLibraryGood.insert(number);
-				verified = fLibraryGood.size();
-				for (const Track& track : fAlbum.tracks)
-					total += track.number >= fDisc.firstTrack ? 1 : 0;
-				const bool allVerified = found > 0 && verified >= total && total > 0;
-				if (found > 0) {
-					// the formats found, and any the main window has ticked that aren't there yet
-					const BString extensions = BString(",") << message->GetString("formats", "")
-						<< ",";
-					BString present, missing;
-					auto note = [](BString& list, const char* name) {
-						if (list.FindFirst(name) < 0)
-							list << (list.IsEmpty() ? "" : ", ") << name;
-					};
-					const char* kKnown[][2] = { { "m4a", "ALAC or AAC" }, { "mp3", "MP3" },
-						{ "flac", "FLAC" }, { "ogg", "Ogg Vorbis" }, { "opus", "Opus" },
-						{ "wav", "WAV" }, { "aiff", "AIFF" } };
-					for (const auto& known : kKnown) {
-						if (extensions.FindFirst(BString(",") << known[0] << ",") >= 0)
-							note(present, known[1]);
+				for (const auto& entry : have)
+					fLibraryHave.insert(entry.second.begin(), entry.second.end());
+				if (!fLibraryHave.empty()) {
+					// a track is good only when it is there and verified in every format wanted
+					bool complete = true;
+					BString missing, summary;
+					for (int32 track : numbers) {
+						bool all = true;
+						for (const auto& format : wanted)
+							all = all && good[format.first].count(track) > 0;
+						if (all)
+							fLibraryGood.insert(track);
 					}
-					for (int32 row = 0; row < 2; row++) {
-						if (fEnabled[row]->Value() != B_CONTROL_ON)
-							continue;
-						const Format format = _RowFormat(row);
-						if (extensions.FindFirst(BString(",") << Extension(format) << ",") < 0)
-							note(missing, FormatName(format));
+					for (const auto& format : wanted) {
+						const size_t there = have[format.first].size();
+						const size_t vouched = good[format.first].size();
+						complete = complete && there >= numbers.size() && vouched >= numbers.size();
+						if (there == 0)
+							missing << (missing.IsEmpty() ? "" : ", ") << format.second;
+						BString part;
+						part.SetToFormat(B_TRANSLATE("%s: %d of %d, %d verified"),
+							format.second.String(), (int)there, (int)numbers.size(),
+							(int)vouched);
+						summary << (summary.IsEmpty() ? "" : "  \xC2\xB7  ") << part;
 					}
-					// a disc that is all there and verified, in every format ticked, needs no rip
-					fLibraryVerified = allVerified && missing.IsEmpty();
+					fLibraryVerified = complete && !numbers.empty();
 					BString head;
 					if (fLibraryVerified)
 						head = B_TRANSLATE("Already in your library, and verified.");
-					else if (allVerified) {
+					else if (!missing.IsEmpty() && fLibraryGood.size() == numbers.size()) {
 						head.SetToFormat(B_TRANSLATE("In your library and verified, but not yet "
 							"as %s."), missing.String());
-					} else {
-						head.SetToFormat(B_TRANSLATE("Already in your library: %d of %d tracks, "
-							"%d verified."), (int)found, (int)total, (int)verified);
-						if (!missing.IsEmpty())
-							head << " " << BString(B_TRANSLATE("Not yet as ")) << missing << ".";
-					}
-					BString sub(present);
+					} else
+						head = B_TRANSLATE("Already in your library, but not complete.");
+					BString sub(summary);
 					const BString folder = message->GetString("folder", "");
 					if (!folder.IsEmpty())
 						sub << (sub.IsEmpty() ? "" : "  \xC2\xB7  ") << folder;

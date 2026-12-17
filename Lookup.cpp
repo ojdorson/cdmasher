@@ -314,11 +314,34 @@ AlbumFromRelease(const BMessage& release, const Disc& disc, bool chosen, Album& 
 {
 	std::vector<BMessage> media = Array(release, "media");
 	BMessage medium;
-	if (!FindMedium(media, disc, medium))
-		return false;
-	std::vector<BMessage> tracks = Array(medium, "tracks");
-	if (tracks.size() != ListedTracks(disc))
-		return false;
+	std::vector<BMessage> tracks;
+	// a disc of one track can be a single track of a longer release, such as a promo of one song
+	// from a CD single: a release chosen by hand is taken for its track of about the same length
+	bool single = false;
+	if (chosen && disc.info.tracks.size() == 1) {
+		double best = 8000;
+		const double wanted = disc.info.tracks[0].length / 1000.0;
+		for (const BMessage& candidate : media) {
+			for (const BMessage& entry : Array(candidate, "tracks")) {
+				double length = 0;
+				if (entry.FindDouble("length", &length) != B_OK || length <= 0)
+					continue;
+				if (fabs(length - wanted) < best) {
+					best = fabs(length - wanted);
+					medium = candidate;
+					tracks.assign(1, entry);
+					single = true;
+				}
+			}
+		}
+	}
+	if (!single) {
+		if (!FindMedium(media, disc, medium))
+			return false;
+		tracks = Array(medium, "tracks");
+		if (tracks.size() != ListedTracks(disc))
+			return false;
+	}
 
 	bool exact = false;
 	for (const BMessage& entry : Array(medium, "discs"))

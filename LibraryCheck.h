@@ -5,6 +5,7 @@
 #include <String.h>
 #include <SupportDefs.h>
 
+#include <map>
 #include <set>
 #include <vector>
 
@@ -15,6 +16,8 @@ struct LibraryReport {
 	std::set<int32>		tracks;			// track numbers found
 	std::set<int32>		verified;		// those that verified
 	std::set<BString>	formats;		// the file extensions found, in lower case: "m4a", "mp3"
+	std::map<BString, std::set<int32> >	inFormat;		// the tracks found, by extension
+	std::map<BString, std::set<int32> >	goodInFormat;	// and those of them that verified
 	BString				folder;			// the first album folder found
 
 	bool	Found() const { return !tracks.empty(); }
