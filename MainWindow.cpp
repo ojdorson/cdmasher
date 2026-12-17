@@ -113,7 +113,7 @@ enum {
 	kMsgOpenPantry = 'opPn',
 	kMsgPreferences = 'stup',
 	kMsgDeskbar = 'dskb',
-	kMsgDesktop = 'dsktp',
+	kMsgDesktop = 'dskT',
 	kMsgDriveWidgets = 'dkWd',
 	kMsgUserGuide = 'usGd',
 	kMsgUpdateCheck = 'upCk',
@@ -913,10 +913,8 @@ DiscPanel::DiscPanel(Settings& settings, PanelShared& shared, const BString& dev
 	BView("disc panel", 0),
 	fSettings(settings),
 	fShared(shared),
-	fDriveChoice(device),
 	fSettle(settle),
 	fMatch(-1),
-	fTrackWindow(NULL),
 	fEdited(false),
 	fScanGeneration(0),
 	fCover(-1),
@@ -924,6 +922,8 @@ DiscPanel::DiscPanel(Settings& settings, PanelShared& shared, const BString& dev
 	fCoverLoading(false),
 	fRipThread(-1),
 	fCancel(false),
+	fTrackWindow(NULL),
+	fDriveChoice(device),
 	fClock(NULL),
 	fRipDone(false),
 	fRipStarted(0),
@@ -943,7 +943,6 @@ DiscPanel::DiscPanel(Settings& settings, PanelShared& shared, const BString& dev
 }
 
 
-static void Trace(const char* what);
 
 
 DiscPanel::~DiscPanel()
@@ -4412,37 +4411,6 @@ DiscPanel::_ShowRecordBanner()
 }
 
 
-// The disc being combined across drives has just arrived in another drive: offer its track.
-void
-DiscPanel::_OfferMerge()
-{
-	if (!fShared.merge.active || fRipThread >= 0 || fMergeAsking
-			|| fDisc.id != fShared.merge.discID || fDriveChoice == fShared.merge.origin
-			|| fDriveChoice.IsEmpty())
-		return;
-	fMergeIndices.clear();
-	BString names;
-	for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
-		if (fShared.merge.trackNumbers.count(fAlbum.tracks[i].number) == 0)
-			continue;
-		fMergeIndices.insert(i);
-		names << (names.IsEmpty() ? "" : ", ") << fAlbum.tracks[i].title;
-	}
-	if (fMergeIndices.empty())
-		return;
-	BString text;
-	text.SetToFormat(B_TRANSLATE("This is the disc whose doubtful tracks are being combined "
-		"across drives. %d drive(s) have read it so far. Read %s here too? Only that track is "
-		"read, and what the other drives saw is added to it."), (int)fShared.merge.drives,
-		names.String());
-	fMergeAsking = true;
-	BAlert* alert = new BAlert("merge", text, B_TRANSLATE("No"), B_TRANSLATE("Read it here"),
-		NULL, B_WIDTH_AS_USUAL, B_INFO_ALERT);
-	alert->SetShortcut(0, B_ESCAPE);
-	alert->Go(new BInvoker(new BMessage(kMsgMergeAnswer), BMessenger(this)));
-}
-
-
 // Shift extends from the last track clicked, Command or Control flips one track.
 void
 DiscPanel::_ClickTrack(int32 index, int modifiersNow)
@@ -7514,19 +7482,6 @@ MainWindow::MessageReceived(BMessage* message)
 			} else
 				_Current()->MessageReceived(message);
 			fForwarding = false;
-	}
-}
-
-
-static void
-Trace(const char* what)
-{
-	if (getenv("CDMASHER_TRACE") == NULL)
-		return;
-	FILE* f = fopen("/tmp/cdm-trace.txt", "a");
-	if (f != NULL) {
-		fprintf(f, "%lld %s\n", (long long)(system_time() / 1000), what);
-		fclose(f);
 	}
 }
 

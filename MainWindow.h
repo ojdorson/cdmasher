@@ -410,7 +410,6 @@ private:
 			void				_StartSubstitute();
 			std::set<int32>		fMergeIndices;			// tracks to read here for the merge
 			bool				fMergeAsking = false;
-			void				_OfferMerge();
 			bool				fRecoverNext = false;	// the next rip recovers fAgain's tracks
 			BString				fStage;			// of careful reading, while ripping
 			BString				fDriveName;		// the drive the disc is in

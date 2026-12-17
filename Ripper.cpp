@@ -960,13 +960,13 @@ struct RipState {
 		fraction(job.album.tracks.size(), 0),
 		stage(job.album.tracks.size(), STAGE_IDLE),
 		reports(job.album.tracks.size()),
+		alertReports(job.album.tracks.size()),
+		pauseNotes(job.album.tracks.size()),
+		logs(job.album.tracks.size()),
 		loud(job.album.tracks.size()),
 		arSet(job.album.tracks.size(), -1),
 		offsetShift(job.album.tracks.size(), 0),
-		hasShift(job.album.tracks.size(), 0),
-		alertReports(job.album.tracks.size()),
-		pauseNotes(job.album.tracks.size()),
-		logs(job.album.tracks.size())
+		hasShift(job.album.tracks.size(), 0)
 	{
 	}
 
