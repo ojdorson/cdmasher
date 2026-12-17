@@ -85,6 +85,7 @@ struct RipJob {
 	bool	replayGain = true;	// loudness tags
 	bool	extraTags = true;	// identifiers and label details beyond the basics
 	bool	keepMetadata = false;	// a file this replaces keeps its tags, cover and attributes
+	bool	pressingKnown = false;	// other tracks of this disc are known to verify, or notes about it exist
 	std::vector<RetryEntry> retry;	// if not empty, only these are encoded, from the kept audio
 };
 

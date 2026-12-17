@@ -5505,6 +5505,13 @@ DiscPanel::_StartRip()
 	job.recover = fRecoverNext && again;
 	fRipRecovering = job.recover;
 	job.keepMetadata = again;
+	// the rest of the disc may be known to verify even when only a few tracks are ripped now
+	job.pressingKnown = !fLibraryGood.empty();
+	for (const Track& track : fAlbum.tracks) {
+		TrackRecord known;
+		if (!job.pressingKnown && !fDisc.id.IsEmpty() && LoadRecord(fDisc.id, track.number, known))
+			job.pressingKnown = true;
+	}
 	// ripping the whole disc is a new session unless an earlier try is being added to
 	bool wholeDisc = true;
 	for (const Track& track : job.album.tracks)
