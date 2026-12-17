@@ -5837,6 +5837,9 @@ DiscPanel::_RipFinished(BMessage* message)
 	fFastSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 		fStruggle->Hide();
+	// the disc may have been taken out while this ran, and the events for that were ignored then
+	if (fDisc.mountPoint.IsEmpty() || dev_for_path(fDisc.mountPoint.String()) < 0)
+		PostMessage(kMsgScan);
 	if (fDisc.id == fShared.sentAway)
 		fShared.sentAway = "";
 	if (fBusHeld >= 0) {
