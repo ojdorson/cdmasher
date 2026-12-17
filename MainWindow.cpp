@@ -3046,6 +3046,13 @@ DiscPanel::MessageReceived(BMessage* message)
 					fSlowSince = 0;
 				else if (fSlowSince == 0)
 					fSlowSince = system_time();
+				// once up, the strip stays until the drive has read well for half a minute: a
+				// burst of speed from a drive that is struggling doesn't mean it has recovered
+				if (fReadingDone || fReadingNow >= 1.0 * 44100 * 4) {
+					if (fFastSince == 0)
+						fFastSince = system_time();
+				} else
+					fFastSince = 0;
 				if (!fStruggleDismissed && !fRipRecovering && fSlowSince != 0
 						&& system_time() - fSlowSince > 45000000 && !fCancel
 						&& fStruggle != NULL && fStruggle->IsHidden(fStruggle)) {
@@ -3070,7 +3077,8 @@ DiscPanel::MessageReceived(BMessage* message)
 						notification.AddOnClickArg(fDriveChoice);
 						notification.Send();
 					}
-				} else if ((fSlowSince == 0 || fRipRecovering) && fStruggle != NULL
+				} else if ((fRipRecovering || (fFastSince != 0
+						&& system_time() - fFastSince > 30000000)) && fStruggle != NULL
 						&& !fStruggle->IsHidden(fStruggle))
 					fStruggle->Hide();
 				const bigtime_t quiet = system_time() - fLastProgress;
@@ -5811,6 +5819,7 @@ DiscPanel::_StartRip()
 	fLastProgress = system_time();
 	fStalled = false;
 	fSlowSince = 0;
+	fFastSince = 0;
 	fStruggleDismissed = false;
 	_HideNotice();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
@@ -5825,6 +5834,7 @@ DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
 	fSlowSince = 0;
+	fFastSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 		fStruggle->Hide();
 	if (fDisc.id == fShared.sentAway)

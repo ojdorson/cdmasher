@@ -238,6 +238,7 @@ private:
 			class BGroupView*	fStruggle = NULL;		// offers another drive for a disc this one can't read
 			class BStringView*	fStruggleText = NULL;
 			bigtime_t			fSlowSince = 0;			// when reading last became very slow
+			bigtime_t			fFastSince = 0;			// when reading last became fast again
 			bool				fStruggleDismissed = false;
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
 			BString				fNickname;			// what the drive's tab is called
