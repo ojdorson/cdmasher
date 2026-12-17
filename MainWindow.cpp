@@ -103,6 +103,7 @@ enum {
 	kMsgCoverCandidates = 'cvCd',
 	kMsgCoverMeasured = 'cvMs',
 	kMsgSearchByName = 'srNm',
+	kMsgAdviceAction = 'adAc',
 	kMsgLibraryChecked = 'lbCk',
 	kMsgLayoutFound = 'lyFd',
 	kMsgLayoutApplied = 'lyAd',
@@ -151,7 +152,6 @@ enum {
 	kMsgStruggleStop = 'sgSt',
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
-	kMsgBannerOther = 'bnOt',
 	kMsgSessionAnswer = 'ssAn',
 	kMsgNoticeAct = 'ntA1',
 	kMsgNoticeAct2 = 'ntA2',
@@ -159,7 +159,6 @@ enum {
 	kMsgBannerMore = 'bnMr',
 	kMsgSendDisc = 'sdDs',
 	kMsgBannerCopy = 'bnCp',
-	kMsgBannerLater = 'bnLt',
 	kMsgBannerForget = 'bnFg',
 	kMsgGoToDrive = 'goDr',
 	kMsgShowUnverified = 'shUv',
@@ -1378,58 +1377,9 @@ DiscPanel::_BuildLayout()
 	fRip = new BButton("rip", B_TRANSLATE("Rip"), new BMessage(kMsgRip));
 	fStop = new BButton("stop", B_TRANSLATE("Stop"), new BMessage(kMsgStop));
 
-	// the strip that offers to go on with a track that never verified
-	fBanner = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
-	// a notice, so it is warmed a little from the panel colour
-	fBanner->SetViewColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		make_color(255, 190, 70), 60));
-	fBanner->GroupLayout()->SetInsets(B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS,
-		B_USE_WINDOW_SPACING, B_USE_SMALL_INSETS);
-	fBannerText = new BStringView("banner text", "");
-	fBannerText->SetFont(be_bold_font);
-	fBannerText->SetTruncation(B_TRUNCATE_END);
-	fBannerText->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
-	fBannerText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fBannerSub = new BStringView("banner sub", "");
-	fBannerSub->SetTruncation(B_TRUNCATE_END);
-	fBannerSub->SetExplicitMinSize(BSize(be_plain_font->StringWidth("W") * 10, B_SIZE_UNSET));
-	fBannerSub->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	// two lines that take all the width the buttons leave
-	BGroupView* texts = new BGroupView(B_VERTICAL, 0);
-	// the same warm colour as the strip, so no grey shows through
+	// the colour of the strip, a notice warmed a little from the panel colour
 	const rgb_color warm = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		make_color(255, 190, 70), 60);
-	texts->SetViewColor(warm);
-	for (BStringView* line : { fBannerText, fBannerSub }) {
-		line->SetViewColor(warm);
-		line->SetLowColor(warm);
-	}
-	texts->AddChild(fBannerText);
-	texts->AddChild(fBannerSub);
-	fBanner->GroupLayout()->AddView(texts, 1.0f);
-	fBannerTry = new BButton("banner try", B_TRANSLATE("Try in this drive"),
-		new BMessage(kMsgBannerTry));
-	fBannerOther = new BButton("banner other", B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS),
-		new BMessage(kMsgBannerOther));
-	fBannerTry->SetToolTip(B_TRANSLATE("Reads the tracks that didn't verify in this drive and "
-		"combines what it sees with what the other drives saw."));
-	fBannerOther->SetToolTip(B_TRANSLATE("Moves the disc to another drive that hasn't read "
-		"these tracks yet."));
-	fBanner->AddChild(fBannerTry);
-	fBanner->AddChild(fBannerOther);
-	TightenButton(fBannerTry);
-	TightenButton(fBannerOther);
-	BButton* more = new BButton("banner more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
-		new BMessage(kMsgBannerMore));
-	more->SetToolTip(B_TRANSLATE("Mark this as a different copy of the disc, or forget what "
-		"was learned."));
-	TightenButton(more);
-	fBanner->AddChild(more);
-	BButton* later = new BButton("banner later", "\xE2\x9C\x95", new BMessage(kMsgBannerLater));
-	later->SetToolTip(B_TRANSLATE("Not now"));
-	TightenButton(later);
-	fBanner->AddChild(later);
-	fBanner->Hide();
 
 	fNotice = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
 	fNotice->SetViewColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
@@ -1454,10 +1404,18 @@ DiscPanel::_BuildLayout()
 	noticeTexts->AddChild(fNoticeText);
 	noticeTexts->AddChild(fNoticeSub);
 	fNotice->GroupLayout()->AddView(noticeTexts, 1.0f);
-	fNoticeAct = new BButton("notice act", "", new BMessage(kMsgNoticeAct));
-	fNoticeAct2 = new BButton("notice act 2", "", new BMessage(kMsgNoticeAct2));
-	fNotice->AddChild(fNoticeAct);
-	fNotice->AddChild(fNoticeAct2);
+	for (int32 slot = 0; slot < 3; slot++) {
+		BMessage* message = new BMessage(kMsgAdviceAction);
+		message->AddInt32("slot", slot);
+		fAdviceButton[slot] = new BButton("advice", "", message);
+		fNotice->AddChild(fAdviceButton[slot]);
+	}
+	fAdviceMore = new BButton("advice more", B_TRANSLATE("More" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgBannerMore));
+	fAdviceMore->SetToolTip(B_TRANSLATE("Mark this as a different copy of the disc, or forget "
+		"what was learned."));
+	TightenButton(fAdviceMore);
+	fNotice->AddChild(fAdviceMore);
 	BButton* close = new BButton("notice close", "\xE2\x9C\x95", new BMessage(kMsgNoticeClose));
 	close->SetToolTip(B_TRANSLATE("Not now"));
 	TightenButton(close);
@@ -1484,7 +1442,6 @@ DiscPanel::_BuildLayout()
 	fStruggle->Hide();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.Add(fBanner)
 		.Add(fNotice)
 		.Add(fStruggle)
 		// kept close, so the window fits a screen 768 pixels tall
@@ -1899,10 +1856,13 @@ DiscPanel::MessageReceived(BMessage* message)
 				fLibraryGood.clear();
 				for (const auto& entry : have)
 					fLibraryHave.insert(entry.second.begin(), entry.second.end());
+				fLibraryChecked = true;
+				fLibraryMissingFormats = 0;
+				fLibraryMissingNames = "";
+				fLibrarySummary = "";
+				fLibraryFolder = message->GetString("folder", "");
 				if (!fLibraryHave.empty()) {
 					// a track is good only when it is there and verified in every format wanted
-					bool complete = true;
-					BString missing, summary;
 					for (int32 track : numbers) {
 						bool all = true;
 						for (const auto& format : wanted)
@@ -1910,63 +1870,30 @@ DiscPanel::MessageReceived(BMessage* message)
 						if (all)
 							fLibraryGood.insert(track);
 					}
+					bool complete = true;
 					for (const auto& format : wanted) {
 						const size_t there = have[format.first].size();
 						const size_t vouched = good[format.first].size();
 						complete = complete && there >= numbers.size() && vouched >= numbers.size();
-						if (there == 0)
-							missing << (missing.IsEmpty() ? "" : ", ") << format.second;
+						if (there == 0) {
+							fLibraryMissingFormats++;
+							fLibraryMissingNames << (fLibraryMissingNames.IsEmpty() ? "" : ", ")
+								<< format.second;
+						}
 						BString part;
 						part.SetToFormat(B_TRANSLATE("%s: %d of %d, %d verified"),
 							format.second.String(), (int)there, (int)numbers.size(),
 							(int)vouched);
-						summary << (summary.IsEmpty() ? "" : "  \xC2\xB7  ") << part;
+						fLibrarySummary << (fLibrarySummary.IsEmpty() ? "" : "  \xC2\xB7  ")
+							<< part;
 					}
 					fLibraryVerified = complete && !numbers.empty();
-					BString head;
-					if (fLibraryVerified)
-						head = B_TRANSLATE("Already in your library, and verified.");
-					else if (!missing.IsEmpty() && fLibraryGood.size() == numbers.size()) {
-						head.SetToFormat(B_TRANSLATE("In your library and verified, but not yet "
-							"as %s."), missing.String());
-					} else
-						head = B_TRANSLATE("Already in your library, but not complete.");
-					BString sub(summary);
-					const BString folder = message->GetString("folder", "");
-					if (!folder.IsEmpty())
-						sub << (sub.IsEmpty() ? "" : "  \xC2\xB7  ") << folder;
-					fLibraryFolder = folder;
-					// when the banner already speaks of these tracks, the library's part goes into
-					// it rather than a second strip saying much the same
-					if (fBanner != NULL && !fBanner->IsHidden(fBanner) && !fBannerRecords.empty()) {
-						BString line(fBannerSub->Text());
-						line << "  \xC2\xB7  " << B_TRANSLATE("In your library: ") << summary;
-						fBannerSub->SetText(line);
-						BString tip;
-						for (const TrackRecord& record : fBannerRecords)
-							tip << record.trackNumber << ". " << record.title << "\n";
-						tip << B_TRANSLATE("In your library: ") << summary;
-						if (!folder.IsEmpty())
-							tip << "\n" << folder;
-						fBannerSub->SetToolTip(tip.String());
-						break;
+					if (!fLibraryFolder.IsEmpty()) {
+						fLibrarySummary << (fLibrarySummary.IsEmpty() ? "" : "  \xC2\xB7  ")
+							<< fLibraryFolder;
 					}
-					fLibraryNotice = true;
-					// what is missing, or didn't verify, can be ripped on its own
-					const int32 gaps = _LibraryGaps();
-					fLibraryGaps = gaps > 0 && !fLibraryGood.empty();
-					BString gapLabel;
-					if (fLibraryGaps)
-						gapLabel.SetToFormat(B_TRANSLATE("Rip the %d missing or unverified"),
-							(int)gaps);
-					const char* open = folder.IsEmpty() ? NULL : B_TRANSLATE("Show folder");
-					_ShowNotice(head, fLibraryGaps ? gapLabel.String() : open,
-						fLibraryGaps ? open : NULL, sub,
-						fLibraryGaps ? B_TRANSLATE("Reads only the tracks the library lacks, or "
-							"has but couldn't verify, and replaces those files.")
-							: B_TRANSLATE("Opens the album's folder in Tracker."),
-						B_TRANSLATE("Opens the album's folder in Tracker."), sub);
 				}
+				_UpdateAdvice(false);
 			}
 			break;
 
@@ -2335,10 +2262,6 @@ DiscPanel::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kMsgBannerOther:
-			_ShowDriveMenu();
-			break;
-
 		case kMsgLibraryAnswer:
 		{
 			const int32 which = message->GetInt32("which", 0);
@@ -2374,37 +2297,70 @@ DiscPanel::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kMsgNoticeAct:
-			if (fLibraryNotice) {
-				if (fLibraryGaps)
-					_RipLibraryGaps();
-				else {
+		case kMsgAdviceAction:
+		{
+			const int32 slot = message->GetInt32("slot", -1);
+			if (slot < 0 || slot >= (int32)fAdviceActions.size())
+				break;
+			switch (fAdviceActions[slot]) {
+				case ACTION_TRY_HERE:
+					PostMessage(kMsgBannerTry);
+					break;
+				case ACTION_ANOTHER_DRIVE:
+					_ShowDriveMenu();
+					break;
+				case ACTION_SHOW_FOLDER:
+				{
+					BString folder = fLibraryFolder;
+					if (folder.IsEmpty() && !fBannerRecords.empty()
+							&& !fBannerRecords[0].files.empty()) {
+						BPath parent;
+						if (BPath(fBannerRecords[0].files[0].second.String()).GetParent(&parent)
+								== B_OK)
+							folder = parent.Path();
+					}
 					entry_ref ref;
-					if (get_ref_for_path(fLibraryFolder.String(), &ref) == B_OK)
+					if (!folder.IsEmpty() && get_ref_for_path(folder.String(), &ref) == B_OK)
 						be_roster->Launch(&ref);
+					break;
 				}
-				break;
+				case ACTION_RIP_MISSING:
+				case ACTION_RIP_UNVERIFIED:
+					_RipLibraryGaps();
+					break;
+				case ACTION_RIP_FORMAT:
+				case ACTION_RIP_WHOLE:
+					_HideNotice();
+					fLibraryDecided = true;
+					fSessionDecided = true;
+					PostMessage(kMsgRip);
+					break;
+				case ACTION_REDO_PROBLEM:
+					// after Stop, the first choice is the problem tracks; otherwise the second
+					_HideNotice();
+					_RipAlertAnswered(fAsk.canceled && !fAsk.canRetry ? 1 : 2);
+					break;
+				case ACTION_RECOVER:
+					_HideNotice();
+					_RipAlertAnswered(1);
+					break;
+				case ACTION_SEARCH_NAME:
+					PostMessage(kMsgSearchByName);
+					break;
+				case ACTION_RETRY_ENCODES:
+					_HideNotice();
+					PostMessage(kMsgRetryEncodes);
+					break;
 			}
-			_HideNotice();
-			_RipAlertAnswered(1);
 			break;
-
-		case kMsgNoticeAct2:
-			if (fLibraryNotice) {
-				entry_ref ref;
-				if (get_ref_for_path(fLibraryFolder.String(), &ref) == B_OK)
-					be_roster->Launch(&ref);
-				break;
-			}
-			_HideNotice();
-			_RipAlertAnswered(2);
-			break;
+		}
 
 		case kMsgNoticeClose:
 		{
-			const bool library = fLibraryNotice;
+			// closing what a rip's end said counts as "not now": the disc may go out as set
+			const bool afterRip = fAdviceAfterRip;
 			_HideNotice();
-			if (!library)
+			if (afterRip)
 				_RipAlertAnswered(0);
 			break;
 		}
@@ -2444,10 +2400,6 @@ DiscPanel::MessageReceived(BMessage* message)
 			fShared.window.SendMessage(&show);
 			break;
 		}
-
-		case kMsgBannerLater:
-			_HideRecordBanner();
-			break;
 
 		case kMsgBannerForget:
 		{
@@ -4164,37 +4116,281 @@ DiscPanel::_CheckLibrary()
 }
 
 
-void
-DiscPanel::_ShowNotice(const BString& text, const char* act, const char* act2,
-	const BString& details, const char* tip, const char* tip2, const BString& sub)
+// The facts about this disc, and the one strip they call for.
+bool
+DiscPanel::_UpdateAdvice(bool afterRip)
 {
+	if (fDisc.id.IsEmpty() || fRipThread >= 0)
+		return false;
+	// a disc just sent to another drive is being tried again: the strip has nothing to add
+	if (!afterRip && fDisc.id == fShared.sentAway && fDriveChoice == fShared.sentFrom) {
+		_HideRecordBanner();
+		return false;
+	}
+	fBannerRecords.clear();
+	for (const Track& track : fAlbum.tracks) {
+		TrackRecord record;
+		if (LoadRecord(fDisc.id, track.number, record))
+			fBannerRecords.push_back(record);
+	}
+	fBannerTried.clear();
+	for (const TrackRecord& record : fBannerRecords) {
+		for (const BString& drive : record.drives) {
+			if (std::find(fBannerTried.begin(), fBannerTried.end(), drive) == fBannerTried.end())
+				fBannerTried.push_back(drive);
+		}
+	}
+	auto modelOf = [](const BString& name) {
+		BString model(name);
+		const int32 comma = model.FindFirst(", firmware");
+		if (comma >= 0)
+			model.Truncate(comma);
+		return model;
+	};
+	auto tried = [&](const BString& model) {
+		return std::find(fBannerTried.begin(), fBannerTried.end(), model) != fBannerTried.end();
+	};
+
+	AdviceFacts facts = afterRip ? fRipFacts : AdviceFacts();
+	facts.afterRip = afterRip;
+	for (const Track& track : fAlbum.tracks)
+		facts.totalTracks += track.number >= fDisc.firstTrack ? 1 : 0;
+	facts.libraryChecked = fLibraryChecked;
+	facts.inLibrary = (int)fLibraryHave.size();
+	facts.libraryGood = (int)fLibraryGood.size();
+	facts.missingFormats = (int)fLibraryMissingFormats;
+	facts.hasFolder = !fLibraryFolder.IsEmpty();
+	facts.noted = (int)fBannerRecords.size();
+	facts.drivesTried = (int)fBannerTried.size();
+	facts.thisDriveTried = tried(modelOf(fDriveModel));
+	// the drives that haven't had a go, whether or not they are free just now
+	facts.freeDrives = 0;
+	facts.everyDriveTried = true;
+	if (fShared.panels != NULL) {
+		for (DiscPanel* panel : *fShared.panels) {
+			if (panel == this || panel->Drive().IsEmpty() || tried(modelOf(panel->DriveModel())))
+				continue;
+			facts.freeDrives++;
+			facts.everyDriveTried = false;
+		}
+	}
+	if (!facts.thisDriveTried)
+		facts.everyDriveTried = false;
+
+	const Advice advice = ChooseAdvice(facts);
+	fAdviceAfterRip = afterRip;
+	if (advice.kind == ADVICE_NONE) {
+		_HideNotice();
+		return false;
+	}
+	return _ShowAdvice(advice, facts);
+}
+
+
+// Says it: the two lines and the buttons.
+bool
+DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
+{
+	const int32 unverified = facts.afterRip ? std::max(0, facts.ripped - facts.verified)
+		: facts.noted;
+	BString suspects;
+	for (size_t i = 0; i < fBannerRecords.size() && i < 2; i++)
+		suspects << (suspects.IsEmpty() ? "" : ", ") << fBannerRecords[i].title;
+	if (fBannerRecords.size() > 2) {
+		BString more;
+		more.SetToFormat(B_TRANSLATE(", and %d more"), (int)fBannerRecords.size() - 2);
+		suspects << more;
+	}
+	BString all;
+	for (const TrackRecord& record : fBannerRecords)
+		all << record.trackNumber << ". " << record.title << "\n";
+	BString head, sub, tip(all);
+	auto plural = [&](int32 n, const char* one, const char* many) {
+		BString text;
+		text.SetToFormat(n == 1 ? one : many, (int)n);
+		return text;
+	};
+	switch (advice.kind) {
+		case ADVICE_LIBRARY_COMPLETE:
+			head = B_TRANSLATE("Already in your library, and verified.");
+			sub = fLibrarySummary;
+			break;
+		case ADVICE_LIBRARY_FORMAT_MISSING:
+			head.SetToFormat(B_TRANSLATE("In your library and verified, but not yet as %s."),
+				fLibraryMissingNames.String());
+			sub = fLibrarySummary;
+			break;
+		case ADVICE_LIBRARY_TRACKS_MISSING:
+			head.SetToFormat(B_TRANSLATE("Already in your library: %d of %d tracks."),
+				(int)facts.inLibrary, (int)facts.totalTracks);
+			sub = fLibrarySummary;
+			break;
+		case ADVICE_LIBRARY_UNVERIFIED:
+			head = plural(facts.totalTracks - facts.libraryGood,
+				B_TRANSLATE("%d track in your library isn't verified."),
+				B_TRANSLATE("%d tracks in your library aren't verified."));
+			sub = fLibrarySummary;
+			break;
+		case ADVICE_NOTES_FILES_GONE:
+			head = plural(unverified, B_TRANSLATE("An earlier try left notes for %d track, but "
+				"its file isn't in the library."), B_TRANSLATE("An earlier try left notes for %d "
+				"tracks, but their files aren't in the library."));
+			sub = BString(B_TRANSLATE("Suspect: ")) << suspects;
+			break;
+		case ADVICE_NOTES_NEW_DRIVE:
+			head = plural(unverified, B_TRANSLATE("%d track didn't verify last time. Try it in "
+				"this drive?"), B_TRANSLATE("%d tracks didn't verify last time. Try them in "
+				"this drive?"));
+			sub = BString(B_TRANSLATE("Suspect: ")) << suspects;
+			if (!fLibrarySummary.IsEmpty())
+				sub << "  \xC2\xB7  " << B_TRANSLATE("In your library: ") << fLibrarySummary;
+			break;
+		case ADVICE_NOTES_THIS_TRIED:
+			head = plural(unverified, B_TRANSLATE("%d track still didn't verify."),
+				B_TRANSLATE("%d tracks still didn't verify."));
+			sub.SetToFormat(B_TRANSLATE("%d drive(s) have tried; %d haven't yet. Suspect: "),
+				(int)facts.drivesTried, (int)facts.freeDrives);
+			sub << suspects;
+			break;
+		case ADVICE_BEST_WE_COULD_DO:
+			head = B_TRANSLATE("This is the best we could do.");
+			sub.SetToFormat(plural(unverified, B_TRANSLATE("%d track matches neither database "
+				"after %%d drive(s)."), B_TRANSLATE("%d tracks match neither database after "
+				"%%d drive(s).")).String(), (int)std::max<int32>(1, facts.drivesTried));
+			sub << " " << B_TRANSLATE("Most likely they sound fine.");
+			if (!suspects.IsEmpty())
+				sub << "  \xC2\xB7  " << suspects;
+			break;
+		case ADVICE_ENCODE_FAILED:
+			head = plural(facts.failedEncodes, B_TRANSLATE("%d file didn't save."),
+				B_TRANSLATE("%d files didn't save."));
+			sub = B_TRANSLATE("The audio was kept, so the disc isn't read again.");
+			break;
+		case ADVICE_UNCERTAIN:
+			head = plural(facts.uncertain, B_TRANSLATE("%d track couldn't be confirmed: the two "
+				"reads disagreed."), B_TRANSLATE("%d tracks couldn't be confirmed: the two reads "
+				"disagreed."));
+			sub = B_TRANSLATE("The best copy is saved; listen to it before you keep it.");
+			break;
+		case ADVICE_UNVERIFIED_REST_OK:
+			head = plural(unverified, facts.restOfDiscVerified
+				? B_TRANSLATE("%d track didn't verify, though the rest of the disc did.")
+				: B_TRANSLATE("%d track didn't verify."), facts.restOfDiscVerified
+				? B_TRANSLATE("%d tracks didn't verify, though the rest of the disc did.")
+				: B_TRANSLATE("%d tracks didn't verify."));
+			sub = facts.restOfDiscVerified
+				? B_TRANSLATE("Probably a misread: another read may get it right.")
+				: B_TRANSLATE("Another read may get it right.");
+			break;
+		case ADVICE_RECOVER:
+			head = plural(unverified, B_TRANSLATE("%d track didn't verify."),
+				B_TRANSLATE("%d tracks didn't verify."));
+			sub = B_TRANSLATE("Recover rereads the doubtful spots many times, for up to 10 "
+				"minutes.");
+			break;
+		case ADVICE_PRESSING_UNKNOWN:
+			head = B_TRANSLATE("None of the tracks match, so this is probably a pressing the "
+				"databases don't have.");
+			sub = B_TRANSLATE("The files read cleanly. Search by name can find this album's "
+				"details.");
+			break;
+		case ADVICE_NO_DATABASE:
+			head = B_TRANSLATE("No database knows this disc.");
+			sub = B_TRANSLATE("The files read cleanly, so they are probably fine.");
+			break;
+		default:
+			return false;
+	}
+	if (!fLibrarySummary.IsEmpty() && !fBannerRecords.empty())
+		tip << B_TRANSLATE("In your library: ") << fLibrarySummary;
+	fNoticeText->SetText(head);
+	fNoticeText->SetToolTip(tip.String());
 	fNoticeSub->SetText(sub);
-	fNoticeAct->SetToolTip(tip);
-	fNoticeAct2->SetToolTip(tip2);
-	fNoticeText->SetText(text);
-	fNoticeText->SetToolTip(details.String());
-	fNoticeAct->SetLabel(act != NULL ? act : "");
-	fNoticeAct2->SetLabel(act2 != NULL ? act2 : "");
-	for (BButton* button : { fNoticeAct, fNoticeAct2 }) {
-		// the label is new, so the button's size has to be asked for again
+	fNoticeSub->SetToolTip(tip.String());
+
+	// the buttons, in the order ChooseAdvice gave them
+	fAdviceActions = advice.actions;
+	const int32 gaps = _LibraryGaps();
+	for (int32 slot = 0; slot < 3; slot++) {
+		BButton* button = fAdviceButton[slot];
+		BString label, hint;
+		if (slot < (int32)advice.actions.size()) {
+			switch (advice.actions[slot]) {
+				case ACTION_TRY_HERE:
+					label = B_TRANSLATE("Try in this drive");
+					hint = B_TRANSLATE("Reads the tracks that didn't verify in this drive and "
+						"combines what it sees with what the other drives saw.");
+					break;
+				case ACTION_ANOTHER_DRIVE:
+					label = B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS);
+					hint = B_TRANSLATE("Moves the disc to another drive that hasn't read these "
+						"tracks yet.");
+					break;
+				case ACTION_SHOW_FOLDER:
+					label = B_TRANSLATE("Show folder");
+					hint = B_TRANSLATE("Opens the album's folder in Tracker.");
+					break;
+				case ACTION_RIP_MISSING:
+				case ACTION_RIP_UNVERIFIED:
+					label.SetToFormat(B_TRANSLATE("Rip the %d missing or unverified"), (int)gaps);
+					hint = B_TRANSLATE("Reads only the tracks the library lacks, or has but "
+						"couldn't verify, and replaces those files.");
+					break;
+				case ACTION_RIP_FORMAT:
+					label.SetToFormat(B_TRANSLATE("Rip as %s"), fLibraryMissingNames.String());
+					hint = B_TRANSLATE("Rips the disc again for the format that isn't there. "
+						"Files that exist can be kept.");
+					break;
+				case ACTION_RIP_WHOLE:
+					label = B_TRANSLATE("Rip the whole disc");
+					break;
+				case ACTION_REDO_PROBLEM:
+					label.SetToFormat(B_TRANSLATE("Redo problem tracks (%d)"),
+						(int)fAsk.troubled.size());
+					hint = B_TRANSLATE("Reads only the tracks that didn't verify again with "
+						"Careful reading, which compares two reads. It replaces their files.");
+					break;
+				case ACTION_RECOVER:
+					label.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)fAsk.troubled.size());
+					hint = B_TRANSLATE("Reads the doubtful spots again and again, and keeps the "
+						"readings the databases agree with. It can take 10 minutes.");
+					break;
+				case ACTION_SEARCH_NAME:
+					label = B_TRANSLATE("Search by name" B_UTF8_ELLIPSIS);
+					break;
+				case ACTION_RETRY_ENCODES:
+					label = B_TRANSLATE("Retry failed encodes");
+					hint = B_TRANSLATE("Encodes the failed files again from the audio that was "
+						"kept, without reading the disc.");
+					break;
+			}
+		}
+		button->SetLabel(label.String());
+		button->SetToolTip(hint.IsEmpty() ? NULL : hint.String());
 		TightenButton(button);
-		const bool wanted = button->Label() != NULL && button->Label()[0] != '\0';
-		// asked of the button alone: while the strip is hidden IsHidden() is true for all
+		const bool wanted = !label.IsEmpty();
 		if (wanted && button->IsHidden(button))
 			button->Show();
 		else if (!wanted && !button->IsHidden(button))
 			button->Hide();
 	}
+	// More: a different copy of the disc, or forget what was learned; only with notes about it
+	const bool more = advice.more && !fBannerRecords.empty();
+	if (more && fAdviceMore->IsHidden(fAdviceMore))
+		fAdviceMore->Show();
+	else if (!more && !fAdviceMore->IsHidden(fAdviceMore))
+		fAdviceMore->Hide();
 	fNotice->InvalidateLayout();
 	if (fNotice->IsHidden(fNotice))
 		fNotice->Show();
+	return true;
 }
 
 
 void
 DiscPanel::_HideNotice()
 {
-	fLibraryNotice = false;
+	fAdviceActions.clear();
 	if (fNotice != NULL && !fNotice->IsHidden(fNotice))
 		fNotice->Hide();
 }
@@ -4205,87 +4401,14 @@ DiscPanel::_HideRecordBanner()
 {
 	_HideNotice();
 	fBannerRecords.clear();
-	if (fBanner != NULL && !fBanner->IsHidden(fBanner))
-		fBanner->Hide();
 }
 
 
-// A disc that went in has tracks that never verified, and what its drives read of them is kept.
+// What is known of the disc as it goes in: its library files and the notes of earlier tries.
 void
 DiscPanel::_ShowRecordBanner()
 {
-	fBannerRecords.clear();
-	if (fBanner == NULL || fDisc.id.IsEmpty() || fRipThread >= 0)
-		return;
-	// a disc just sent to another drive is being tried again: the banner has nothing to add
-	if (fDisc.id == fShared.sentAway && fDriveChoice == fShared.sentFrom) {
-		_HideRecordBanner();
-		return;
-	}
-	for (const Track& track : fAlbum.tracks) {
-		TrackRecord record;
-		if (LoadRecord(fDisc.id, track.number, record))
-			fBannerRecords.push_back(record);
-	}
-	if (fBannerRecords.empty()) {
-		_HideRecordBanner();
-		return;
-	}
-	const TrackRecord& first = fBannerRecords[0];
-	// the drives that have tried are never offered again
-	fBannerTried.clear();
-	for (const TrackRecord& record : fBannerRecords) {
-		for (const BString& drive : record.drives) {
-			if (std::find(fBannerTried.begin(), fBannerTried.end(), drive) == fBannerTried.end())
-				fBannerTried.push_back(drive);
-		}
-	}
-	BString here(fDriveModel);
-	const int32 hereComma = here.FindFirst(", firmware");
-	if (hereComma >= 0)
-		here.Truncate(hereComma);
-	const bool triedHere = std::find(fBannerTried.begin(), fBannerTried.end(), here)
-		!= fBannerTried.end();
-	if (fBannerTry != NULL) {
-		if (!triedHere && fBannerTry->IsHidden(fBannerTry))
-			fBannerTry->Show();
-		else if (triedHere && !fBannerTry->IsHidden(fBannerTry))
-			fBannerTry->Hide();
-	}
-	// what it says depends on whether this drive has just had its go
-	BString text;
-	const int32 count = (int32)fBannerRecords.size();
-	if (triedHere) {
-		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track still didn't verify.")
-			: B_TRANSLATE("%d tracks still didn't verify."), (int)count);
-	} else {
-		text.SetToFormat(count == 1 ? B_TRANSLATE("%d track didn't verify last time. Try it "
-			"in this drive?") : B_TRANSLATE("%d tracks didn't verify last time. Try them in "
-			"this drive?"), (int)count);
-	}
-	BString suspects(count == 1 ? B_TRANSLATE("Suspect track: ") : B_TRANSLATE("Suspect tracks: "));
-	suspects << first.title;
-	if (count > 1) {
-		BString more;
-		more.SetToFormat(B_TRANSLATE(", and %d more"), (int)count - 1);
-		suspects << more;
-	}
-	if (fBannerOther != NULL) {
-		// another drive is for when this one has had its go
-		const bool offerOther = triedHere;
-		if (offerOther && fBannerOther->IsHidden(fBannerOther))
-			fBannerOther->Show();
-		else if (!offerOther && !fBannerOther->IsHidden(fBannerOther))
-			fBannerOther->Hide();
-	}
-	fBannerText->SetText(text);
-	fBannerSub->SetText(suspects);
-	BString all;
-	for (const TrackRecord& record : fBannerRecords)
-		all << record.trackNumber << ". " << record.title << "\n";
-	fBannerSub->SetToolTip(all.String());
-	if (fBanner->IsHidden(fBanner))
-		fBanner->Show();
+	_UpdateAdvice(false);
 }
 
 
@@ -6077,8 +6200,33 @@ DiscPanel::_RipFinished(BMessage* message)
 		fRipScripted = false;
 		return;
 	}
-	BString report(message->GetString("report", ""));
 	const bool canRetry = !fRetry.empty();
+	// what the strip is chosen from, and what its buttons will do
+	std::set<int32> inDoubt = troubled;
+	inDoubt.insert(unmatched.begin(), unmatched.end());
+	fRipFacts = AdviceFacts();
+	fRipFacts.afterRip = true;
+	fRipFacts.ripped = (int)fRipped.size();
+	fRipFacts.uncertain = (int)uncertain;
+	fRipFacts.verified = std::max(0, fRipFacts.ripped
+		- std::max((int)inDoubt.size(), (int)uncertain));
+	fRipFacts.failedEncodes = canRetry ? std::max((int)failed, 1) : 0;
+	fRipFacts.restOfDiscVerified = fRipFacts.verified > 0 || !fLibraryGood.empty();
+	fRipFacts.databasesKnowDisc = fArState == 3 || fCtdbState == 3;
+	fRipFacts.nothingMatched = fRipFacts.verified == 0 && fRipFacts.ripped > 0
+		&& !inDoubt.empty() && !offer && !recoverOffer && !mergeOffer && failed == 0;
+	fRipFacts.canRecover = recoverOffer;
+	fRipFacts.canRedo = offer;
+	fAsk.merge = false;
+	fAsk.recover = recoverOffer;
+	fAsk.troubled = recoverOffer ? unmatched : troubled;
+	fAsk.canceled = canceled;
+	fAsk.canRetry = canRetry && !recoverOffer;
+	fAsk.eject = eject;
+	fAsk.summary = summary;
+	if (_UpdateAdvice(true))
+		return;
+	BString report(message->GetString("report", ""));
 	if (canRetry) {
 		report << B_TRANSLATE("The audio was kept, so the disc isn't read again. Fix the "
 			"problem, then retry the failed encodes.") << "\n";
@@ -6107,77 +6255,10 @@ DiscPanel::_RipFinished(BMessage* message)
 		line.SetToFormat(B_TRANSLATE("Not matching AccurateRip: %s."), mismatched.String());
 		text << line << "\n";
 	}
-	if (mergeOffer) {
-		// the banner offers the other drives; the disc stays in until one is chosen
-		fAsk.merge = false;
-		_ShowRecordBanner();
-		return;
-	}
-	fAsk.merge = false;
-	if (recoverOffer) {
-		BString recover, shortText;
-		recover.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)unmatched.size());
-		shortText.SetToFormat(B_TRANSLATE("%d track(s) still don't match."),
-			(int)unmatched.size());
-		fAsk.troubled = unmatched;
-		fAsk.canceled = canceled;
-		fAsk.canRetry = false;
-		fAsk.eject = eject;
-		fAsk.summary = summary;
-		fAsk.recover = true;
-		_ShowNotice(shortText, recover.String(), NULL, text,
-			B_TRANSLATE("Reads the doubtful spots again and again, and keeps the readings "
-				"the databases agree with. It can take 10 minutes."), NULL,
-			B_TRANSLATE("Recover rereads the doubtful spots many times, for up to 10 minutes."));
-		return;
-	}
-	fAsk.recover = false;
-	if (!offer && canRetry) {
-		BAlert* alert = new BAlert("report", text, B_TRANSLATE("OK"),
-			B_TRANSLATE("Retry failed encodes"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetShortcut(0, B_ESCAPE);
-		if (alert->Go() == 1)
-			PostMessage(kMsgRetryEncodes);
-		return;
-	}
-	if (!offer && failed == 0 && (uncertain > 0 || !unmatched.empty())) {
-		// nothing more to try: say so, and that the track is still there to play
-		fAsk.eject = eject;
-		fAsk.summary = summary;
-		fAsk.canRetry = false;
-		_ShowNotice(B_TRANSLATE("Nothing more to try for the track(s) that didn't verify."),
-			NULL, NULL, text, NULL, NULL, B_TRANSLATE("The best copy is saved and will likely "
-				"sound fine; play it when you like."));
-		return;
-	}
 	if (!offer) {
 		(new BAlert("report", text, B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 			B_WARNING_ALERT))->Go(NULL);
-		return;
 	}
-
-	BString those;
-	those.SetToFormat(B_TRANSLATE("Redo problem tracks (%d)"), (int)troubled.size());
-	// after Stop, redoing the whole rip would carry on with what was stopped
-	// with encodes to retry as well, the second choice is retrying them, not redoing it all
-	fAsk.troubled = troubled;
-	fAsk.canceled = canceled;
-	fAsk.canRetry = canRetry;
-	fAsk.eject = eject;
-	fAsk.summary = summary;
-	text << "\n" << B_TRANSLATE("Careful reading checks the audio, but takes much longer. "
-		"It replaces the files of the tracks it reads.");
-	const char* redoTip = B_TRANSLATE("Reads only the tracks that didn't verify again with "
-		"Careful reading, which compares two reads. It replaces their files.");
-	_ShowNotice(B_TRANSLATE("Reading had trouble."),
-		canceled || canRetry ? (canRetry ? B_TRANSLATE("Retry failed encodes") : those.String())
-			: B_TRANSLATE("Redo whole rip"),
-		canceled || canRetry ? (canRetry ? those.String() : NULL) : those.String(), text,
-		canceled || canRetry ? (canRetry ? B_TRANSLATE("Encodes the failed files again from the "
-			"audio that was kept, without reading the disc.") : redoTip)
-			: B_TRANSLATE("Reads every track again with Careful reading, which compares two "
-				"reads. It takes much longer and replaces the files."),
-		canceled || canRetry ? (canRetry ? redoTip : NULL) : redoTip);
 }
 
 

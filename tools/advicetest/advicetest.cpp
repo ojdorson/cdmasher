@@ -84,7 +84,7 @@ main()
 	{
 		AdviceFacts f = Disc();
 		f.afterRip = true; f.ripped = 16; f.verified = 12; f.restOfDiscVerified = true;
-		f.freeDrives = 3;
+		f.freeDrives = 3; f.canRedo = true;
 		Expect(f, ADVICE_UNVERIFIED_REST_OK, { ACTION_REDO_PROBLEM, ACTION_ANOTHER_DRIVE },
 			"some unverified, the rest verified, drives free");
 		f.freeDrives = 0; f.canRecover = true;
@@ -97,9 +97,17 @@ main()
 		// a few tracks ripped alone from a disc the library knows: in doubt, not another pressing
 		AdviceFacts f = Disc();
 		f.afterRip = true; f.ripped = 5; f.verified = 1; f.restOfDiscVerified = true;
-		f.nothingMatched = false; f.freeDrives = 2;
+		f.nothingMatched = false; f.freeDrives = 2; f.canRedo = true;
 		Expect(f, ADVICE_UNVERIFIED_REST_OK, { ACTION_REDO_PROBLEM, ACTION_ANOTHER_DRIVE },
 			"a partial rip of a known disc offers something");
+	}
+	{
+		// after a Recover, with other drives free and no careful redo to offer: only the drive
+		AdviceFacts f = Disc();
+		f.afterRip = true; f.ripped = 4; f.verified = 0; f.noted = 4; f.thisDriveTried = true;
+		f.freeDrives = 2; f.canRedo = false;
+		Expect(f, ADVICE_UNVERIFIED_REST_OK, { ACTION_ANOTHER_DRIVE },
+			"after Recover with drives free: another drive only");
 	}
 	{
 		AdviceFacts f = Disc();
@@ -112,7 +120,7 @@ main()
 	{
 		AdviceFacts f = Disc();
 		f.afterRip = true; f.ripped = 16; f.verified = 13; f.uncertain = 3;
-		f.freeDrives = 2;
+		f.freeDrives = 2; f.canRedo = true;
 		Expect(f, ADVICE_UNCERTAIN, { ACTION_REDO_PROBLEM, ACTION_ANOTHER_DRIVE },
 			"the careful reads disagreed");
 		f.freeDrives = 0; f.thisDriveTried = true;

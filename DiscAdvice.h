@@ -38,6 +38,7 @@ struct AdviceFacts {
 	int		uncertain = 0;				// tracks the careful reads disagreed on
 	int		failedEncodes = 0;
 	bool	canRecover = false;			// Recover is still to be offered
+	bool	canRedo = false;			// a careful read of the tracks in doubt can be offered
 };
 
 

@@ -15,6 +15,7 @@
 #include "Disc.h"
 #include "RipMonitor.h"
 #include "DriveInfo.h"
+#include "DiscAdvice.h"
 #include "Record.h"
 #include "Settings.h"
 #include "Sources.h"
@@ -367,15 +368,9 @@ private:
 			std::set<int32>		fAgain;
 			int32				fOffsetHint = 0;			// samples to add to the drive's offset, suggested
 			// what an earlier try left on record, offered when its disc goes in
-			class BGroupView*	fBanner = NULL;
-			class BStringView*	fBannerText = NULL;
-			class BStringView*	fBannerSub = NULL;
-			class BButton*		fBannerOther = NULL;
-			class BButton*		fBannerTry = NULL;
 			dev_t				fDiscDevice = -1;			// the volume of the disc shown
 			BString				fLibraryKey;			// the disc and release the library was checked for
 			bool				fLibraryVerified = false;	// it is all there, and verified
-			bool				fLibraryNotice = false;	// the strip shows what the library holds
 			BString				fLibraryFolder;
 			void				_CheckLibrary();
 			int32				_LibraryGaps() const;
@@ -383,18 +378,24 @@ private:
 			std::set<int32>		fLibraryHave;			// track numbers the library holds
 			std::set<int32>		fLibraryGood;			// and those of them that verified
 			bool				fLibraryDecided = false;	// the question about it was answered
-			bool				fLibraryGaps = false;	// the strip offers to rip what's missing
 			bool				fSessionDecided = false;	// the question about earlier tries was answered
 			std::set<int32>		fSessionTracks;
 			// what a rip that ended in trouble offers, where a window would stop the other tabs
 			class BGroupView*	fNotice = NULL;
 			class BStringView*	fNoticeText = NULL;
 			class BStringView*	fNoticeSub = NULL;
-			class BButton*		fNoticeAct = NULL;
-			class BButton*		fNoticeAct2 = NULL;
-			void				_ShowNotice(const BString& text, const char* act, const char* act2,
-									const BString& details, const char* tip = NULL,
-									const char* tip2 = NULL, const BString& sub = BString());
+			// the one strip: what is known of the disc, chosen by ChooseAdvice (DiscAdvice.h)
+			class BButton*		fAdviceButton[3] = { NULL, NULL, NULL };
+			class BButton*		fAdviceMore = NULL;
+			std::vector<AdviceAction>	fAdviceActions;		// what the buttons do, in order
+			AdviceFacts			fRipFacts;				// what the rip that just ended found
+			bool				fAdviceAfterRip = false;	// the strip is about that rip
+			bool				fLibraryChecked = false;
+			int32				fLibraryMissingFormats = 0;
+			BString				fLibraryMissingNames;
+			BString				fLibrarySummary;
+			bool				_UpdateAdvice(bool afterRip);
+			bool				_ShowAdvice(const Advice& advice, const AdviceFacts& facts);
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;

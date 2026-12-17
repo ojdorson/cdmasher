@@ -31,7 +31,9 @@ ChooseAdvice(const AdviceFacts& f)
 		if (f.uncertain > 0) {
 			if (NothingLeftToTry(f))
 				return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
-			std::vector<AdviceAction> actions = { ACTION_REDO_PROBLEM };
+			std::vector<AdviceAction> actions;
+			if (f.canRedo)
+				actions.push_back(ACTION_REDO_PROBLEM);
 			if (f.freeDrives > 0)
 				actions.push_back(ACTION_ANOTHER_DRIVE);
 			return Make(ADVICE_UNCERTAIN, actions);
@@ -41,7 +43,9 @@ ChooseAdvice(const AdviceFacts& f)
 				return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
 			if (f.canRecover && f.freeDrives == 0)
 				return Make(ADVICE_RECOVER, { ACTION_RECOVER });
-			std::vector<AdviceAction> actions = { ACTION_REDO_PROBLEM };
+			std::vector<AdviceAction> actions;
+			if (f.canRedo)
+				actions.push_back(ACTION_REDO_PROBLEM);
 			if (f.freeDrives > 0)
 				actions.push_back(ACTION_ANOTHER_DRIVE);
 			return Make(ADVICE_UNVERIFIED_REST_OK, actions);
