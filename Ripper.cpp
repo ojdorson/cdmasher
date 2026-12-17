@@ -1169,7 +1169,10 @@ WorkingRoot(const Output& output)
 		if (BVolume(device).GetRootDirectory(&top) == B_OK && path.SetTo(&top, NULL) == B_OK) {
 			BString root(path.Path());
 			root << "/.cdmasher-work";
-			if (BEntry(root.String()).Exists() || create_directory(root.String(), 0755) == B_OK)
+			// another thread may make it first, which fails create_directory() for this one
+			if (!BEntry(root.String()).Exists())
+				create_directory(root.String(), 0755);
+			if (BEntry(root.String()).Exists())
 				return root;
 		}
 	}
