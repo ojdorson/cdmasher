@@ -21,6 +21,8 @@ Run on the Haiku machine, with CD Masher closed unless a step says otherwise.
 6. Rip only some tracks of a disc whose other tracks verify, and have them miss: they are
    in doubt (strip and notes), not "another pressing".
 7. Eject another drive while a finished tab is showing: its checkmarks stay.
+8a. Stop and eject a struggling drive's disc, then put the disc in another drive: the first tab
+    clears (no ghost album, no old statuses).
 8. Switch tabs while a strip is up, then back: no strip is left over from a disc that went.
 9. A disc already in the library: the strip says what is there, by format; Trash doesn't count.
 10. A single or a promo: the match is marked as a guess, Source > Search by name finds it,
