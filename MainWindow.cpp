@@ -1990,8 +1990,9 @@ DiscPanel::MessageReceived(BMessage* message)
 					&& message->GetInt32("generation", 0) == fScanGeneration
 					&& fRipThread < 0) {
 				std::vector<Album>& list = fSources[SOURCE_MUSICBRAINZ];
+				// the guesses made from the disc's length are what the person has just replaced
 				for (size_t i = 0; i < list.size();) {
-					if (list[i].releaseID == album->releaseID)
+					if (list[i].releaseID == album->releaseID || list[i].guess)
 						list.erase(list.begin() + i);
 					else
 						i++;
@@ -3686,7 +3687,8 @@ DiscPanel::_SourceArrived(BMessage* message)
 		}
 		fCaaCovers.clear();
 		for (const Album& album : matches) {
-			if (album.hasCover) {
+			// a release matched on the disc's length alone is probably another album's
+			if (album.hasCover && !album.guess) {
 				BString label("MusicBrainz: ");
 				label << album.title;
 				if (!album.MatchDescription().IsEmpty())
@@ -5245,11 +5247,31 @@ DiscPanel::_ChooseLayoutFolder(uint32 what, const char* label)
 	BMessenger target(this);
 	fLayoutPanel = new BFilePanel(B_OPEN_PANEL, &target, NULL, B_DIRECTORY_NODE, false,
 		&message);
-	// it starts at the library, or at home, rather than wherever it was last
+	// it starts at the library, or at home, rather than wherever it was last: the folder that
+	// holds every format's folder
 	entry_ref start;
 	BString where;
-	for (int32 format = 0; format < FORMAT_IMAGE && where.IsEmpty(); format++)
-		where = fSettings.formats[format].folder;
+	for (int32 format = 0; format < FORMAT_IMAGE; format++) {
+		const BString& folder = fSettings.formats[format].folder;
+		if (folder.IsEmpty())
+			continue;
+		if (where.IsEmpty()) {
+			where = folder;
+			continue;
+		}
+		// the folders the two paths share, whole names only
+		int32 same = 0, i = 0;
+		while (i < where.Length() && i < folder.Length() && where[i] == folder[i]) {
+			if (where[i] == '/')
+				same = i;
+			i++;
+		}
+		// one folder inside the other is the shared one itself
+		if ((i == where.Length() && i < folder.Length() && folder[i] == '/')
+				|| (i == where.Length() && i == folder.Length()))
+			same = i;
+		where.Truncate(same > 0 ? same : 1);
+	}
 	if (where.IsEmpty() || get_ref_for_path(where.String(), &start) != B_OK) {
 		BPath home;
 		find_directory(B_USER_DIRECTORY, &home);
