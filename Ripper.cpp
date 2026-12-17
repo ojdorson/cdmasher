@@ -3306,10 +3306,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			// many mismatches point at the disc or the offset, not at a bad read of each: a third
 			// of the disc at most, and only where most of it verified
 			const size_t allowed = std::max<size_t>(3, job.album.tracks.size() / 3);
-			if (strong.size() <= allowed && state.verifiedTracks.size() * 2 >= job.album.tracks.size())
+			const bool redoAtOnce = strong.size() <= allowed
+				&& state.verifiedTracks.size() * 2 >= job.album.tracks.size();
+			if (redoAtOnce)
 				state.autoRedo = strong;
 			for (int32 t : strong) {
-				state.troubled.erase(t);
+				// they are read again at once, or else they stay in doubt and are offered
+				if (redoAtOnce)
+					state.troubled.erase(t);
 				BString line;
 				line.SetToFormat(B_TRANSLATE("the other tracks match one pressing's records, "
 					"and this one doesn't match what several other rips of it have."));
