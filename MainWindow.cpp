@@ -1936,6 +1936,21 @@ DiscPanel::MessageReceived(BMessage* message)
 					if (!folder.IsEmpty())
 						sub << (sub.IsEmpty() ? "" : "  \xC2\xB7  ") << folder;
 					fLibraryFolder = folder;
+					// when the banner already speaks of these tracks, the library's part goes into
+					// it rather than a second strip saying much the same
+					if (fBanner != NULL && !fBanner->IsHidden(fBanner) && !fBannerRecords.empty()) {
+						BString line(fBannerSub->Text());
+						line << "  \xC2\xB7  " << B_TRANSLATE("In your library: ") << summary;
+						fBannerSub->SetText(line);
+						BString tip;
+						for (const TrackRecord& record : fBannerRecords)
+							tip << record.trackNumber << ". " << record.title << "\n";
+						tip << B_TRANSLATE("In your library: ") << summary;
+						if (!folder.IsEmpty())
+							tip << "\n" << folder;
+						fBannerSub->SetToolTip(tip.String());
+						break;
+					}
 					fLibraryNotice = true;
 					// what is missing, or didn't verify, can be ripped on its own
 					const int32 gaps = _LibraryGaps();
