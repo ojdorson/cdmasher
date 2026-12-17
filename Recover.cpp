@@ -481,6 +481,214 @@ struct Search {
 	}
 };
 
+// What the readings of every drive so far add up to for a track: whether some drive's readings
+// alone agree with a database, whether a combination of the readings in doubt does, and which
+// sectors are still undecided. Nothing here reads a drive, so it can be tried without one.
+struct PoolAnalysis {
+	bool								matched = false;
+	std::map<int32, std::vector<uint8> >	picked;		// what the matching combination has
+	std::map<int32, std::vector<Candidate> >	multi;	// sectors read differently by someone
+	std::set<int32>						unread;
+	std::set<int32>						undecided;
+	std::vector<uint8>					fixed;		// the reading of every other sector
+	std::vector<uint8>					bestVotes;	// the reads behind each sector's best reading
+	int32								misaligned = 0;
+	int32								drives = 1;
+	int32								disputed = 0;
+	int32								unreadCount = 0;
+	int64								combinations = 0;
+	int32								matches = 0;
+	int32								soleSource = 0;	// 1: this drive's readings matched alone, 2: another drive's
+};
+
+
+void
+AnalyzePools(const AlignedPool& own, int32 frameCount, const std::vector<AlignedPool>& others,
+	const Place& place, const std::set<uint32>& targets, const std::set<uint32>& crcTargets,
+	bool canSearch, PoolAnalysis& a)
+{
+	std::vector<const AlignedPool*> pools;
+	std::vector<Candidate> list;
+	auto& multi = a.multi;
+	auto& unread = a.unread;
+	auto& undecided = a.undecided;
+	auto& fixed = a.fixed;
+	auto& bestVotes = a.bestVotes;
+	auto& picked = a.picked;
+	if (bestVotes.empty())
+		bestVotes.assign(frameCount, 0);
+	a.matched = false;
+	pools.assign(1, &own);
+	a.misaligned = 0;
+	// a drive whose readings alone agree with a database is believed: the votes of other
+	// drives, which may all misread a spot in the same way, can't outweigh it
+	const AlignedPool* sole = NULL;
+	if (canSearch) {
+		if (AlignedMatches(own, frameCount, place, targets, crcTargets))
+			sole = &own;
+		for (size_t k = 0; sole == NULL && k < others.size(); k++) {
+			if (AlignedMatches(others[k], frameCount, place, targets, crcTargets))
+				sole = &others[k];
+		}
+	}
+	for (const AlignedPool& other : others) {
+		if (sole != NULL)
+			break;
+		// drives with the right offsets agree on nearly every sector; one that doesn't is
+		// shifted, and its readings would only muddy the vote
+		int64 shared = 0, same = 0;
+		for (int32 b = 0; b < frameCount; b++) {
+			if (!own.have[b] || !other.have[b] || own.many.count(b) != 0
+					|| other.many.count(b) != 0)
+				continue;
+			shared++;
+			if (memcmp(own.data.data() + (size_t)b * kBlock,
+					other.data.data() + (size_t)b * kBlock, kBlock) == 0)
+				same++;
+		}
+		if (shared >= 100 && same * 2 < shared)
+			a.misaligned++;
+		else
+			pools.push_back(&other);
+	}
+	a.soleSource = sole == NULL ? 0 : sole == &own ? 1 : 2;
+	if (sole != NULL) {
+		pools.assign(1, sole);
+		a.misaligned = 0;
+	}
+	a.drives = pools.size();
+
+	multi.clear();
+	unread.clear();
+	undecided.clear();
+	fixed.assign((size_t)frameCount * kBlock, 0);
+	for (int32 b = 0; b < frameCount; b++) {
+		Gather(pools, b, list);
+		if (list.empty()) {
+			unread.insert(b);
+			continue;
+		}
+		memcpy(fixed.data() + (size_t)b * kBlock, list[0].data.data(), kBlock);
+		bestVotes[b] = (uint8)std::min<int32>(255, list[0].count);
+		if (list.size() > 1) {
+			if (list.size() > kMostCandidates)
+				list.resize(kMostCandidates);
+			multi[b] = list;
+			if (!Settled(list))
+				undecided.insert(b);
+		}
+	}
+	a.disputed = undecided.size();
+	a.unreadCount = unread.size();
+	if (multi.empty() && unread.empty() && !canSearch)
+		return;
+
+	// first the sectors the readings disagree about; if no combination matches, and some sector
+	// has a minority reading behind a settled majority, those are tried too: the majority may be
+	// what several drives misread in the same way
+	for (int phase = 0; phase < 2 && canSearch && undecided.size() < 400; phase++) {
+		const bool widenSettled = phase == 1;
+		if (widenSettled && multi.size() == undecided.size())
+			break;
+		// every combination of what was seen for the sectors not yet settled
+		std::vector<int32> order;
+		for (const auto& entry : multi)
+			order.push_back(entry.first);
+		std::stable_sort(order.begin(), order.end(), [&](int32 a, int32 b) {
+			return multi[a][0].count - multi[a][1].count
+				< multi[b][0].count - multi[b][1].count;
+		});
+		std::vector<int32> width(order.size(), 1);
+		int64 total = 1;
+		for (int32 want : { 2, 3 }) {
+			for (size_t k = 0; k < order.size(); k++) {
+				if (!widenSettled && undecided.count(order[k]) == 0)
+					continue;
+				const int32 have = std::min<int32>(want, multi[order[k]].size());
+				if (have <= width[k] || total / width[k] * have > kMostCombinations)
+					continue;
+				total = total / width[k] * have;
+				width[k] = have;
+			}
+		}
+		// the rest of the track, with the sectors that vary taken out
+		uint32 base1 = 0, base2 = 0;
+		for (int32 b = 0; b < frameCount; b++) {
+			if (multi.count(b) != 0 || unread.count(b) != 0)
+				continue;
+			const Share share = ShareOf(fixed.data() + (size_t)b * kBlock, b, place);
+			base1 += share.v1;
+			base2 += share.v2;
+		}
+		std::vector<std::vector<Share> > shares;
+		std::vector<std::vector<int32> > counts;
+		std::vector<int32> where;
+		for (size_t k = 0; k < order.size(); k++) {
+			const std::vector<Candidate>& choices = multi[order[k]];
+			if (width[k] == 1) {
+				const Share share = ShareOf(choices[0].data.data(), order[k], place);
+				base1 += share.v1;
+				base2 += share.v2;
+				continue;
+			}
+			std::vector<Share> mine;
+			std::vector<int32> count;
+			for (int32 c = 0; c < width[k]; c++) {
+				mine.push_back(ShareOf(choices[c].data.data(), order[k], place));
+				count.push_back(choices[c].count);
+			}
+			shares.push_back(mine);
+			counts.push_back(count);
+			where.push_back(order[k]);
+		}
+		// CTDB knows the whole track's CRC-32. Changing one sector changes it by that
+		// sector's difference moved along by the audio after it, so each choice adds one
+		// number
+		std::vector<std::vector<uint32> > crcDelta;
+		uint32 crcBase = 0;
+		const bool useCRC = !crcTargets.empty() && unread.empty();
+		if (useCRC) {
+			crcBase = Crc32Of(fixed.data(), (size_t)frameCount * kBlock);
+			for (size_t k = 0; k < where.size(); k++) {
+				const std::vector<Candidate>& choices = multi[where[k]];
+				const uint32 first = Crc32Of(choices[0].data.data(), kBlock);
+				const uint32 shift = ShiftFor((uint64)(frameCount - 1 - where[k]) * kBlock);
+				std::vector<uint32> deltas;
+				for (size_t c = 0; c < shares[k].size(); c++) {
+					deltas.push_back(MultiplyMod(shift,
+						Crc32Of(choices[c].data.data(), kBlock) ^ first));
+				}
+				crcDelta.push_back(deltas);
+			}
+		}
+		Search search;
+		search.shares = &shares;
+		search.counts = &counts;
+		search.targets = &targets;
+		if (useCRC) {
+			search.crcTargets = &crcTargets;
+			search.crcDelta = &crcDelta;
+		}
+		search.choice.assign(shares.size(), 0);
+		search.Go(0, base1, base2, 0, crcBase);
+		a.combinations = search.tried;
+		a.matches = search.matches;
+		if (search.matches > 0) {
+			a.matched = true;
+			for (size_t k = 0; k < order.size(); k++) {
+				size_t pick = 0;
+				for (size_t w = 0; w < where.size(); w++) {
+					if (where[w] == order[k])
+						pick = search.found[w];
+				}
+				picked[order[k]] = multi[order[k]][pick].data;
+			}
+			return;
+		}
+	}
+}
+
+
 }	// namespace
 
 
@@ -646,181 +854,32 @@ RecoverTrack(const BString& devicePath, int32 startFrame, int32 frameCount, int3
 	}
 	result.errorSeconds = passErrorTime / 1e6;
 
-	std::vector<const AlignedPool*> pools;
 	AlignedPool own;
 	result.drives = 1 + others.size();
 	bool matched = false;
 	const bool canSearch = !targets.empty() || !crcTargets.empty();
-	std::map<int32, std::vector<uint8> > picked;	// what the matching combination has
-	std::vector<Candidate> list;
-	std::map<int32, std::vector<Candidate> > multi;	// sectors read differently by someone
-	std::set<int32> unread;
-	std::set<int32> undecided;
-	std::vector<uint8> fixed;						// the reading of every other sector
-	std::vector<uint8> bestVotes(frameCount, 0);	// the reads behind each sector's best reading
+	PoolAnalysis analysis;
+	auto& picked = analysis.picked;
+	auto& multi = analysis.multi;
+	auto& unread = analysis.unread;
+	auto& undecided = analysis.undecided;
+	auto& fixed = analysis.fixed;
+	auto& bestVotes = analysis.bestVotes;
+	bestVotes.assign(frameCount, 0);
 
 	for (int32 round = 0; status == B_OK && !cancel; round++) {
 		BuildAligned(pool, (int32)skip, frameCount, own);
-		pools.assign(1, &own);
-		result.misaligned = 0;
-		// a drive whose readings alone agree with a database is believed: the votes of other
-		// drives, which may all misread a spot in the same way, can't outweigh it
-		const AlignedPool* sole = NULL;
-		if (canSearch) {
-			if (AlignedMatches(own, frameCount, place, targets, crcTargets))
-				sole = &own;
-			for (size_t k = 0; sole == NULL && k < others.size(); k++) {
-				if (AlignedMatches(others[k], frameCount, place, targets, crcTargets))
-					sole = &others[k];
-			}
-		}
-		for (const AlignedPool& other : others) {
-			if (sole != NULL)
-				break;
-			// drives with the right offsets agree on nearly every sector; one that doesn't is
-			// shifted, and its readings would only muddy the vote
-			int64 shared = 0, same = 0;
-			for (int32 b = 0; b < frameCount; b++) {
-				if (!own.have[b] || !other.have[b] || own.many.count(b) != 0
-						|| other.many.count(b) != 0)
-					continue;
-				shared++;
-				if (memcmp(own.data.data() + (size_t)b * kBlock,
-						other.data.data() + (size_t)b * kBlock, kBlock) == 0)
-					same++;
-			}
-			if (shared >= 100 && same * 2 < shared)
-				result.misaligned++;
-			else
-				pools.push_back(&other);
-		}
-		if (sole != NULL) {
-			pools.assign(1, sole);
-			result.misaligned = 0;
-		}
-		result.drives = pools.size();
-
-		multi.clear();
-		unread.clear();
-		undecided.clear();
-		fixed.assign((size_t)frameCount * kBlock, 0);
-		for (int32 b = 0; b < frameCount; b++) {
-			Gather(pools, b, list);
-			if (list.empty()) {
-				unread.insert(b);
-				continue;
-			}
-			memcpy(fixed.data() + (size_t)b * kBlock, list[0].data.data(), kBlock);
-			bestVotes[b] = (uint8)std::min<int32>(255, list[0].count);
-			if (list.size() > 1) {
-				if (list.size() > kMostCandidates)
-					list.resize(kMostCandidates);
-				multi[b] = list;
-				if (!Settled(list))
-					undecided.insert(b);
-			}
-		}
-		result.disputed = undecided.size();
-		result.unread = unread.size();
-		if (multi.empty() && unread.empty() && !canSearch)
+		AnalyzePools(own, frameCount, others, place, targets, crcTargets, canSearch, analysis);
+		result.misaligned = analysis.misaligned;
+		result.drives = analysis.drives;
+		result.disputed = analysis.disputed;
+		result.unread = analysis.unreadCount;
+		result.combinations = analysis.combinations;
+		result.matches = analysis.matches;
+		result.decidedBy = analysis.soleSource;
+		if (analysis.matched) {
+			matched = true;
 			break;
-
-		if (canSearch && undecided.size() < 400) {
-			// every combination of what was seen for the sectors not yet settled
-			std::vector<int32> order;
-			for (const auto& entry : multi)
-				order.push_back(entry.first);
-			std::stable_sort(order.begin(), order.end(), [&](int32 a, int32 b) {
-				return multi[a][0].count - multi[a][1].count
-					< multi[b][0].count - multi[b][1].count;
-			});
-			std::vector<int32> width(order.size(), 1);
-			int64 total = 1;
-			for (int32 want : { 2, 3 }) {
-				for (size_t k = 0; k < order.size(); k++) {
-					if (undecided.count(order[k]) == 0)
-						continue;
-					const int32 have = std::min<int32>(want, multi[order[k]].size());
-					if (have <= width[k] || total / width[k] * have > kMostCombinations)
-						continue;
-					total = total / width[k] * have;
-					width[k] = have;
-				}
-			}
-			// the rest of the track, with the sectors that vary taken out
-			uint32 base1 = 0, base2 = 0;
-			for (int32 b = 0; b < frameCount; b++) {
-				if (multi.count(b) != 0 || unread.count(b) != 0)
-					continue;
-				const Share share = ShareOf(fixed.data() + (size_t)b * kBlock, b, place);
-				base1 += share.v1;
-				base2 += share.v2;
-			}
-			std::vector<std::vector<Share> > shares;
-			std::vector<std::vector<int32> > counts;
-			std::vector<int32> where;
-			for (size_t k = 0; k < order.size(); k++) {
-				const std::vector<Candidate>& choices = multi[order[k]];
-				if (width[k] == 1) {
-					const Share share = ShareOf(choices[0].data.data(), order[k], place);
-					base1 += share.v1;
-					base2 += share.v2;
-					continue;
-				}
-				std::vector<Share> mine;
-				std::vector<int32> count;
-				for (int32 c = 0; c < width[k]; c++) {
-					mine.push_back(ShareOf(choices[c].data.data(), order[k], place));
-					count.push_back(choices[c].count);
-				}
-				shares.push_back(mine);
-				counts.push_back(count);
-				where.push_back(order[k]);
-			}
-			// CTDB knows the whole track's CRC-32. Changing one sector changes it by that
-			// sector's difference moved along by the audio after it, so each choice adds one
-			// number
-			std::vector<std::vector<uint32> > crcDelta;
-			uint32 crcBase = 0;
-			const bool useCRC = !crcTargets.empty() && unread.empty();
-			if (useCRC) {
-				crcBase = Crc32Of(fixed.data(), (size_t)frameCount * kBlock);
-				for (size_t k = 0; k < where.size(); k++) {
-					const std::vector<Candidate>& choices = multi[where[k]];
-					const uint32 first = Crc32Of(choices[0].data.data(), kBlock);
-					const uint32 shift = ShiftFor((uint64)(frameCount - 1 - where[k]) * kBlock);
-					std::vector<uint32> deltas;
-					for (size_t c = 0; c < shares[k].size(); c++) {
-						deltas.push_back(MultiplyMod(shift,
-							Crc32Of(choices[c].data.data(), kBlock) ^ first));
-					}
-					crcDelta.push_back(deltas);
-				}
-			}
-			Search search;
-			search.shares = &shares;
-			search.counts = &counts;
-			search.targets = &targets;
-			if (useCRC) {
-				search.crcTargets = &crcTargets;
-				search.crcDelta = &crcDelta;
-			}
-			search.choice.assign(shares.size(), 0);
-			search.Go(0, base1, base2, 0, crcBase);
-			result.combinations = search.tried;
-			result.matches = search.matches;
-			if (search.matches > 0) {
-				matched = true;
-				for (size_t k = 0; k < order.size(); k++) {
-					size_t pick = 0;
-					for (size_t w = 0; w < where.size(); w++) {
-						if (where[w] == order[k])
-							pick = search.found[w];
-					}
-					picked[order[k]] = multi[order[k]][pick].data;
-				}
-				break;
-			}
 		}
 		if (undecided.empty() && unread.empty())
 			break;

@@ -2540,7 +2540,17 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				BAutolock locker(state.lock);
 				state.mergeDrives = std::max(state.mergeDrives, recovered.drives);
 			}
-			if (status == B_OK && recovered.matched) {
+			if (status == B_OK && recovered.matched && recovered.decidedBy != 0) {
+				// no vote was needed: one drive's readings agreed with a database alone
+				note.SetToFormat(recovered.decidedBy == 1
+					? B_TRANSLATE("verified on this drive's own readings (%d full reads), "
+						"without needing the other drives' votes.")
+					: B_TRANSLATE("verified on another drive's saved readings, which agreed "
+						"with a database by themselves, without a vote (%d full reads here)."),
+					(int)recovered.passes);
+				recoveredHow = "recovered by rereading, matched AccurateRip";
+				state.Report(i, note, true);
+			} else if (status == B_OK && recovered.matched) {
 				note.SetToFormat(B_TRANSLATE("recovered: %d full reads and %d rereads of the "
 					"sectors the reads disagreed on, then the combination that matches "
 					"AccurateRip (%lld tried; %d drives' reads)."), (int)recovered.passes,

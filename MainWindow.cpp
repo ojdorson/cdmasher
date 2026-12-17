@@ -6899,9 +6899,9 @@ public:
 		BView* strip = ChildAt(0);
 		if (strip == NULL || strip == ContainerView())
 			return;
-		if (show && strip->IsHidden())
+		if (show && strip->IsHidden(strip))
 			strip->Show();
-		else if (!show && !strip->IsHidden())
+		else if (!show && !strip->IsHidden(strip))
 			strip->Hide();
 	}
 

@@ -69,6 +69,7 @@ struct RecoverResult {
 	int32	unread = 0;			// sectors no read returned
 	int64	combinations = 0;	// what the last search tried
 	int32	matches = 0;		// combinations that matched
+	int32	decidedBy = 0;		// 1: this drive's own readings matched, 2: another drive's, 0: a vote
 	int32	drives = 1;			// whose readings were put together
 	int32	misaligned = 0;		// drives left out because their readings didn't line up
 	int32	failedFrames = 0;	// frames the drive refused in the first pass
