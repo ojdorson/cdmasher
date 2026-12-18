@@ -1435,7 +1435,7 @@ DiscPanel::_BuildLayout()
 	fStruggleText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fStruggle->AddChild(fStruggleText);
 	fStruggle->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and eject"),
+	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and try another drive"),
 		new BMessage(kMsgStruggleStop)));
 	fStruggle->AddChild(new BButton("struggle keep", B_TRANSLATE("Keep trying"),
 		new BMessage(kMsgStruggleKeep)));
@@ -2235,6 +2235,9 @@ DiscPanel::MessageReceived(BMessage* message)
 						indices.insert(t);
 				}
 			}
+			// 0: read them plainly and, if that doesn't settle them, carefully and then by Recover;
+			// 1: carefully only; 2: Recover at once
+			const int32 mode = message->GetInt32("mode", 0);
 			_HideRecordBanner();
 			if (indices.empty() || fRipThread >= 0)
 				break;
@@ -2243,7 +2246,9 @@ DiscPanel::MessageReceived(BMessage* message)
 				chosen[index] = true;
 			_ChooseTracks(chosen, false);
 			fAgain = indices;
-			fRecoverNext = true;
+			fPlainNext = mode == 0;
+			fRecoveryChain = mode == 0;
+			fRecoverNext = mode == 2;
 			PostMessage(kMsgRipAgain);
 			break;
 		}
@@ -2306,6 +2311,20 @@ DiscPanel::MessageReceived(BMessage* message)
 				case ACTION_TRY_HERE:
 					PostMessage(kMsgBannerTry);
 					break;
+				case ACTION_TRY_CAREFUL_HERE:
+				{
+					BMessage careful(kMsgBannerTry);
+					careful.AddInt32("mode", 1);
+					PostMessage(&careful);
+					break;
+				}
+				case ACTION_CHECK_CAREFUL:
+					_HideNotice();
+					fAgain.clear();
+					fAgain.insert(fRipped.begin(), fRipped.end());
+					fRecoverNext = false;
+					PostMessage(kMsgRipAgain);
+					break;
 				case ACTION_ANOTHER_DRIVE:
 					_ShowDriveMenu();
 					break;
@@ -2341,11 +2360,14 @@ DiscPanel::MessageReceived(BMessage* message)
 					_RipAlertAnswered(fAsk.canceled && !fAsk.canRetry ? 1 : 2);
 					break;
 				case ACTION_RECOVER:
-					_HideNotice();
-					_RipAlertAnswered(1);
-					break;
-				case ACTION_SEARCH_NAME:
-					PostMessage(kMsgSearchByName);
+					if (fAdviceAfterRip) {
+						_HideNotice();
+						_RipAlertAnswered(1);
+					} else {
+						BMessage recover(kMsgBannerTry);
+						recover.AddInt32("mode", 2);
+						PostMessage(&recover);
+					}
 					break;
 				case ACTION_RETRY_ENCODES:
 					_HideNotice();
@@ -2985,6 +3007,7 @@ DiscPanel::MessageReceived(BMessage* message)
 			// whether or not it started, the next Rip is an ordinary one
 			fAgain.clear();
 			fRecoverNext = false;
+			fPlainNext = false;
 			break;
 
 		case kMsgClock:
@@ -4163,6 +4186,14 @@ DiscPanel::_UpdateAdvice(bool afterRip)
 	facts.noted = (int)fBannerRecords.size();
 	facts.drivesTried = (int)fBannerTried.size();
 	facts.thisDriveTried = tried(modelOf(fDriveModel));
+	if (facts.thisDriveTried && !fBannerRecords.empty()) {
+		// only what happened since these notes began counts: forgetting starts over
+		time_t since = fBannerRecords[0].created;
+		for (const TrackRecord& record : fBannerRecords)
+			since = std::min(since, record.created);
+		DriveHistory(fDisc.id, modelOf(fDriveModel), since, facts.thisDriveCareful,
+			facts.thisDriveRecovered);
+	}
 	// the drives that haven't had a go, whether or not they are free just now
 	facts.freeDrives = 0;
 	facts.everyDriveTried = true;
@@ -4248,8 +4279,15 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 		case ADVICE_NOTES_THIS_TRIED:
 			head = plural(unverified, B_TRANSLATE("%d track still didn't verify."),
 				B_TRANSLATE("%d tracks still didn't verify."));
-			sub.SetToFormat(B_TRANSLATE("%d drive(s) have tried; %d haven't yet. Suspect: "),
-				(int)facts.drivesTried, (int)facts.freeDrives);
+			if (facts.freeDrives > 0) {
+				sub.SetToFormat(B_TRANSLATE("%d drive(s) have tried; %d haven't yet. Suspect: "),
+					(int)facts.drivesTried, (int)facts.freeDrives);
+			} else if (!facts.thisDriveCareful) {
+				sub = B_TRANSLATE("This drive has only read it plainly. Suspect: ");
+			} else {
+				sub = B_TRANSLATE("No other drive is left; Recover rereads the doubtful spots. "
+					"Suspect: ");
+			}
 			sub << suspects;
 			break;
 		case ADVICE_BEST_WE_COULD_DO:
@@ -4257,7 +4295,15 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 			sub.SetToFormat(plural(unverified, B_TRANSLATE("%d track matches neither database "
 				"after %%d drive(s)."), B_TRANSLATE("%d tracks match neither database after "
 				"%%d drive(s).")).String(), (int)std::max<int32>(1, facts.drivesTried));
-			sub << " " << B_TRANSLATE("Most likely they sound fine.");
+			{
+				BString heard;
+				for (const BString& line : fAudibility)
+					heard << (heard.IsEmpty() ? "" : "  ") << line;
+				if (facts.afterRip && !heard.IsEmpty())
+					sub << " " << heard;
+				else
+					sub << " " << B_TRANSLATE("Most likely they sound fine.");
+			}
 			if (!suspects.IsEmpty())
 				sub << "  \xC2\xB7  " << suspects;
 			break;
@@ -4270,7 +4316,10 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 			head = plural(facts.uncertain, B_TRANSLATE("%d track couldn't be confirmed: the two "
 				"reads disagreed."), B_TRANSLATE("%d tracks couldn't be confirmed: the two reads "
 				"disagreed."));
-			sub = B_TRANSLATE("The best copy is saved; listen to it before you keep it.");
+			sub = (facts.nothingMatched || !facts.databasesKnowDisc)
+				? B_TRANSLATE("No database could confirm it either. The best copy is saved; "
+					"listen to it before you keep it.")
+				: B_TRANSLATE("The best copy is saved; listen to it before you keep it.");
 			break;
 		case ADVICE_UNVERIFIED_REST_OK:
 			head = plural(unverified, facts.restOfDiscVerified
@@ -4288,15 +4337,20 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 			sub = B_TRANSLATE("Recover rereads the doubtful spots many times, for up to 10 "
 				"minutes.");
 			break;
-		case ADVICE_PRESSING_UNKNOWN:
-			head = B_TRANSLATE("None of the tracks match, so this is probably a pressing the "
-				"databases don't have.");
-			sub = B_TRANSLATE("The files read cleanly. Search by name can find this album's "
-				"details.");
+		case ADVICE_READ_WITHOUT_ERRORS:
+			head = B_TRANSLATE("Read without errors.");
+			sub = facts.databasesKnowDisc
+				? B_TRANSLATE("None of the tracks match a database, which is probably another "
+					"pressing than theirs. Careful reading found no errors.")
+				: B_TRANSLATE("No database knows this disc. Careful reading found no errors.");
 			break;
-		case ADVICE_NO_DATABASE:
-			head = B_TRANSLATE("No database knows this disc.");
-			sub = B_TRANSLATE("The files read cleanly, so they are probably fine.");
+		case ADVICE_UNCHECKED:
+			head = facts.databasesKnowDisc
+				? B_TRANSLATE("None of the tracks match a database, which is probably another "
+					"pressing than theirs.")
+				: B_TRANSLATE("No database knows this disc.");
+			sub = B_TRANSLATE("The drive reported no errors. A careful read can check the "
+				"audio by reading it twice.");
 			break;
 		default:
 			return false;
@@ -4320,6 +4374,16 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 					label = B_TRANSLATE("Try in this drive");
 					hint = B_TRANSLATE("Reads the tracks that didn't verify in this drive and "
 						"combines what it sees with what the other drives saw.");
+					break;
+				case ACTION_TRY_CAREFUL_HERE:
+					label = B_TRANSLATE("Try careful reading here");
+					hint = B_TRANSLATE("Reads the tracks that didn't verify again in this drive, "
+						"comparing two reads of each.");
+					break;
+				case ACTION_CHECK_CAREFUL:
+					label = B_TRANSLATE("Check by careful reading");
+					hint = B_TRANSLATE("Reads the whole disc again, comparing two reads of each "
+						"track, and replaces the files.");
 					break;
 				case ACTION_ANOTHER_DRIVE:
 					label = B_TRANSLATE("Another drive" B_UTF8_ELLIPSIS);
@@ -4351,12 +4415,10 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 						"Careful reading, which compares two reads. It replaces their files.");
 					break;
 				case ACTION_RECOVER:
-					label.SetToFormat(B_TRANSLATE("Recover (%d)"), (int)fAsk.troubled.size());
+					label.SetToFormat(B_TRANSLATE("Recover (%d)"), facts.afterRip
+						? (int)fAsk.troubled.size() : (int)fBannerRecords.size());
 					hint = B_TRANSLATE("Reads the doubtful spots again and again, and keeps the "
 						"readings the databases agree with. It can take 10 minutes.");
-					break;
-				case ACTION_SEARCH_NAME:
-					label = B_TRANSLATE("Search by name" B_UTF8_ELLIPSIS);
 					break;
 				case ACTION_RETRY_ENCODES:
 					label = B_TRANSLATE("Retry failed encodes");
@@ -5693,7 +5755,7 @@ DiscPanel::_StartRip()
 		fRecoverNext = false;
 		return;
 	}
-	job.careful = (fCareful->Value() == B_CONTROL_ON || again) && !job.recover;
+	job.careful = (fCareful->Value() == B_CONTROL_ON || (again && !fPlainNext)) && !job.recover;
 	job.warmUp = fSettings.WarmUpFor(driveName);
 	job.readSpeed = fSettings.SpeedFor(driveName);
 	fRipSpeed = job.readSpeed;
@@ -5913,6 +5975,7 @@ DiscPanel::_StartRip()
 	fSlowSince = 0;
 	fFastSince = 0;
 	fStruggleDismissed = false;
+	fAudibility.clear();
 	_HideNotice();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 
@@ -6037,6 +6100,7 @@ DiscPanel::_RipFinished(BMessage* message)
 		add("drive", fRipDriveLabel);
 		add("speed set", fRipSpeed > 0 ? count(fRipSpeed) : BString("default"));
 		add("careful", fRipCareful ? "yes" : "no");
+		add("recover", fRipRecovering ? "yes" : "no");
 		add("offset", count(fRipOffset));
 		add("album", BString(fAlbum.artist) << " - " << fAlbum.title);
 		add("disc", fDisc.id);
@@ -6091,9 +6155,17 @@ DiscPanel::_RipFinished(BMessage* message)
 	}
 	if (!autoRedo.empty() && !canceled && !fRipScripted && !message->GetBool("careful", false)
 			&& fRipThread < 0) {
+		int32 reading = 0, readingNumber;
+		for (int32 i = 0; message->FindInt32("auto redo reading", i, &readingNumber) == B_OK; i++)
+			reading++;
 		BString text;
-		text.SetToFormat(B_TRANSLATE("%d track(s) don't match what other rips of this disc "
-			"have, though the rest do: reading again, carefully."), (int)autoRedo.size());
+		if (reading == (int32)autoRedo.size()) {
+			text.SetToFormat(B_TRANSLATE("The drive had trouble with %d track(s): reading "
+				"again, carefully."), (int)autoRedo.size());
+		} else {
+			text.SetToFormat(B_TRANSLATE("%d track(s) need another look: reading again, "
+				"carefully."), (int)autoRedo.size());
+		}
 		fStatus->SetFont(be_plain_font);
 		fStatus->SetText(text);
 		fAgain = autoRedo;
@@ -6152,12 +6224,38 @@ DiscPanel::_RipFinished(BMessage* message)
 		&& !unmatched.empty() && troubled.empty() && !fRipScripted
 		&& fShared.driveCount >= 2 && !fDriveChoice.IsEmpty()
 		&& message->GetInt32("merge drives", 1) < fShared.driveCount;
+	std::set<int32> doubtful = troubled;
+	doubtful.insert(unmatched.begin(), unmatched.end());
+	fAudibility.clear();
+	{
+		BString heard;
+		for (int32 i = 0; message->FindString("audibility", i, &heard) == B_OK; i++)
+			fAudibility.push_back(heard);
+	}
+	// a disc being tried in a new drive goes on by itself: plain, then careful, then Recover
+	if (fRecoveryChain && (canceled || fRipScripted || message->GetBool("recovered", false)
+			|| doubtful.empty() || !fRetry.empty()))
+		fRecoveryChain = false;
+	if (fRecoveryChain && fRipThread < 0) {
+		fStatus->SetFont(be_plain_font);
+		if (!message->GetBool("careful", false)) {
+			fStatus->SetText(B_TRANSLATE("Still in doubt: reading again, carefully."));
+			fRecoverNext = false;
+		} else {
+			fStatus->SetText(B_TRANSLATE("Still in doubt: recovering by rereading."));
+			fRecoverNext = true;
+		}
+		fAgain = doubtful;
+		PostMessage(kMsgRipAgain);
+		return;
+	}
 	// recovery is offered once, after a careful read; a second go would only repeat it
 	const bool recoverOffer = !canceled && message->GetBool("careful", false)
 		&& !message->GetBool("recovered", false)
-		&& !unmatched.empty() && troubled.empty() && fRetry.empty() && !fRipScripted
+		&& !doubtful.empty() && fRetry.empty() && !fRipScripted
 		&& !fDriveModel.IsEmpty();
-	// stopping doesn't undo the trouble already met
+	// stopping doesn't undo the trouble already met; after a careful read, rereading the same
+	// tracks the same way would only repeat it
 	const bool offer = !troubled.empty();
 	// only when every file passed, so a disc worth retrying stays in the drive
 	const bool eject = !retried && succeeded && uncertain == 0 && message->GetInt32("ok", 0) > 0
@@ -6185,10 +6283,11 @@ DiscPanel::_RipFinished(BMessage* message)
 	fRipFacts.nothingMatched = fRipFacts.verified == 0 && fRipFacts.ripped > 0
 		&& !inDoubt.empty() && !offer && !recoverOffer && !mergeOffer && failed == 0;
 	fRipFacts.canRecover = recoverOffer;
-	fRipFacts.canRedo = offer;
+	fRipFacts.canRedo = offer && !message->GetBool("careful", false);
+	fRipFacts.carefulDone = message->GetBool("careful", false);
 	fAsk.merge = false;
 	fAsk.recover = recoverOffer;
-	fAsk.troubled = recoverOffer ? unmatched : troubled;
+	fAsk.troubled = recoverOffer ? doubtful : troubled;
 	fAsk.canceled = canceled;
 	fAsk.canRetry = canRetry && !recoverOffer;
 	fAsk.eject = eject;

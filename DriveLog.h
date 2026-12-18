@@ -4,6 +4,7 @@
 
 #include <String.h>
 
+#include <time.h>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,10 @@
 // The file is ~/config/settings/CDMasher/drive-log.txt.
 void LogDriveEvent(const char* kind,
 	const std::vector<std::pair<BString, BString>>& fields);
+
+// What this drive model has done with the disc since the given time, from the rip lines.
+void DriveHistory(const BString& discID, const BString& driveModel, time_t since,
+	bool& careful, bool& recovered);
 
 
 #endif

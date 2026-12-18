@@ -966,7 +966,8 @@ struct RipState {
 		loud(job.album.tracks.size()),
 		arSet(job.album.tracks.size(), -1),
 		offsetShift(job.album.tracks.size(), 0),
-		hasShift(job.album.tracks.size(), 0)
+		hasShift(job.album.tracks.size(), 0),
+		audibility(job.album.tracks.size())
 	{
 	}
 
@@ -996,7 +997,9 @@ struct RipState {
 	std::set<int32>				mismatchOnly;	// tracks whose only trouble is a database mismatch
 	std::vector<int32>			offsetShift;	// a shift of the audio some submission matches
 	std::vector<char>			hasShift;
+	std::vector<BString>		audibility;		// what Recover made of the doubtful spots, per track
 	std::set<int32>				autoRedo;		// tracks that should be read again, carefully
+	std::set<int32>				autoRedoReading;	// of those, the ones the drive had trouble reading
 	std::set<int32>				verifiedTracks;	// matched AccurateRip or CTDB
 	std::set<int32>				checkedTracks;	// one of them had something to compare
 	BString						discReport;		// report lines that belong to no track
@@ -2636,8 +2639,11 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						"from CTDB's recovery data."), (int)agreeCount);
 					note << same;
 				}
-				if (!grade.text.IsEmpty())
+				if (!grade.text.IsEmpty()) {
 					note << " " << B_TRANSLATE("Likely audibility: ") << grade.text;
+					BAutolock locker(state.lock);
+					state.audibility[i] = BString(job.album.tracks[i].title) << ": " << grade.text;
+				}
 				if (targets.empty())
 					note << " " << B_TRANSLATE("AccurateRip has nothing for this track to judge by.");
 				recoveredHow = "recovered by rereading, NOT verified";
@@ -3325,6 +3331,23 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		}
 	}
 
+	// a track the drive had trouble reading is read again carefully at once, whatever else is
+	// known of the disc; one that verified needs nothing, and one that couldn't be read at all
+	// would only stall the drive again
+	if (!job.careful && !job.recover && !cancel) {
+		std::vector<int32> trouble;
+		for (int32 t : state.troubled) {
+			if (state.mismatchOnly.count(t) == 0 && state.problems.count(t) == 0
+					&& state.verifiedTracks.count(t) == 0 && state.autoRedo.count(t) == 0)
+				trouble.push_back(t);
+		}
+		for (int32 t : trouble) {
+			state.autoRedo.insert(t);
+			state.autoRedoReading.insert(t);
+			state.troubled.erase(t);
+		}
+	}
+
 	// a track that didn't verify on a disc where others did is remembered, so the disc is
 	// recognised in another drive, or another day
 	if (!job.recover && !job.retry.size() && !cancel && !job.discID.IsEmpty()
@@ -3452,6 +3475,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	}
 	for (int32 index : state.autoRedo)
 		message.AddInt32("auto redo", job.album.tracks[index].number);
+	for (const BString& line : state.audibility) {
+		if (!line.IsEmpty())
+			message.AddString("audibility", line);
+	}
+	for (int32 index : state.autoRedoReading)
+		message.AddInt32("auto redo reading", job.album.tracks[index].number);
 	message.AddBool("offset hint valid", offsetHintValid);
 	message.AddInt32("offset hint", offsetHint);
 	message.AddBool("canceled", cancel);

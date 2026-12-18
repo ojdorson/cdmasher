@@ -26,6 +26,8 @@ struct AdviceFacts {
 	int		noted = 0;					// tracks with notes
 	int		drivesTried = 0;
 	bool	thisDriveTried = false;
+	bool	thisDriveCareful = false;	// this drive has read it carefully, or recovered it
+	bool	thisDriveRecovered = false;
 	int		freeDrives = 0;				// idle drives that haven't tried and could take the disc
 	bool	everyDriveTried = false;	// no drive is left to try
 
@@ -39,6 +41,7 @@ struct AdviceFacts {
 	int		failedEncodes = 0;
 	bool	canRecover = false;			// Recover is still to be offered
 	bool	canRedo = false;			// a careful read of the tracks in doubt can be offered
+	bool	carefulDone = false;		// the rip that ended was a careful one
 };
 
 
@@ -57,8 +60,8 @@ enum AdviceKind {
 	ADVICE_UNCERTAIN,
 	ADVICE_UNVERIFIED_REST_OK,
 	ADVICE_RECOVER,
-	ADVICE_PRESSING_UNKNOWN,
-	ADVICE_NO_DATABASE,
+	ADVICE_READ_WITHOUT_ERRORS,		// no database to check against; careful reads agreed
+	ADVICE_UNCHECKED,				// no database to check against; read plainly, no errors
 	// either
 	ADVICE_BEST_WE_COULD_DO
 };
@@ -66,6 +69,8 @@ enum AdviceKind {
 
 enum AdviceAction {
 	ACTION_TRY_HERE = 0,
+	ACTION_TRY_CAREFUL_HERE,	// this drive has only read it plainly
+	ACTION_CHECK_CAREFUL,		// the whole disc, read carefully
 	ACTION_ANOTHER_DRIVE,
 	ACTION_SHOW_FOLDER,
 	ACTION_RIP_MISSING,			// the tracks the library lacks
@@ -74,7 +79,6 @@ enum AdviceAction {
 	ACTION_RIP_WHOLE,
 	ACTION_REDO_PROBLEM,		// careful read of the tracks in doubt
 	ACTION_RECOVER,
-	ACTION_SEARCH_NAME,
 	ACTION_RETRY_ENCODES
 };
 

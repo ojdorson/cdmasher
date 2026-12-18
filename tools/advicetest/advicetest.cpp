@@ -59,16 +59,27 @@ main()
 		f.noted = 4; f.drivesTried = 3; f.freeDrives = 2;
 		Expect(f, ADVICE_NOTES_NEW_DRIVE, { ACTION_TRY_HERE },
 			"notes, this drive hasn't tried: try it here");
-		f.thisDriveTried = true;
+		f.thisDriveTried = true; f.thisDriveCareful = true;
 		Expect(f, ADVICE_NOTES_THIS_TRIED, { ACTION_ANOTHER_DRIVE },
-			"notes, this drive has tried, others are free: another drive");
+			"notes, this drive has tried carefully, others are free: another drive");
+		f.thisDriveCareful = false;
+		Expect(f, ADVICE_NOTES_THIS_TRIED, { ACTION_TRY_CAREFUL_HERE, ACTION_ANOTHER_DRIVE },
+			"notes, this drive has only read plainly: careful here, or another drive");
+		f.thisDriveCareful = true; f.freeDrives = 0;
+		Expect(f, ADVICE_NOTES_THIS_TRIED, { ACTION_RECOVER },
+			"notes, the only drive, careful done: Recover");
+		f.thisDriveRecovered = true;
+		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
+			"notes, the only drive, Recover done: the best we could do");
+		f.thisDriveCareful = false; f.thisDriveRecovered = false;
+		Expect(f, ADVICE_NOTES_THIS_TRIED, { ACTION_TRY_CAREFUL_HERE },
+			"notes, the only drive, plain only: careful here");
+		f.thisDriveTried = false; f.thisDriveCareful = false; f.everyDriveTried = true;
 		f.freeDrives = 0;
-		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
-			"notes, this drive tried, none free: the best we could do");
-		f.thisDriveTried = false; f.everyDriveTried = true;
-		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
-			"every drive has tried: the best we could do");
-		f.everyDriveTried = false; f.thisDriveTried = true; f.freeDrives = 1; f.inLibrary = 0;
+		Expect(f, ADVICE_NOTES_NEW_DRIVE, { ACTION_TRY_HERE },
+			"notes, this drive hasn't tried: try it here whatever the others did");
+		f.everyDriveTried = false; f.thisDriveTried = true; f.thisDriveCareful = true;
+		f.freeDrives = 1; f.inLibrary = 0;
 		Expect(f, ADVICE_NOTES_FILES_GONE, { ACTION_RIP_WHOLE },
 			"notes, but the files are gone from the library");
 	}
@@ -87,11 +98,15 @@ main()
 		f.freeDrives = 3; f.canRedo = true;
 		Expect(f, ADVICE_UNVERIFIED_REST_OK, { ACTION_REDO_PROBLEM, ACTION_ANOTHER_DRIVE },
 			"some unverified, the rest verified, drives free");
-		f.freeDrives = 0; f.canRecover = true;
-		Expect(f, ADVICE_RECOVER, { ACTION_RECOVER }, "only one drive: Recover");
-		f.canRecover = false; f.thisDriveTried = true;
+		f.freeDrives = 0; f.canRecover = true; f.thisDriveTried = true;
+		Expect(f, ADVICE_RECOVER, { ACTION_RECOVER },
+			"only one drive, even after its rip saved records: Recover");
+		f.canRecover = false; f.canRedo = false;
 		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
 			"nothing left to try after this rip");
+		f.canRedo = true;
+		Expect(f, ADVICE_UNVERIFIED_REST_OK, { ACTION_REDO_PROBLEM },
+			"only one drive, a careful read still to offer");
 	}
 	{
 		// a few tracks ripped alone from a disc the library knows: in doubt, not another pressing
@@ -112,10 +127,22 @@ main()
 	{
 		AdviceFacts f = Disc();
 		f.afterRip = true; f.ripped = 16; f.verified = 0; f.nothingMatched = true;
-		Expect(f, ADVICE_PRESSING_UNKNOWN, { ACTION_SEARCH_NAME },
-			"nothing matched, first time: probably another pressing");
-		f.databasesKnowDisc = false;
-		Expect(f, ADVICE_NO_DATABASE, {}, "no database knows the disc");
+		Expect(f, ADVICE_UNCHECKED, { ACTION_CHECK_CAREFUL },
+			"nothing matched, plain read, no errors: offer a careful check");
+		f.carefulDone = true;
+		Expect(f, ADVICE_READ_WITHOUT_ERRORS, {}, "nothing matched, careful read agreed");
+		f.carefulDone = false; f.nothingMatched = false; f.databasesKnowDisc = false;
+		Expect(f, ADVICE_UNCHECKED, { ACTION_CHECK_CAREFUL },
+			"no database knows the disc, plain read, no errors");
+		f.carefulDone = true;
+		Expect(f, ADVICE_READ_WITHOUT_ERRORS, {}, "no database, careful read agreed");
+		// errors with nothing to check against: another drive, until none is left
+		f.uncertain = 2; f.freeDrives = 2;
+		Expect(f, ADVICE_UNCERTAIN, { ACTION_ANOTHER_DRIVE },
+			"no database, read with errors: another drive");
+		f.freeDrives = 0; f.thisDriveTried = true;
+		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
+			"no database, read with errors, no drive left: the best we could do");
 	}
 	{
 		AdviceFacts f = Disc();
@@ -123,11 +150,12 @@ main()
 		f.freeDrives = 2; f.canRedo = true;
 		Expect(f, ADVICE_UNCERTAIN, { ACTION_REDO_PROBLEM, ACTION_ANOTHER_DRIVE },
 			"the careful reads disagreed");
-		f.freeDrives = 0; f.thisDriveTried = true;
+		f.freeDrives = 0; f.thisDriveTried = true; f.canRedo = false;
 		Expect(f, ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER },
 			"uncertain, nothing left to try");
+		f.canRecover = true;
+		Expect(f, ADVICE_RECOVER, { ACTION_RECOVER }, "uncertain, the only drive: Recover");
 	}
-
 	printf("%s\n", sFailed == 0 ? "all passed" : "SOME FAILED");
 	return sFailed == 0 ? 0 : 1;
 }

@@ -12,13 +12,6 @@ Make(AdviceKind kind, std::vector<AdviceAction> actions, bool more = false)
 }
 
 
-static bool
-NothingLeftToTry(const AdviceFacts& f)
-{
-	return f.everyDriveTried || (f.thisDriveTried && f.freeDrives == 0);
-}
-
-
 Advice
 ChooseAdvice(const AdviceFacts& f)
 {
@@ -28,47 +21,44 @@ ChooseAdvice(const AdviceFacts& f)
 		const int unverified = f.ripped - f.verified;
 		if (unverified <= 0 && f.uncertain == 0)
 			return Advice();
-		if (f.uncertain > 0) {
-			if (NothingLeftToTry(f))
-				return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
-			std::vector<AdviceAction> actions;
-			if (f.canRedo)
-				actions.push_back(ACTION_REDO_PROBLEM);
-			if (f.freeDrives > 0)
-				actions.push_back(ACTION_ANOTHER_DRIVE);
-			return Make(ADVICE_UNCERTAIN, actions);
+
+		// nothing to check against: errors in the reading are the only thing left to tell
+		const bool noMatch = f.nothingMatched || !f.databasesKnowDisc;
+		if (noMatch && f.uncertain == 0) {
+			if (f.carefulDone)
+				return Make(ADVICE_READ_WITHOUT_ERRORS, {});
+			return Make(ADVICE_UNCHECKED, { ACTION_CHECK_CAREFUL });
 		}
-		if (f.restOfDiscVerified || f.noted > 0) {
-			if (NothingLeftToTry(f))
-				return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
-			if (f.canRecover && f.freeDrives == 0)
-				return Make(ADVICE_RECOVER, { ACTION_RECOVER });
-			std::vector<AdviceAction> actions;
-			if (f.canRedo)
-				actions.push_back(ACTION_REDO_PROBLEM);
-			if (f.freeDrives > 0)
-				actions.push_back(ACTION_ANOTHER_DRIVE);
-			return Make(ADVICE_UNVERIFIED_REST_OK, actions);
-		}
-		if (!f.databasesKnowDisc)
-			return Make(ADVICE_NO_DATABASE, {});
-		if (f.nothingMatched)
-			return Make(ADVICE_PRESSING_UNKNOWN, { ACTION_SEARCH_NAME });
-		return Advice();
+
+		// the drive that just read it is the only one left: Recover is the next step
+		if (f.canRecover && f.freeDrives == 0)
+			return Make(ADVICE_RECOVER, { ACTION_RECOVER });
+		std::vector<AdviceAction> actions;
+		if (f.canRedo)
+			actions.push_back(ACTION_REDO_PROBLEM);
+		if (f.freeDrives > 0)
+			actions.push_back(ACTION_ANOTHER_DRIVE);
+		if (actions.empty())
+			return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
+		return Make(f.uncertain > 0 ? ADVICE_UNCERTAIN : ADVICE_UNVERIFIED_REST_OK, actions);
 	}
 
 	// a disc that is going in
 	if (f.noted > 0) {
 		if (f.libraryChecked && f.inLibrary == 0)
 			return Make(ADVICE_NOTES_FILES_GONE, { ACTION_RIP_WHOLE });
-		if (f.everyDriveTried)
+		if (!f.thisDriveTried)
+			return Make(ADVICE_NOTES_NEW_DRIVE, { ACTION_TRY_HERE }, true);
+		std::vector<AdviceAction> actions;
+		if (!f.thisDriveCareful)
+			actions.push_back(ACTION_TRY_CAREFUL_HERE);
+		if (f.freeDrives > 0)
+			actions.push_back(ACTION_ANOTHER_DRIVE);
+		else if (f.thisDriveCareful && !f.thisDriveRecovered)
+			actions.push_back(ACTION_RECOVER);
+		if (actions.empty())
 			return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
-		if (f.thisDriveTried) {
-			if (f.freeDrives == 0)
-				return Make(ADVICE_BEST_WE_COULD_DO, { ACTION_SHOW_FOLDER }, true);
-			return Make(ADVICE_NOTES_THIS_TRIED, { ACTION_ANOTHER_DRIVE }, true);
-		}
-		return Make(ADVICE_NOTES_NEW_DRIVE, { ACTION_TRY_HERE }, true);
+		return Make(ADVICE_NOTES_THIS_TRIED, actions, true);
 	}
 	if (f.libraryChecked && f.inLibrary > 0) {
 		std::vector<AdviceAction> folder;
