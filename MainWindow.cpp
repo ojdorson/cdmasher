@@ -3487,6 +3487,15 @@ DiscPanel::_ClearDisc(const char* status)
 	fDiscDevice = -1;
 	fLibraryKey = "";
 	fLibraryVerified = false;
+	// what the library held was for the disc that has gone; the next one is looked at afresh
+	fRipSession = false;
+	fLibraryChecked = false;
+	fLibraryHave.clear();
+	fLibraryGood.clear();
+	fLibraryMissingFormats = 0;
+	fLibraryMissingNames = "";
+	fLibrarySummary = "";
+	fLibraryFolder = "";
 	fDriveName = "";
 	TraySetDisc(this, false, "", "");
 	bool ejected = !fEjectedOutcome.IsEmpty();
@@ -4117,7 +4126,7 @@ DiscPanel::_RipLibraryGaps()
 void
 DiscPanel::_CheckLibrary()
 {
-	if (fDisc.id.IsEmpty() || fRipThread >= 0 || (fRipStarted != 0 && fLastRipDisc == fDisc.id))
+	if (fDisc.id.IsEmpty() || fRipThread >= 0 || (fRipSession && fLastRipDisc == fDisc.id))
 		return;
 	const BString key = BString(fDisc.id) << "|" << fAlbum.releaseID;
 	if (key == fLibraryKey)
@@ -6090,6 +6099,7 @@ DiscPanel::_RipFinished(BMessage* message)
 	fStatus->SetText(fStats->Text());
 	fStatus->SetToolTip(summary.String());
 	fLastRipDisc = fDisc.id;
+	fRipSession = true;
 	fLastRipAlbum = fAlbum.title;
 	fLastRip.SetToFormat("%s saved=%d failed=%d skipped=%d uncertain=%d accuraterip=%d/%d "
 		"ctdb=%d/%d repaired=%d seconds=%d retryable=%d image=%s", canceled ? "stopped" : failed > 0 || uncertain > 0 ? "problems" : "done",

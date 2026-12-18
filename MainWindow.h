@@ -241,6 +241,7 @@ private:
 			bigtime_t			fSlowSince = 0;			// when reading last became very slow
 			bigtime_t			fFastSince = 0;			// when reading last became fast again
 			bool				fStruggleDismissed = false;
+			bool				fRipSession = false;	// the disc ripped here has stayed in since
 			bool				fRecoveryChain = false;	// a disc being tried in a new drive: plain, careful, Recover
 			bool				fPlainNext = false;		// the next go at chosen tracks is a plain read
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
