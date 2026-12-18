@@ -218,7 +218,16 @@ IdentifyDrive(const char* path, DriveInfo& info)
 
 // Asking a drive who it is, again and again, can collide with a tray that is moving, so each
 // device is asked once and remembered: its DriveInfo if it is an optical drive, nothing if not.
-static std::map<BString, std::pair<bool, DriveInfo>> sKnown;
+// An answer that isn't an answer (the drive was busy or resetting) is asked again after a while,
+// or the drive would stay out of the list until the program is restarted.
+struct KnownDevice {
+	bool		optical;
+	DriveInfo	info;
+	bool		certain;
+	bigtime_t	asked;
+};
+static const bigtime_t kAskAgainAfter = 15000000;
+static std::map<BString, KnownDevice> sKnown;
 static std::set<BString> sSeen;
 
 
@@ -238,13 +247,19 @@ Search(const char* folder, std::vector<DriveInfo>& drives)
 			BString key(path.Path());
 			sSeen.insert(key);
 			auto known = sKnown.find(key);
-			if (known == sKnown.end()) {
+			if (known == sKnown.end() || (!known->second.certain
+					&& system_time() - known->second.asked > kAskAgainAfter)) {
 				DriveInfo info;
-				bool optical = IdentifyDrive(path.Path(), info) == B_OK;
-				known = sKnown.insert({ key, { optical, info } }).first;
+				const status_t status = IdentifyDrive(path.Path(), info);
+				KnownDevice device = { status == B_OK, info, status == B_OK || status == B_BAD_TYPE,
+					system_time() };
+				if (known == sKnown.end())
+					known = sKnown.insert({ key, device }).first;
+				else
+					known->second = device;
 			}
-			if (known->second.first)
-				drives.push_back(known->second.second);
+			if (known->second.optical)
+				drives.push_back(known->second.info);
 		}
 	}
 }
