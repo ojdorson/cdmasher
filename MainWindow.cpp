@@ -6276,7 +6276,10 @@ DiscPanel::_RipFinished(BMessage* message)
 		alert->Go(new BInvoker(new BMessage(kMsgOffsetAnswer), BMessenger(this)));
 	}
 
-	if (!canceled) {
+	// a disc being tried in a drive isn't finished while the next step is still to run
+	const bool chainContinues = fRecoveryChain && step != CHAIN_END && !canceled && !fRipScripted
+		&& !doubtful.empty() && fRetry.empty() && !message->GetBool("recovered", false);
+	if (!canceled && !chainContinues) {
 		BNotification notification(failed > 0 || uncertain > 0
 			? B_ERROR_NOTIFICATION : B_INFORMATION_NOTIFICATION);
 		notification.SetGroup("CD Masher");
@@ -6306,7 +6309,11 @@ DiscPanel::_RipFinished(BMessage* message)
 			fStatus->SetText(B_TRANSLATE("Still in doubt: reading again, carefully."));
 			fRecoverNext = false;
 		} else {
-			fStatus->SetText(B_TRANSLATE("Still in doubt: recovering by rereading."));
+			BString text;
+			text.SetToFormat(B_TRANSLATE("%d of %d tracks matched; %d still in doubt. Recovering "
+				"by rereading."), (int)(fRipped.size() - std::min(fRipped.size(), doubtful.size())),
+				(int)fRipped.size(), (int)doubtful.size());
+			fStatus->SetText(text);
 			fRecoverNext = true;
 		}
 		fAgain = doubtful;
