@@ -12,10 +12,13 @@ Make(AdviceKind kind, std::vector<AdviceAction> actions, bool more = false)
 }
 
 
-bool
-ChainGoesOnToRecover(bool driveHadReadIt)
+ChainStep
+ChainNextStep(bool driveHadReadIt, bool databaseKnowsDisc, bool justReadCarefully)
 {
-	return !driveHadReadIt;
+	const bool recover = !driveHadReadIt && databaseKnowsDisc;
+	if (justReadCarefully)
+		return recover ? CHAIN_RECOVER : CHAIN_END;
+	return recover ? CHAIN_RECOVER : CHAIN_CAREFUL;
 }
 
 

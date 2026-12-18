@@ -171,8 +171,18 @@ main()
 		f.canRecover = true;
 		Expect(f, ADVICE_RECOVER, { ACTION_RECOVER }, "uncertain, the only drive: Recover");
 	}
-	Expect(ChainGoesOnToRecover(false), true, "a drive new to the disc goes on to Recover");
-	Expect(ChainGoesOnToRecover(true), false, "a drive that has read it stops after the careful read");
+	{
+		auto step = [](bool had, bool known, bool careful, ChainStep want, const char* what) {
+			Expect(ChainNextStep(had, known, careful) == want, true, what);
+		};
+		step(false, true, false, CHAIN_RECOVER, "new drive, database knows it: plain, then Recover");
+		step(false, true, true, CHAIN_RECOVER, "new drive, database knows it, after careful: Recover");
+		step(false, false, false, CHAIN_CAREFUL, "new drive, no database: plain, then careful");
+		step(false, false, true, CHAIN_END, "new drive, no database, after careful: done");
+		step(true, true, false, CHAIN_CAREFUL, "a drive that has read it: plain, then careful");
+		step(true, true, true, CHAIN_END, "a drive that has read it stops after careful");
+		step(true, false, false, CHAIN_CAREFUL, "a drive that has read it, no database: careful");
+	}
 
 	printf("%s\n", sFailed == 0 ? "all passed" : "SOME FAILED");
 	return sFailed == 0 ? 0 : 1;

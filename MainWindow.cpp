@@ -2248,7 +2248,7 @@ DiscPanel::MessageReceived(BMessage* message)
 			fAgain = indices;
 			fPlainNext = mode == 0;
 			fRecoveryChain = mode == 0;
-			fChainRecovers = ChainGoesOnToRecover(_DriveHasRead());
+			fChainDriveHadRead = _DriveHasRead();
 			fRecoverNext = mode == 2;
 			PostMessage(kMsgRipAgain);
 			break;
@@ -2300,7 +2300,7 @@ DiscPanel::MessageReceived(BMessage* message)
 				fAgain = fSessionTracks;
 				fPlainNext = true;
 				fRecoveryChain = true;
-				fChainRecovers = ChainGoesOnToRecover(_DriveHasRead());
+				fChainDriveHadRead = _DriveHasRead();
 				fRecoverNext = false;
 				PostMessage(kMsgRipAgain);
 			} else
@@ -5985,8 +5985,12 @@ DiscPanel::_StartRip()
 		if (fStatuses.size() != fAlbum.tracks.size())
 			fStatuses.assign(fAlbum.tracks.size(), "");
 		for (size_t i = 0; i < fAlbum.tracks.size(); i++) {
-			if (i < job.album.tracks.size() && job.album.tracks[i].selected)
-				fStatuses[i] = "";
+			if (i < job.album.tracks.size() && job.album.tracks[i].selected) {
+				// not started yet: what it is waiting for
+				fStatuses[i] = job.recover ? B_TRANSLATE("Waiting: Recover")
+					: job.careful ? B_TRANSLATE("Waiting: careful read")
+					: B_TRANSLATE("Waiting: read");
+			}
 			_UpdateRow(i);
 		}
 	}
@@ -6221,11 +6225,15 @@ DiscPanel::_RipFinished(BMessage* message)
 				autoRedo.insert(t);
 		}
 	}
-	// a disc being tried in a new drive: everything still in doubt is read again carefully
-	if (fRecoveryChain && !canceled && !fRipScripted && !message->GetBool("careful", false))
+	// a disc being tried in a drive: what follows this read
+	const bool databaseKnows = fArState == 3 || fCtdbState == 3;
+	const ChainStep step = fRecoveryChain
+		? ChainNextStep(fChainDriveHadRead, databaseKnows, message->GetBool("careful", false))
+		: CHAIN_END;
+	if (step == CHAIN_CAREFUL && !canceled && !fRipScripted)
 		autoRedo.insert(doubtful.begin(), doubtful.end());
 	if (!autoRedo.empty() && !canceled && !fRipScripted && !message->GetBool("careful", false)
-			&& fRipThread < 0) {
+			&& !(fRecoveryChain && step == CHAIN_RECOVER) && fRipThread < 0) {
 		int32 reading = 0, readingNumber;
 		for (int32 i = 0; message->FindInt32("auto redo reading", i, &readingNumber) == B_OK; i++)
 			reading++;
@@ -6282,16 +6290,13 @@ DiscPanel::_RipFinished(BMessage* message)
 		&& !unmatched.empty() && troubled.empty() && !fRipScripted
 		&& fShared.driveCount >= 2 && !fDriveChoice.IsEmpty()
 		&& message->GetInt32("merge drives", 1) < fShared.driveCount;
-	// a disc being tried in a new drive goes on by itself: plain, then careful, then Recover
+	// a disc being tried in a drive goes on by itself, as ChainNextStep says
 	if (fRecoveryChain && (canceled || fRipScripted || message->GetBool("recovered", false)
-			|| doubtful.empty() || !fRetry.empty()))
-		fRecoveryChain = false;
-	// the careful read has failed in a drive that had read the disc before: another drive
-	if (fRecoveryChain && message->GetBool("careful", false) && !fChainRecovers)
+			|| doubtful.empty() || !fRetry.empty() || step == CHAIN_END))
 		fRecoveryChain = false;
 	if (fRecoveryChain && fRipThread < 0) {
 		fStatus->SetFont(be_plain_font);
-		if (!message->GetBool("careful", false)) {
+		if (step == CHAIN_CAREFUL) {
 			fStatus->SetText(B_TRANSLATE("Still in doubt: reading again, carefully."));
 			fRecoverNext = false;
 		} else {

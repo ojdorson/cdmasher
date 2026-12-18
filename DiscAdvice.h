@@ -94,10 +94,18 @@ struct Advice {
 
 Advice ChooseAdvice(const AdviceFacts& facts);
 
-// A disc being tried in a drive goes from the careful read into Recover by itself only when the
-// drive had not read it before: a drive that already has, and failed, would reread the same
-// sectors the same way. Then the strip offers another drive (or Recover, on the only drive).
-bool ChainGoesOnToRecover(bool driveHadReadIt);
+// A disc being tried in a drive: what follows the read that just ended. A drive that has not
+// read the disc before, and a database that knows it, go from the plain read straight into
+// Recover: it stops early when the first pass already matches, and it can verify what a
+// careful read can only flag. Without a database a careful read is the only check there is,
+// then the chain ends. A drive that already read the disc stops after the careful read: it
+// would reread the sectors the same way. The strip then offers another drive.
+enum ChainStep {
+	CHAIN_END = 0,
+	CHAIN_CAREFUL,
+	CHAIN_RECOVER
+};
+ChainStep ChainNextStep(bool driveHadReadIt, bool databaseKnowsDisc, bool justReadCarefully);
 
 
 #endif

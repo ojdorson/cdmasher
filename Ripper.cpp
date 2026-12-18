@@ -2303,7 +2303,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				log.arMismatch = kept->arMismatch;
 				log.accurate = "kept from the first attempt";
 			}
-			state.Progress(i, STAGE_WAITING, B_TRANSLATE("Waiting"), 0.6f);
+			state.Progress(i, STAGE_WAITING, B_TRANSLATE("Waiting: encode"), 0.6f);
 			for (const Output* output : again) {
 				EncodeTask task = { pending, output };
 				if (write_port(state.tasks, 0, &task, sizeof(task)) != B_OK) {
@@ -3089,12 +3089,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		if (repairEngine && regions[i].number >= 0 && pending->ctdbState != 1
 				&& pending->arState != 1) {
 			// it may be mended once the whole disc has been read, so it waits
-			state.Progress(i, STAGE_WAITING, B_TRANSLATE("Held for repair check"), 0.6f);
+			state.Progress(i, STAGE_WAITING, B_TRANSLATE("Waiting: repair check"), 0.6f);
 			deferred.push_back({ pending, wanted });
 			release_sem(state.slots);
 			continue;
 		}
-		state.Progress(i, STAGE_WAITING, B_TRANSLATE("Waiting"), 0.6f);
+		state.Progress(i, STAGE_WAITING, B_TRANSLATE("Waiting: encode"), 0.6f);
 		for (const Output* output : wanted) {
 			EncodeTask task = { pending, output };
 			if (write_port(state.tasks, 0, &task, sizeof(task)) != B_OK) {
@@ -3162,7 +3162,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				state.Report(-1, BString(B_TRANSLATE("Repair with the CTDB recovery data: "))
 					<< why);
 				for (const DeferredTrack& d : deferred)
-					state.Progress(d.work->index, STAGE_WAITING, B_TRANSLATE("Held for repair check"),
+					state.Progress(d.work->index, STAGE_WAITING, B_TRANSLATE("Waiting: repair check"),
 						0.6f);
 			}
 		}
