@@ -242,6 +242,7 @@ private:
 			bigtime_t			fFastSince = 0;			// when reading last became fast again
 			bool				fStruggleDismissed = false;
 			bool				fChainDriveHadRead = false;	// the drive read the disc before the chain began
+			bool				fOutcomeCurrent = false;	// the last rip is of the disc that is in now
 			bool				fRipSession = false;	// the disc ripped here has stayed in since
 			bool				fRecoveryChain = false;	// a disc being tried in a new drive: plain, careful, Recover
 			bool				fPlainNext = false;		// the next go at chosen tracks is a plain read

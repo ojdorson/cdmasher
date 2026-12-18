@@ -3539,6 +3539,7 @@ DiscPanel::_ClearDisc(const char* status)
 	fLibraryVerified = false;
 	// what the library held was for the disc that has gone; the next one is looked at afresh
 	fRipSession = false;
+	fOutcomeCurrent = false;
 	fLibraryChecked = false;
 	fLibraryHave.clear();
 	fLibraryGood.clear();
@@ -6189,6 +6190,7 @@ DiscPanel::_RipFinished(BMessage* message)
 	fStatus->SetText(fStats->Text());
 	fStatus->SetToolTip(summary.String());
 	fLastRipDisc = fDisc.id;
+	fOutcomeCurrent = true;
 	fRipSession = true;
 	fLastRipAlbum = fAlbum.title;
 	fLastRip.SetToFormat("%s saved=%d failed=%d skipped=%d uncertain=%d accuraterip=%d/%d "
@@ -7440,7 +7442,7 @@ DiscPanel::Snapshot() const
 	else if (fQueuedRip)
 		row.state = MONITOR_QUEUED;
 	else if (fRipStarted != 0 && !fAlbum.tracks.empty() && !fLastRip.IsEmpty()
-			&& fLastRipDisc == fDisc.id) {
+			&& fLastRipDisc == fDisc.id && fOutcomeCurrent) {
 		row.state = fLastRip.StartsWith("done") ? MONITOR_DONE
 			: fLastRip.StartsWith("stopped") ? MONITOR_STOPPED : MONITOR_PROBLEMS;
 		row.total = fRipped.size();

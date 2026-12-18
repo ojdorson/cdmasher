@@ -302,7 +302,7 @@ DiscPanel::_HandleScript(BMessage* message)
 			state = fCancel ? "stopping" : "ripping";
 		else if (fAlbum.tracks.empty())
 			state = "no disc";
-		else if (!fLastRip.IsEmpty() && fLastRipDisc == fDisc.id) {
+		else if (!fLastRip.IsEmpty() && fLastRipDisc == fDisc.id && fOutcomeCurrent) {
 			// how the last rip on this disc ended: done, stopped or problems
 			int32 space = fLastRip.FindFirst(' ');
 			fLastRip.CopyInto(state, 0, space > 0 ? space : fLastRip.Length());
