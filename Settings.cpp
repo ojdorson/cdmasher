@@ -291,9 +291,16 @@ Settings::Save() const
 	message.AddMessage("drive no close", &driveNoClose);
 	message.AddMessage("releases", &fReleases);
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		message.Flatten(&file);
+	// moved into place when complete: a crash while saving must not cost every setting
+	BString temporary(path.Path());
+	temporary << ".new";
+	BFile file(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (file.InitCheck() != B_OK)
+		return;
+	const status_t status = message.Flatten(&file);
+	file.Unset();
+	if (status != B_OK || BEntry(temporary.String()).Rename(path.Path(), true) != B_OK)
+		BEntry(temporary.String()).Remove();
 }
 
 

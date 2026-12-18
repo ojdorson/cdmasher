@@ -4,6 +4,8 @@
 
 #include "Record.h"
 
+#include <Directory.h>
+#include <Entry.h>
 #include <File.h>
 #include <Path.h>
 
@@ -95,6 +97,27 @@ main()
 	Truncate(2, 4 + 10);
 	Expect(LoadRecord(kDisc, 2, old), "an older full record still loads");
 	Expect(old.audibility.IsEmpty() && old.state.sectors == 3, "with no note");
+
+	// saving over a record replaces it whole and leaves nothing beside it
+	TrackRecord again = Sample(2);
+	again.title = "Second title";
+	again.audibility = "";
+	Expect(SaveRecord(again), "a record saves over an older one");
+	TrackRecord replaced;
+	Expect(LoadRecord(kDisc, 2, replaced) && replaced.title == "Second title"
+		&& replaced.state.sectors == 0, "and it is the new one, whole");
+	{
+		BDirectory folder(RecordFolder().String());
+		BEntry entry;
+		int stray = 0;
+		while (folder.GetNextEntry(&entry) == B_OK) {
+			char name[B_FILE_NAME_LENGTH];
+			entry.GetName(name);
+			if (strstr(name, ".tmp") != NULL)
+				stray++;
+		}
+		Expect(stray == 0, "no temporary file is left in the records folder");
+	}
 
 	RemoveDiscRecords(kDisc);
 	Expect(!LoadRecord(kDisc, 1, old), "removed");

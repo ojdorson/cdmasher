@@ -271,8 +271,10 @@ public:
 				fArtist = message->GetString("artist", "");
 				fTitle = message->GetString("title", "");
 				const bool spin = fState == TRAY_RIPPING;
-				if (spin && fRunner == NULL)
-					fRunner = new BMessageRunner(this, new BMessage('cdAn'), 80000);
+				if (spin && fRunner == NULL) {
+					const BMessage animate('cdAn');
+					fRunner = new BMessageRunner(this, &animate, 80000);
+				}
 				else if (!spin) {
 					delete fRunner;
 					fRunner = NULL;

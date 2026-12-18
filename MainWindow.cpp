@@ -7722,6 +7722,10 @@ StartupLog(const char* what)
 {
 	static bigtime_t start = system_time();
 	static bool first = true;
+	// the first minutes of a launch are what it is for; the later syncs only grow the file
+	static int lines = 0;
+	if (++lines > 120)
+		return;
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
 		return;

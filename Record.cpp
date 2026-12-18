@@ -47,7 +47,13 @@ SaveRecord(const TrackRecord& record)
 	BPath parent(path.String());
 	parent.GetParent(&parent);
 	create_directory(parent.Path(), 0755);
-	BFile file(path.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	// written beside the others and moved into place, so a crash or a full disk half way
+	// through leaves the record as it was: the readings can take hours to gather again
+	BString name(record.discID);
+	name.ReplaceAll("/", "_");
+	BString temporary(RecordFolder());
+	temporary << "/." << name << "-t" << record.trackNumber << ".tmp";
+	BFile file(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() != B_OK)
 		return false;
 	bool ok = true;
@@ -101,7 +107,12 @@ SaveRecord(const TrackRecord& record)
 	}
 	// after everything else, so records written before it was kept still load
 	putText(record.audibility);
-	return ok;
+	file.Unset();
+	if (!ok || BEntry(temporary.String()).Rename(path.String(), true) != B_OK) {
+		BEntry(temporary.String()).Remove();
+		return false;
+	}
+	return true;
 }
 
 
