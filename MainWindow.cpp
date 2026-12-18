@@ -6379,8 +6379,11 @@ DiscPanel::_RipFinished(BMessage* message)
 				: (autoRedo.size() == 1 ? B_TRANSLATE("%d track needs another look.")
 					: B_TRANSLATE("%d tracks need another look.")), (int)autoRedo.size());
 			fChainHead = head;
-			fChainSub = B_TRANSLATE("Reading them again, carefully: each is read twice and the "
-				"two reads are compared.");
+			fChainSub = autoRedo.size() == 1
+				? B_TRANSLATE("Reading it again, carefully: it is read twice and the two reads "
+					"are compared.")
+				: B_TRANSLATE("Reading them again, carefully: each is read twice and the two "
+					"reads are compared.");
 		}
 		fAgain = autoRedo;
 		fRecoverNext = false;
@@ -6482,8 +6485,11 @@ DiscPanel::_RipFinished(BMessage* message)
 		if (step == CHAIN_CAREFUL) {
 			fChainNote = B_TRANSLATE("Still in doubt: reading again, carefully");
 			fChainHead = B_TRANSLATE("The plain read couldn't verify every track.");
-			fChainSub = B_TRANSLATE("Reading them again, carefully: each is read twice and the "
-				"two reads are compared.");
+			fChainSub = doubtful.size() == 1
+				? B_TRANSLATE("Reading it again, carefully: it is read twice and the two reads "
+					"are compared.")
+				: B_TRANSLATE("Reading them again, carefully: each is read twice and the two "
+					"reads are compared.");
 			fStatus->SetText(fChainNote);
 			fRecoverNext = false;
 		} else {
