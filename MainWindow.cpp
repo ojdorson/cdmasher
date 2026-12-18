@@ -4216,6 +4216,18 @@ DiscPanel::_CheckLibrary()
 }
 
 
+// What the track's status says of it: a database vouches for it.
+bool
+DiscPanel::_TrackVerified(int32 index) const
+{
+	if (index < 0 || index >= (int32)fStatuses.size())
+		return false;
+	const BString& status = fStatuses[index];
+	return status == B_TRANSLATE("AccurateRip ✔") || status == B_TRANSLATE("CTDB ✔")
+		|| status == B_TRANSLATE("Repaired ✔") || status.StartsWith(B_TRANSLATE("Drives agree"));
+}
+
+
 // Whether this drive has read this disc before: its name is in the notes of a track.
 bool
 DiscPanel::_DriveHasRead()
@@ -6315,8 +6327,29 @@ DiscPanel::_RipFinished(BMessage* message)
 				autoRedo.insert(t);
 		}
 	}
-	// a disc being tried in a drive: what follows this read
-	const bool databaseKnows = fArState == 3 || fCtdbState == 3;
+	// a disc being tried in a drive: what follows this read. The tracks that were tried are in
+	// doubt until a database vouches for them, however cleanly this drive read them: other drives
+	// found them doubtful
+	std::set<int32> vouched;
+	for (const Track& track : fAlbum.tracks) {
+		if (fLibraryGood.count(track.number) > 0)
+			vouched.insert(track.number);
+	}
+	if (fRecoveryChain && !canceled && !fRipScripted) {
+		for (int32 index : fRipped) {
+			if (_TrackVerified(index))
+				vouched.insert(fAlbum.tracks[index].number);
+			else
+				doubtful.insert(index);
+		}
+	}
+	int32 discTracks = 0;
+	for (const Track& track : fAlbum.tracks)
+		discTracks += track.number >= fDisc.firstTrack ? 1 : 0;
+	// a database that vouches for less than half of the disc can't judge the rest: an entry
+	// for another pressing says nothing about a misread
+	const bool databaseKnows = (fArState == 3 || fCtdbState == 3)
+		&& (int32)vouched.size() * 2 >= discTracks;
 	const ChainStep step = fRecoveryChain
 		? ChainNextStep(fChainDriveHadRead, databaseKnows, message->GetBool("careful", false))
 		: CHAIN_END;
@@ -6380,12 +6413,7 @@ DiscPanel::_RipFinished(BMessage* message)
 		const int32 total = (int32)fRipped.size();
 		int32 verifiedTracks = 0;
 		for (int32 index : fRipped) {
-			if (index < 0 || index >= (int32)fStatuses.size())
-				continue;
-			const BString& status = fStatuses[index];
-			if (status == B_TRANSLATE("AccurateRip ✔") || status == B_TRANSLATE("CTDB ✔")
-					|| status == B_TRANSLATE("Repaired ✔")
-					|| status.StartsWith(B_TRANSLATE("Drives agree")))
+			if (_TrackVerified(index))
 				verifiedTracks++;
 		}
 		auto plural = [](int32 n, const char* one, const char* many) {
@@ -6453,7 +6481,7 @@ DiscPanel::_RipFinished(BMessage* message)
 		fStatus->SetFont(be_plain_font);
 		if (step == CHAIN_CAREFUL) {
 			fChainNote = B_TRANSLATE("Still in doubt: reading again, carefully");
-			fChainHead = B_TRANSLATE("The plain read left tracks in doubt.");
+			fChainHead = B_TRANSLATE("The plain read couldn't verify every track.");
 			fChainSub = B_TRANSLATE("Reading them again, carefully: each is read twice and the "
 				"two reads are compared.");
 			fStatus->SetText(fChainNote);

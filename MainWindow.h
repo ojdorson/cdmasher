@@ -404,6 +404,7 @@ private:
 			BString				fLibrarySummary;
 			bool				_UpdateAdvice(bool afterRip);
 			bool				_DriveHasRead();
+			bool				_TrackVerified(int32 index) const;
 			void				_ShowChainBanner();
 			bool				_ShowAdvice(const Advice& advice, const AdviceFacts& facts);
 			void				_HideNotice();
