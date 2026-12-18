@@ -1,4 +1,5 @@
 #include "UnverifiedTracks.h"
+#include "ClearRows.h"
 
 #include <Alert.h>
 #include <Autolock.h>
@@ -270,7 +271,7 @@ UnverifiedWindow::_FillAlbums()
 void
 UnverifiedWindow::_FillTracks()
 {
-	fList->Clear();
+	ClearRows(fList);
 	fShown.clear();
 	for (const TrackRecord& record : fRecords) {
 		BString artist, album;

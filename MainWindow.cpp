@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "ClearRows.h"
 
 #include "LibraryCheck.h"
 #include "NameSearch.h"
@@ -3918,7 +3919,7 @@ void
 DiscPanel::_FillTracks()
 {
 	int32 current = _SelectedTrack();
-	fTracks->Clear();
+	ClearRows(fTracks);
 	fRows.clear();
 	if (fAlbum.tracks.empty())
 		fByDefault = true;

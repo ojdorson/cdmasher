@@ -1,4 +1,5 @@
 #include "NameSearch.h"
+#include "ClearRows.h"
 
 #include <Button.h>
 #include <Catalog.h>
@@ -141,7 +142,7 @@ void
 NameSearchWindow::_Show(const std::vector<NameHit>& hits)
 {
 	fHits = hits;
-	fList->Clear();
+	ClearRows(fList);
 	for (const NameHit& hit : fHits) {
 		BRow* row = new BRow();
 		row->SetField(new BStringField(hit.artist), 0);
