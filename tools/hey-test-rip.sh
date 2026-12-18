@@ -37,6 +37,7 @@ fi
 
 cleanup() {
 	[ -n "$OLD_LOSSY" ] && set_ Lossy "$OLD_LOSSY" >/dev/null
+	[ -n "$OLD_SEL" ] && set_ Selection "$OLD_SEL" >/dev/null
 	[ -n "$OLD_LOSSLESS" ] && set_ Lossless "$OLD_LOSSLESS" >/dev/null
 	[ -n "$OLD_CAREFUL" ] && set_ Careful "$OLD_CAREFUL" >/dev/null
 	[ -n "$OLD_EJECT" ] && set_ EjectWhenDone "$OLD_EJECT" >/dev/null
@@ -58,7 +59,7 @@ while :; do
 done
 echo "disc: $(get Disc)"
 
-OLD_LOSSY=$(get Lossy); OLD_LOSSLESS=$(get Lossless); OLD_CAREFUL=$(get Careful)
+OLD_SEL=$(get Selection); OLD_LOSSY=$(get Lossy); OLD_LOSSLESS=$(get Lossless); OLD_CAREFUL=$(get Careful)
 OLD_EJECT=$(get EjectWhenDone); OLD_FOLDER=$(get LossyFolder)
 rm -rf "$SCRATCH"; mkdir -p "$SCRATCH"
 set_ Lossless false && set_ Lossy true && set_ Careful $CAREFUL && set_ EjectWhenDone false \

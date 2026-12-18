@@ -39,6 +39,7 @@ fi
 
 cleanup() {
 	[ -n "$OLD_LOSSY" ] && set_ Lossy "$OLD_LOSSY" >/dev/null
+	[ -n "$OLD_SEL" ] && set_ Selection "$OLD_SEL" >/dev/null
 	[ -n "$OLD_LOSSLESS" ] && set_ Lossless "$OLD_LOSSLESS" >/dev/null
 	[ -n "$OLD_CAREFUL" ] && set_ Careful "$OLD_CAREFUL" >/dev/null
 	[ -n "$OLD_EJECT" ] && set_ EjectWhenDone "$OLD_EJECT" >/dev/null
@@ -60,7 +61,7 @@ while :; do
 done
 echo "disc: $(get Disc)"
 
-OLD_LOSSY=$(get Lossy); OLD_LOSSLESS=$(get Lossless); OLD_CAREFUL=$(get Careful)
+OLD_SEL=$(get Selection); OLD_LOSSY=$(get Lossy); OLD_LOSSLESS=$(get Lossless); OLD_CAREFUL=$(get Careful)
 OLD_EJECT=$(get EjectWhenDone); OLD_FOLDER=$(get LossyFolder)
 rm -rf "$SCRATCH"; mkdir -p "$SCRATCH"
 set_ Lossless false && set_ Lossy true && set_ Careful $CAREFUL && set_ EjectWhenDone false \
@@ -86,7 +87,8 @@ last=$(get Last)
 echo "first rip: $last"
 case "$last" in "problems saved=0 failed=1"*"retryable=1 image=no") ;; *) fail "expected one failed, retryable encode";; esac
 [ -z "$(find "$SCRATCH" -name '*.mp3')" ] || fail "a file was saved despite the failure"
-ls "$RETRY"/*.wav >/dev/null 2>&1 || fail "the audio wasn't kept"
+# kept audio is in a folder for the drive it came from
+ls "$RETRY"/*/*.wav "$RETRY"/*.wav >/dev/null 2>&1 || fail "the audio wasn't kept"
 
 rm -f "$FLAG"
 out=$(hey $APP DO Retry of Window 0 2>&1)
@@ -104,7 +106,7 @@ if [ -n "$file" ]; then
 	catattr Rip:CRC "$file" 2>/dev/null
 	catattr Rip:AccurateRip "$file" 2>/dev/null
 fi
-ls "$RETRY"/*.wav >/dev/null 2>&1 && { ok=no; echo "FAIL: kept audio not cleaned up"; }
+ls "$RETRY"/*/*.wav "$RETRY"/*.wav >/dev/null 2>&1 && { ok=no; echo "FAIL: kept audio not cleaned up"; }
 out=$(hey $APP DO Retry of Window 0 2>&1)
 echo "$out" | grep -q "no failed encodes" || { ok=no; echo "FAIL: second retry should be refused: $out"; }
 cleanup
