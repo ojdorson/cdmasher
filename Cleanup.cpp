@@ -28,14 +28,16 @@ static const time_t kYear = 365 * kDay;
 static const time_t kJustNow = 10 * 60;
 
 
-// the entries of a folder, taken all at once so that removing them can't disturb the walk
-static std::vector<BEntry>
+// The entries of a folder, taken all at once so that removing them can't disturb the walk. As
+// references: every BEntry holds a file descriptor open, and a folder of hundreds of them
+// would use up the program's.
+static std::vector<entry_ref>
 EntriesOf(BDirectory& directory)
 {
-	std::vector<BEntry> entries;
-	BEntry entry;
-	while (directory.GetNextEntry(&entry) == B_OK)
-		entries.push_back(entry);
+	std::vector<entry_ref> entries;
+	entry_ref ref;
+	while (directory.GetNextRef(&ref) == B_OK)
+		entries.push_back(ref);
 	return entries;
 }
 
@@ -49,8 +51,10 @@ Remove(BEntry& entry)
 	if (S_ISDIR(st.st_mode)) {
 		BDirectory directory(&entry);
 		int64 freed = 0;
-		for (BEntry& inner : EntriesOf(directory))
+		for (const entry_ref& ref : EntriesOf(directory)) {
+			BEntry inner(&ref);
 			freed += Remove(inner);
+		}
 		entry.Remove();
 		return freed;
 	}
@@ -66,7 +70,8 @@ RemoveOlderThan(const BString& folder, time_t seconds, time_t now)
 	if (directory.InitCheck() != B_OK)
 		return 0;
 	int64 freed = 0;
-	for (BEntry& entry : EntriesOf(directory)) {
+	for (const entry_ref& ref : EntriesOf(directory)) {
+		BEntry entry(&ref);
 		struct stat st;
 		if (entry.GetStat(&st) != B_OK)
 			continue;
@@ -98,7 +103,8 @@ LimitFolderBytes(const BString& folder, int64 most)
 	std::vector<Item> items;
 	int64 total = 0;
 	BDirectory directory(folder.String());
-	for (BEntry& entry : EntriesOf(directory)) {
+	for (const entry_ref& ref : EntriesOf(directory)) {
+		BEntry entry(&ref);
 		struct stat st;
 		if (entry.GetStat(&st) != B_OK || S_ISDIR(st.st_mode))
 			continue;
@@ -130,7 +136,8 @@ RemoveStale(const BString& folder, time_t quiet, time_t now)
 	if (directory.InitCheck() != B_OK)
 		return 0;
 	int64 freed = 0;
-	for (BEntry& entry : EntriesOf(directory)) {
+	for (const entry_ref& ref : EntriesOf(directory)) {
+		BEntry entry(&ref);
 		struct stat st;
 		if (entry.GetStat(&st) == B_OK && now - st.st_mtime > quiet)
 			freed += Remove(entry);
@@ -213,15 +220,12 @@ CleanUpStorage(const std::vector<BString>& outputFolders)
 	{
 		std::set<BString> withRecords;
 		BDirectory records(RecordFolder().String());
-		for (BEntry& entry : EntriesOf(records)) {
-			char name[B_FILE_NAME_LENGTH];
-			entry.GetName(name);
-			withRecords.insert(BString(name));
-		}
+		for (const entry_ref& ref : EntriesOf(records))
+			withRecords.insert(BString(ref.name));
 		BDirectory pools(CachePath("merge").String());
-		for (BEntry& entry : EntriesOf(pools)) {
-			char name[B_FILE_NAME_LENGTH];
-			entry.GetName(name);
+		for (const entry_ref& ref : EntriesOf(pools)) {
+			BEntry entry(&ref);
+			const char* name = ref.name;
 			struct stat st;
 			if (entry.GetStat(&st) != B_OK)
 				continue;

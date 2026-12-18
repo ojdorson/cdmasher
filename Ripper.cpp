@@ -36,6 +36,7 @@
 #include <fs_info.h>
 
 #include <algorithm>
+#include <mutex>
 #include <map>
 #include <memory>
 #include <set>
@@ -423,10 +424,17 @@ struct RipFacts {
 };
 
 
+// Attributes are made one thread at a time. With several discs finishing together, many threads
+// creating attributes on one volume at once brought Haiku's filesystem down with "vnode already
+// exists" (2026-12-18); one at a time costs nothing measurable.
+static std::mutex sAttributeLock;
+
+
 // What the user made of an old file, other than what describes how this one was read.
 static void
 CarryOverAttributes(const BString& oldPath, const BString& newPath)
 {
+	std::lock_guard<std::mutex> lock(sAttributeLock);
 	BNode from(oldPath.String());
 	BNode to(newPath.String());
 	if (from.InitCheck() != B_OK || to.InitCheck() != B_OK)
@@ -454,6 +462,7 @@ static bool
 WriteAttributes(const BString& path, const Album& album, const Track& track, Format format,
 	const RipFacts& facts, bool extraTags, bool bothNames)
 {
+	std::lock_guard<std::mutex> lock(sAttributeLock);
 	BNode node(path.String());
 	if (node.InitCheck() != B_OK)
 		return false;
@@ -3423,8 +3432,13 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			BNode node(file.path.String());
 			if (!file.attempted || node.InitCheck() != B_OK)
 				continue;
-			node.WriteAttrString("Rip:AccurateRip", &accurate);
-			node.WriteAttrString("Rip:CTDB", &database);
+			// only what differs: a value already there is left alone
+			std::lock_guard<std::mutex> lock(sAttributeLock);
+			BString there;
+			if (node.ReadAttrString("Rip:AccurateRip", &there) != B_OK || there != accurate)
+				node.WriteAttrString("Rip:AccurateRip", &accurate);
+			if (node.ReadAttrString("Rip:CTDB", &there) != B_OK || there != database)
+				node.WriteAttrString("Rip:CTDB", &database);
 		}
 	}
 

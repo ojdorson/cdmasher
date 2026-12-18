@@ -74,6 +74,16 @@ main()
 		&& Exists(BString(covers) << "/c"), "over the limit, the oldest file goes first");
 	Expect(LimitFolderBytes(covers, 2500) == 0, "under the limit, nothing goes");
 
+	// a folder of many files: listing it must not use up the program's file descriptors
+	BString many = BString(root) << "/many";
+	create_directory(many.String(), 0755);
+	for (int i = 0; i < 900; i++)
+		Make(BString(many) << "/f" << i, 10, now - 40 * kDay);
+	Expect(RemoveOlderThan(many, 30 * kDay, now) == 9000, "nine hundred old files all go");
+	for (int i = 0; i < 900; i++)
+		Make(BString(many) << "/g" << i, 1000, now - i * 60);
+	Expect(LimitFolderBytes(many, 500000) == 400000, "and the size limit sees them all");
+
 	// stale work: folders and what is in them, unless a job has just touched them
 	BString work = BString(root) << "/work";
 	create_directory((BString(work) << "/_dev_old").String(), 0755);
