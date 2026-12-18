@@ -2704,7 +2704,8 @@ DiscPanel::MessageReceived(BMessage* message)
 				fLastProgress = system_time();
 				fStalled = false;
 				fLastSummary = message->GetString("summary", "");
-				fStatus->SetText(fLastSummary);
+				fStatus->SetText(fChainNote.IsEmpty() ? fLastSummary
+					: BString(fChainNote) << "  \xC2\xB7  " << fLastSummary);
 				fStatus->SetToolTip((const char*)NULL);
 				fReadSpeed = message->GetDouble("read speed", 0);
 				fEncodeSpeed = message->GetDouble("encode speed", 0);
@@ -6098,6 +6099,7 @@ void
 DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
+	fChainNote = "";
 	fSlowSince = 0;
 	fFastSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
@@ -6306,6 +6308,7 @@ DiscPanel::_RipFinished(BMessage* message)
 		}
 		fStatus->SetFont(be_plain_font);
 		fStatus->SetText(text);
+		fChainNote = text;
 		fAgain = autoRedo;
 		fRecoverNext = false;
 		PostMessage(kMsgRipAgain);
@@ -6409,13 +6412,16 @@ DiscPanel::_RipFinished(BMessage* message)
 	if (fRecoveryChain && fRipThread < 0) {
 		fStatus->SetFont(be_plain_font);
 		if (step == CHAIN_CAREFUL) {
-			fStatus->SetText(B_TRANSLATE("Still in doubt: reading again, carefully."));
+			fChainNote = B_TRANSLATE("Still in doubt: reading again, carefully");
+			fStatus->SetText(fChainNote);
 			fRecoverNext = false;
 		} else {
 			BString text;
-			text.SetToFormat(B_TRANSLATE("%d of %d tracks matched; %d still in doubt. Recovering "
-				"by rereading."), (int)(fRipped.size() - std::min(fRipped.size(), doubtful.size())),
-				(int)fRipped.size(), (int)doubtful.size());
+			text.SetToFormat(B_TRANSLATE("%d of %d tracks matched; %d still in doubt: "
+				"recovering by rereading"), (int)(fRipped.size()
+				- std::min(fRipped.size(), doubtful.size())), (int)fRipped.size(),
+				(int)doubtful.size());
+			fChainNote = text;
 			fStatus->SetText(text);
 			fRecoverNext = true;
 		}
