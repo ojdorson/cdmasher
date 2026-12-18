@@ -9,6 +9,7 @@
 #include "Lookup.h"
 
 class BButton;
+class BCheckBox;
 class BColumnListView;
 class BTextControl;
 class BStringView;
@@ -23,7 +24,8 @@ const uint32 kMsgNameChosen = 'nmCh';
 class NameSearchWindow : public BWindow {
 public:
 								NameSearchWindow(const BMessenger& owner, const BString& artist,
-									const BString& title, int32 trackCount, bigtime_t length);
+									const BString& title, int32 trackCount,
+									const std::vector<bigtime_t>& trackLengths);
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
@@ -42,7 +44,8 @@ private:
 			BColumnListView*	fList;
 			std::vector<NameHit>	fHits;
 			int32				fTrackCount;
-			bigtime_t			fLength;
+			std::vector<bigtime_t>	fTrackLengths;
+			BCheckBox*			fShowOthers;
 			int32				fGeneration = 0;
 };
 

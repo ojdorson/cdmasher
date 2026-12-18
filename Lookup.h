@@ -20,15 +20,17 @@ struct NameHit {
 	BString		date;
 	BString		country;
 	int32		tracks = 0;
-	bigtime_t	length = 0;			// of the recording, when the search says
+	bigtime_t	length = 0;			// of the track in that release, when the search says
 	bool		fits = false;		// about as long as the disc
 	bool		sameCount = false;	// as many tracks as the disc
 };
 
 // Searches by artist and album or track title. For a disc of a few tracks it searches
-// recordings, so the length can say which release is likely. B_ENTRY_NOT_FOUND if nothing.
+// recordings, so the length of the track in each release can say which release is likely: it
+// fits when it is within a few seconds of the disc's track in that place. The lengths are the
+// disc's tracks. B_ENTRY_NOT_FOUND if nothing.
 status_t SearchByName(const BString& artist, const BString& title, int32 trackCount,
-	bigtime_t discLength, std::vector<NameHit>& hits);
+	const std::vector<bigtime_t>& discTracks, std::vector<NameHit>& hits);
 
 // Looks Discogs up by barcode, or else by artist and album, for releases with this
 // many tracks. Needs the token; B_NOT_ALLOWED without it. Details only, no disc ID.

@@ -2,6 +2,7 @@
 #include "ClearRows.h"
 
 #include <Button.h>
+#include <CheckBox.h>
 #include <Catalog.h>
 #include <LayoutBuilder.h>
 #include <StringView.h>
@@ -20,7 +21,19 @@ enum {
 	kMsgSearch = 'nsSr',
 	kMsgUse = 'nsUs',
 	kMsgPicked = 'nsPk',
-	kMsgResults = 'nsRs'
+	kMsgResults = 'nsRs',
+	kMsgOthers = 'nsOt'
+};
+
+
+// a result row that knows which hit it shows, whatever order the list is sorted in
+class HitRow : public BRow {
+public:
+	HitRow(int32 hit) : BRow(), fHit(hit) {}
+	int32 Hit() const { return fHit; }
+
+private:
+	int32	fHit;
 };
 
 
@@ -30,7 +43,7 @@ struct SearchRequest {
 	BString				artist;
 	BString				title;
 	int32				trackCount;
-	bigtime_t			length;
+	std::vector<bigtime_t>	trackLengths;
 };
 
 
@@ -40,7 +53,7 @@ SearchThread(void* data)
 	SearchRequest* request = static_cast<SearchRequest*>(data);
 	std::vector<NameHit>* hits = new std::vector<NameHit>;
 	status_t status = SearchByName(request->artist, request->title, request->trackCount,
-		request->length, *hits);
+		request->trackLengths, *hits);
 	BMessage reply(kMsgResults);
 	reply.AddInt32("generation", request->generation);
 	reply.AddInt32("status", status);
@@ -64,13 +77,13 @@ LengthText(bigtime_t length)
 
 
 NameSearchWindow::NameSearchWindow(const BMessenger& owner, const BString& artist,
-	const BString& title, int32 trackCount, bigtime_t length)
+	const BString& title, int32 trackCount, const std::vector<bigtime_t>& trackLengths)
 	:
 	BWindow(BRect(140, 140, 840, 560), B_TRANSLATE("Search MusicBrainz by name"),
 		B_TITLED_WINDOW, B_ASYNCHRONOUS_CONTROLS | B_AUTO_UPDATE_SIZE_LIMITS),
 	fOwner(owner),
 	fTrackCount(trackCount),
-	fLength(length)
+	fTrackLengths(trackLengths)
 {
 	const float em = be_plain_font->Size();
 	fArtist = new BTextControl("artist", B_TRANSLATE("Artist:"), artist, NULL);
@@ -82,6 +95,8 @@ NameSearchWindow::NameSearchWindow(const BMessenger& owner, const BString& artis
 	fStatus = new BStringView("status", "");
 	fStatus->SetTruncation(B_TRUNCATE_END);
 	fStatus->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fShowOthers = new BCheckBox("others", "", new BMessage(kMsgOthers));
+	fShowOthers->Hide();
 
 	fList = new BColumnListView("results", B_NAVIGABLE, B_FANCY_BORDER);
 	fList->AddColumn(new BStringColumn(B_TRANSLATE("Artist"), em * 14, em * 6, em * 40,
@@ -112,7 +127,10 @@ NameSearchWindow::NameSearchWindow(const BMessenger& owner, const BString& artis
 			.Add(fTitle->CreateTextViewLayoutItem(), 1, 1)
 			.Add(fSearch, 2, 0, 1, 2)
 		.End()
-		.Add(fStatus)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fStatus)
+			.Add(fShowOthers)
+		.End()
 		.Add(fList)
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
@@ -133,7 +151,7 @@ NameSearchWindow::_Search()
 	fStatus->SetText(B_TRANSLATE("Searching" B_UTF8_ELLIPSIS));
 	fSearch->SetEnabled(false);
 	SearchRequest* request = new SearchRequest{ BMessenger(this), fGeneration, fArtist->Text(),
-		fTitle->Text(), fTrackCount, fLength };
+		fTitle->Text(), fTrackCount, fTrackLengths };
 	resume_thread(spawn_thread(SearchThread, "name search", B_NORMAL_PRIORITY, request));
 }
 
@@ -143,8 +161,25 @@ NameSearchWindow::_Show(const std::vector<NameHit>& hits)
 {
 	fHits = hits;
 	ClearRows(fList);
-	for (const NameHit& hit : fHits) {
-		BRow* row = new BRow();
+	// when some fit the disc, those are what is shown; the others are one click away
+	int32 fitting = 0;
+	for (const NameHit& hit : fHits)
+		fitting += hit.fits ? 1 : 0;
+	const bool filtering = fitting > 0 && fitting < (int32)fHits.size();
+	if (filtering) {
+		BString label;
+		label.SetToFormat(B_TRANSLATE("Also show the %d that don't fit the disc"),
+			(int)fHits.size() - (int)fitting);
+		fShowOthers->SetLabel(label.String());
+		if (fShowOthers->IsHidden())
+			fShowOthers->Show();
+	} else if (!fShowOthers->IsHidden())
+		fShowOthers->Hide();
+	for (size_t index = 0; index < fHits.size(); index++) {
+		const NameHit& hit = fHits[index];
+		if (filtering && !hit.fits && fShowOthers->Value() != B_CONTROL_ON)
+			continue;
+		BRow* row = new HitRow((int32)index);
 		row->SetField(new BStringField(hit.artist), 0);
 		row->SetField(new BStringField(hit.title), 1);
 		row->SetField(new BStringField(hit.date), 2);
@@ -192,8 +227,16 @@ NameSearchWindow::MessageReceived(BMessage* message)
 				_Show(*hits);
 				if (status == B_OK) {
 					BString text;
-					text.SetToFormat(B_TRANSLATE("%d found. The ones that fit the disc's length "
-						"are first."), (int)hits->size());
+					int32 fitting = 0;
+					for (const NameHit& hit : *hits)
+						fitting += hit.fits ? 1 : 0;
+					if (fitting > 0 && fitting < (int32)hits->size()) {
+						text.SetToFormat(B_TRANSLATE("%d found, %d of them the length of this "
+							"disc's tracks."), (int)hits->size(), (int)fitting);
+					} else {
+						text.SetToFormat(B_TRANSLATE("%d found. The ones that fit the disc's "
+							"length are first."), (int)hits->size());
+					}
 					fStatus->SetText(text);
 				} else {
 					fStatus->SetText(status == B_ENTRY_NOT_FOUND
@@ -209,12 +252,16 @@ NameSearchWindow::MessageReceived(BMessage* message)
 			_UpdateButtons();
 			break;
 
+		case kMsgOthers:
+			_Show(fHits);
+			break;
+
 		case kMsgUse:
 		{
 			BRow* row = fList->CurrentSelection();
 			if (row == NULL)
 				break;
-			const int32 index = fList->IndexOf(row);
+			const int32 index = static_cast<HitRow*>(row)->Hit();
 			if (index < 0 || index >= (int32)fHits.size())
 				break;
 			BMessage chosen(kMsgNameChosen);

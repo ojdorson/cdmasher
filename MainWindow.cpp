@@ -1911,14 +1911,14 @@ DiscPanel::MessageReceived(BMessage* message)
 			BString artist = fEdited ? fAlbum.artist : BString();
 			BString title = fEdited ? fAlbum.title : BString();
 			int32 count = 0;
-			bigtime_t length = 0;
+			std::vector<bigtime_t> lengths;
 			for (const Track& track : fDisc.info.tracks) {
 				if (track.number < fDisc.firstTrack)
 					continue;
 				count++;
-				length += track.length;
+				lengths.push_back(track.length);
 			}
-			(new NameSearchWindow(BMessenger(this), artist, title, count, length))->Show();
+			(new NameSearchWindow(BMessenger(this), artist, title, count, lengths))->Show();
 			break;
 		}
 

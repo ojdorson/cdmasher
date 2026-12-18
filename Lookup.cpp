@@ -1171,7 +1171,7 @@ Quoted(const BString& text)
 
 status_t
 SearchByName(const BString& artist, const BString& title, int32 trackCount,
-	bigtime_t discLength, std::vector<NameHit>& hits)
+	const std::vector<bigtime_t>& discTracks, std::vector<NameHit>& hits)
 {
 	hits.clear();
 	const BString name = Quoted(artist), words = Quoted(title);
@@ -1197,11 +1197,26 @@ SearchByName(const BString& artist, const BString& title, int32 trackCount,
 	if (status != B_OK)
 		return status;
 
-	auto addRelease = [&](const BMessage& release, const BString& artistName, double length) {
+	auto addRelease = [&](const BMessage& release, const BString& recordingCredit,
+			double recordingLength) {
 		NameHit hit;
 		hit.releaseID = String(release, "id");
 		hit.title = String(release, "title");
-		hit.artist = artistName;
+		// what the release says of itself, so a row looks like what is filled in when it is used
+		BString credit = ArtistCredit(release);
+		hit.artist = credit.IsEmpty() ? recordingCredit : credit;
+		double length = recordingLength;
+		int32 position = 0;
+		for (const BMessage& medium : Array(release, "media")) {
+			for (const BMessage& track : Array(medium, "track")) {
+				double trackLength = 0;
+				track.FindDouble("length", &trackLength);
+				if (trackLength > 0 && position == 0) {
+					length = trackLength;
+					position = atoi(String(track, "number").String());
+				}
+			}
+		}
 		hit.date = String(release, "date");
 		hit.country = String(release, "country");
 		double count = 0;
@@ -1212,8 +1227,17 @@ SearchByName(const BString& artist, const BString& title, int32 trackCount,
 		}
 		hit.tracks = (int32)count;
 		hit.length = (bigtime_t)(length * 1000);
-		hit.fits = length > 0 && discLength > 0
-			&& fabs(length * 1000.0 - (double)discLength) <= 3000000.0;
+		// within three seconds of the disc's track in that place, or of any of its tracks when
+		// the place isn't known
+		bool fits = false;
+		if (length > 0) {
+			for (size_t i = 0; i < discTracks.size(); i++) {
+				if (position > 0 && (size_t)position != i + 1)
+					continue;
+				fits = fits || fabs(length * 1000.0 - (double)discTracks[i]) <= 3000000.0;
+			}
+		}
+		hit.fits = fits;
 		hit.sameCount = trackCount > 0 && hit.tracks == trackCount;
 		if (!hit.releaseID.IsEmpty())
 			hits.push_back(hit);
