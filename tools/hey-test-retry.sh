@@ -10,6 +10,8 @@ TRACK=${1:-6}
 CAREFUL=false
 FLAG=/tmp/cdmasher-fail-encode
 RETRY=$HOME/config/cache/CDMasher/retry
+# the kept audio is in a folder for the drive it came from (ls fails when one pattern matches nothing)
+kept_audio() { ls "$RETRY"/*/*.wav "$RETRY"/*.wav 2>/dev/null | grep -q .; }
 APP=application/x-vnd.OJDorson-CDMasher
 SCRATCH=$HOME/cdm-hey-test
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -88,7 +90,7 @@ echo "first rip: $last"
 case "$last" in "problems saved=0 failed=1"*"retryable=1 image=no") ;; *) fail "expected one failed, retryable encode";; esac
 [ -z "$(find "$SCRATCH" -name '*.mp3')" ] || fail "a file was saved despite the failure"
 # kept audio is in a folder for the drive it came from
-ls "$RETRY"/*/*.wav "$RETRY"/*.wav >/dev/null 2>&1 || fail "the audio wasn't kept"
+kept_audio || fail "the audio wasn't kept"
 
 rm -f "$FLAG"
 out=$(hey $APP DO Retry of Window 0 2>&1)
@@ -106,7 +108,7 @@ if [ -n "$file" ]; then
 	catattr Rip:CRC "$file" 2>/dev/null
 	catattr Rip:AccurateRip "$file" 2>/dev/null
 fi
-ls "$RETRY"/*/*.wav "$RETRY"/*.wav >/dev/null 2>&1 && { ok=no; echo "FAIL: kept audio not cleaned up"; }
+kept_audio && { ok=no; echo "FAIL: kept audio not cleaned up"; }
 out=$(hey $APP DO Retry of Window 0 2>&1)
 echo "$out" | grep -q "no failed encodes" || { ok=no; echo "FAIL: second retry should be refused: $out"; }
 cleanup
