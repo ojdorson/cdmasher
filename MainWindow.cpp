@@ -3051,6 +3051,9 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgRipAgain:
 			_StartRip();
+			// a pass that follows another says why
+			if (fRipThread >= 0 && !fChainHead.IsEmpty())
+				_ShowChainBanner();
 			// whether or not it started, the next Rip is an ordinary one
 			fAgain.clear();
 			fRecoverNext = false;
@@ -3085,6 +3088,8 @@ DiscPanel::MessageReceived(BMessage* message)
 						"(reading at %.1f\xc3\x97). Another drive may do better."),
 						fReadingNow / (44100 * 4));
 					fStruggleText->SetText(text);
+					if (!fChainHead.IsEmpty())
+						_HideNotice();
 					fStruggle->Show();
 					// the tab may be behind another, or the window hidden: a notification
 					// brings you to it
@@ -4555,6 +4560,28 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 	if (fNotice->IsHidden(fNotice))
 		fNotice->Show();
 	return true;
+}
+
+
+// What is happening while a disc goes on to its next step by itself, in the strip's place.
+void
+DiscPanel::_ShowChainBanner()
+{
+	fAdviceAfterRip = false;
+	fAdviceActions.clear();
+	fNoticeText->SetText(fChainHead);
+	fNoticeText->SetToolTip((const char*)NULL);
+	fNoticeSub->SetText(fChainSub);
+	fNoticeSub->SetToolTip((const char*)NULL);
+	for (int32 slot = 0; slot < 3; slot++) {
+		if (!fAdviceButton[slot]->IsHidden(fAdviceButton[slot]))
+			fAdviceButton[slot]->Hide();
+	}
+	if (!fAdviceMore->IsHidden(fAdviceMore))
+		fAdviceMore->Hide();
+	fNotice->InvalidateLayout();
+	if (fNotice->IsHidden(fNotice))
+		fNotice->Show();
 }
 
 
@@ -6100,6 +6127,8 @@ DiscPanel::_RipFinished(BMessage* message)
 {
 	fRipThread = -1;
 	fChainNote = "";
+	fChainHead = "";
+	fChainSub = "";
 	fSlowSince = 0;
 	fFastSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
@@ -6309,6 +6338,17 @@ DiscPanel::_RipFinished(BMessage* message)
 		fStatus->SetFont(be_plain_font);
 		fStatus->SetText(text);
 		fChainNote = text;
+		{
+			BString head;
+			head.SetToFormat(reading == (int32)autoRedo.size()
+				? (autoRedo.size() == 1 ? B_TRANSLATE("The drive had trouble with %d track.")
+					: B_TRANSLATE("The drive had trouble with %d tracks."))
+				: (autoRedo.size() == 1 ? B_TRANSLATE("%d track needs another look.")
+					: B_TRANSLATE("%d tracks need another look.")), (int)autoRedo.size());
+			fChainHead = head;
+			fChainSub = B_TRANSLATE("Reading them again, carefully: each is read twice and the "
+				"two reads are compared.");
+		}
 		fAgain = autoRedo;
 		fRecoverNext = false;
 		PostMessage(kMsgRipAgain);
@@ -6413,6 +6453,9 @@ DiscPanel::_RipFinished(BMessage* message)
 		fStatus->SetFont(be_plain_font);
 		if (step == CHAIN_CAREFUL) {
 			fChainNote = B_TRANSLATE("Still in doubt: reading again, carefully");
+			fChainHead = B_TRANSLATE("The plain read left tracks in doubt.");
+			fChainSub = B_TRANSLATE("Reading them again, carefully: each is read twice and the "
+				"two reads are compared.");
 			fStatus->SetText(fChainNote);
 			fRecoverNext = false;
 		} else {
@@ -6422,6 +6465,15 @@ DiscPanel::_RipFinished(BMessage* message)
 				- std::min(fRipped.size(), doubtful.size())), (int)fRipped.size(),
 				(int)doubtful.size());
 			fChainNote = text;
+			{
+				BString head;
+				head.SetToFormat(B_TRANSLATE("The plain read matched %d of %d tracks; %d still in "
+					"doubt."), (int)(fRipped.size() - std::min(fRipped.size(), doubtful.size())),
+					(int)fRipped.size(), (int)doubtful.size());
+				fChainHead = head;
+				fChainSub = B_TRANSLATE("Recovering by rereading, and by combining the readings "
+					"other drives saved. This can take a while.");
+			}
 			fStatus->SetText(text);
 			fRecoverNext = true;
 		}

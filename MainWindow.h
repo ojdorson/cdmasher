@@ -242,6 +242,8 @@ private:
 			bigtime_t			fFastSince = 0;			// when reading last became fast again
 			bool				fStruggleDismissed = false;
 			bool				fChainDriveHadRead = false;	// the drive read the disc before the chain began
+			BString				fChainHead;				// the banner for it: what happened, and what is happening
+			BString				fChainSub;
 			BString				fChainNote;				// why this go at the tracks is happening, shown with its progress
 			bool				fOutcomeCurrent = false;	// the last rip is of the disc that is in now
 			bool				fRipSession = false;	// the disc ripped here has stayed in since
@@ -402,6 +404,7 @@ private:
 			BString				fLibrarySummary;
 			bool				_UpdateAdvice(bool afterRip);
 			bool				_DriveHasRead();
+			void				_ShowChainBanner();
 			bool				_ShowAdvice(const Advice& advice, const AdviceFacts& facts);
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
