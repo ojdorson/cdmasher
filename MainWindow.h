@@ -404,7 +404,7 @@ private:
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;
 			std::vector<DiscPanel*>	_FreeDrives() const;
-			void				_ShowDriveMenu();
+			void				_ShowDriveMenu(uint32 what = 0, bool orJustStop = false);
 			std::vector<TrackRecord>	fBannerRecords;
 			void				_ShowRecordBanner();
 			void				_HideRecordBanner();

@@ -154,6 +154,8 @@ enum {
 	kMsgSubstituteAnswer = 'sbAn',
 	kMsgSubstituteReleases = 'sbRl',
 	kMsgStruggleStop = 'sgSt',
+	kMsgStruggleAnother = 'sgAn',
+	kMsgStruggleSend = 'sgSd',
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgSessionAnswer = 'ssAn',
@@ -1439,8 +1441,8 @@ DiscPanel::_BuildLayout()
 	fStruggleText->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fStruggle->AddChild(fStruggleText);
 	fStruggle->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and try another drive"),
-		new BMessage(kMsgStruggleStop)));
+	fStruggle->AddChild(new BButton("struggle stop", B_TRANSLATE("Stop and try another drive" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgStruggleAnother)));
 	fStruggle->AddChild(new BButton("struggle keep", B_TRANSLATE("Keep trying"),
 		new BMessage(kMsgStruggleKeep)));
 	fStruggle->Hide();
@@ -2653,6 +2655,31 @@ DiscPanel::MessageReceived(BMessage* message)
 			fShared.sentFrom = fDriveChoice;
 			fStatus->SetText(B_TRANSLATE("Stopping and ejecting" B_UTF8_ELLIPSIS));
 			StartThread(EjectThread, "eject disc", new EjectRequest{ fDisc, BMessenger(this) });
+			break;
+		}
+
+		case kMsgStruggleAnother:
+			// the disc has to come out whichever way: choose where it goes next
+			_ShowDriveMenu(kMsgStruggleSend, true);
+			break;
+
+		case kMsgStruggleSend:
+		{
+			DiscPanel* panel = NULL;
+			if (message->FindPointer("panel", (void**)&panel) != B_OK || panel == NULL)
+				break;
+			bool known = false;
+			for (DiscPanel* candidate : *fShared.panels)
+				known = known || candidate == panel;
+			if (!known || panel->Ripping())
+				break;
+			// stop and eject this one, open the other drive's tray and show its tab
+			PostMessage(kMsgStruggleStop);
+			if (panel->Tray() != TRAY_OPENED)
+				panel->Window()->PostMessage(kMsgEjectDisc, panel);
+			BMessage show(kMsgMonitorPick);
+			show.AddString("device", panel->Drive());
+			fShared.window.SendMessage(&show);
 			break;
 		}
 
@@ -4070,11 +4097,11 @@ DiscPanel::_FreeDrives() const
 
 // The drives a disc can go to, to pick one; they are the ones that haven't tried it.
 void
-DiscPanel::_ShowDriveMenu()
+DiscPanel::_ShowDriveMenu(uint32 what, bool orJustStop)
 {
 	BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
 	for (DiscPanel* panel : _FreeDrives()) {
-		BMessage* pick = new BMessage(kMsgSendDisc);
+		BMessage* pick = new BMessage(what == 0 ? (uint32)kMsgSendDisc : what);
 		pick->AddPointer("panel", panel);
 		BString label(panel->DriveModel());
 		const int32 comma = label.FindFirst(", firmware");
@@ -4088,6 +4115,11 @@ DiscPanel::_ShowDriveMenu()
 		BMenuItem* none = new BMenuItem(B_TRANSLATE("No other drive is idle right now"), NULL);
 		none->SetEnabled(false);
 		menu->AddItem(none);
+	}
+	if (orJustStop) {
+		menu->AddSeparatorItem();
+		menu->AddItem(new BMenuItem(B_TRANSLATE("Just stop and eject"),
+			new BMessage(kMsgStruggleStop)));
 	}
 	menu->SetTargetForItems(this);
 	BPoint where;
