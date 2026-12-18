@@ -3008,6 +3008,8 @@ DiscPanel::MessageReceived(BMessage* message)
 			fAgain.clear();
 			fRecoverNext = false;
 			fPlainNext = false;
+			if (fRipThread < 0)
+				fRecoveryChain = false;
 			break;
 
 		case kMsgClock:
