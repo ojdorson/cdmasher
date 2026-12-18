@@ -3384,6 +3384,9 @@ DiscPanel::SetDriveState(const BString& name, TrayCondition tray, bool canClose)
 			fStatus->SetFont(be_plain_font);
 			fStatus->SetText(_EmptyText());
 		}
+		// the drive says nothing is in it, and this tab still shows a disc: look again
+		if ((tray == TRAY_EMPTY || tray == TRAY_OPENED) && !fDisc.id.IsEmpty() && fRipThread < 0)
+			PostMessage(kMsgScan);
 	}
 }
 
@@ -6066,8 +6069,11 @@ DiscPanel::_RipFinished(BMessage* message)
 	fFastSince = 0;
 	if (fStruggle != NULL && !fStruggle->IsHidden(fStruggle))
 		fStruggle->Hide();
-	// the disc may have been taken out while this ran, and the events for that were ignored then
-	if (fDisc.mountPoint.IsEmpty() || dev_for_path(fDisc.mountPoint.String()) < 0)
+	// the disc may have been taken out while this ran, and the events for that were ignored then;
+	// the same disc put in another drive is mounted under the same name, so the name alone
+	// doesn't say it is still here: the volume must be the one that was read
+	if (fDisc.mountPoint.IsEmpty() || dev_for_path(fDisc.mountPoint.String()) < 0
+			|| (fDiscDevice >= 0 && dev_for_path(fDisc.mountPoint.String()) != fDiscDevice))
 		PostMessage(kMsgScan);
 	if (fDisc.id == fShared.sentAway)
 		fShared.sentAway = "";
