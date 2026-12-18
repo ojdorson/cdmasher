@@ -136,6 +136,12 @@ main()
 			"no database knows the disc, plain read, no errors");
 		f.carefulDone = true;
 		Expect(f, ADVICE_READ_WITHOUT_ERRORS, {}, "no database, careful read agreed");
+		f.databasesAsked = false; f.databasesAnswered = false; f.carefulDone = false;
+		Expect(f, ADVICE_NONE, {}, "verification turned off: nothing to say about the lack of a database");
+		f.databasesAsked = true;
+		Expect(f, ADVICE_UNCHECKED, { ACTION_CHECK_CAREFUL },
+			"the lookup failed: same offer, said differently");
+		f.databasesAsked = true; f.databasesAnswered = true; f.carefulDone = true;
 		// errors with nothing to check against: another drive, until none is left
 		f.uncertain = 2; f.freeDrives = 2;
 		Expect(f, ADVICE_UNCERTAIN, { ACTION_ANOTHER_DRIVE },

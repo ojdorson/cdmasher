@@ -1575,8 +1575,10 @@ FinishOutput(RipState& state, TrackWork* work)
 	int32 ctdbState;
 	int32 driveAgree;
 	int32 left;
+	bool notInAccurateRip;
 	{
 		BAutolock locker(state.lock);
+		notInAccurateRip = state.logs[work->index].arCheck == CHECK_NO_RESULTS;
 		driveAgree = work->driveAgree;
 		uncertain = work->uncertain;
 		repaired = work->repaired;
@@ -1595,7 +1597,8 @@ FinishOutput(RipState& state, TrackWork* work)
 				: ctdbState == 1 ? B_TRANSLATE("CTDB ✔")
 				: driveAgree > 0 ? (BString(B_TRANSLATE("Drives agree")) << " (" << driveAgree
 					<< ")").String()
-				: arState == 2 ? B_TRANSLATE("AccurateRip: no match") : B_TRANSLATE("Done"), 1);
+				: arState == 2 ? B_TRANSLATE("AccurateRip: mismatch")
+				: notInAccurateRip ? B_TRANSLATE("Not in AccurateRip") : B_TRANSLATE("Done"), 1);
 		} else {
 			state.Progress(work->index, STAGE_ENCODING, B_TRANSLATE("Encoding"),
 				0.6f + 0.4f * (work->outputs - left) / work->outputs);
@@ -2637,13 +2640,12 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						"from CTDB's recovery data."), (int)agreeCount);
 					note << same;
 				}
-				if (!grade.text.IsEmpty()) {
+				if (!grade.text.IsEmpty())
 					note << " " << B_TRANSLATE("Likely audibility: ") << grade.text;
-					TrackRecord graded;
-					if (LoadRecord(job.discID, track.number, graded)) {
-						graded.audibility = grade.text;
-						SaveRecord(graded);
-					}
+				TrackRecord graded;
+				if (LoadRecord(job.discID, track.number, graded)) {
+					graded.audibility = grade.text;
+					SaveRecord(graded);
 				}
 				if (targets.empty())
 					note << " " << B_TRANSLATE("AccurateRip has nothing for this track to judge by.");
@@ -3345,7 +3347,6 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		for (int32 t : trouble) {
 			state.autoRedo.insert(t);
 			state.autoRedoReading.insert(t);
-			state.troubled.erase(t);
 		}
 	}
 
@@ -3398,8 +3399,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			if (confidence >= 0 || check == CHECK_VERIFIED)
 				return "Verified";
 			if (check == CHECK_NO_MATCH)
-				return doubt ? "Suspect" : "No match";
-			return check == CHECK_NO_RESULTS ? "No results" : "Not checked";
+				return doubt ? "Suspect" : "Mismatch";
+			return check == CHECK_NO_RESULTS ? "Not in database" : "Not checked";
 		};
 		const BString accurate(verdict(log.arCheck, log.arConfidence));
 		const BString database(verdict(log.ctdbCheck, log.ctdbConfidence));

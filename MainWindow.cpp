@@ -4188,7 +4188,10 @@ DiscPanel::_UpdateAdvice(bool afterRip)
 	facts.noted = (int)fBannerRecords.size();
 	facts.drivesTried = (int)fBannerTried.size();
 	facts.thisDriveTried = tried(modelOf(fDriveModel));
-	if (facts.thisDriveTried && !fBannerRecords.empty()) {
+	// a drive that wasn't identified has no history to look up
+	if (modelOf(fDriveModel).IsEmpty())
+		facts.thisDriveCareful = true;
+	else if (facts.thisDriveTried && !fBannerRecords.empty()) {
 		// only what happened since these notes began counts: forgetting starts over
 		time_t since = fBannerRecords[0].created;
 		for (const TrackRecord& record : fBannerRecords)
@@ -4347,13 +4350,16 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 			sub = facts.databasesKnowDisc
 				? B_TRANSLATE("None of the tracks match a database, which is probably another "
 					"pressing than theirs. Careful reading found no errors.")
-				: B_TRANSLATE("No database knows this disc. Careful reading found no errors.");
+				: facts.databasesAnswered
+				? B_TRANSLATE("No database knows this disc. Careful reading found no errors.")
+				: B_TRANSLATE("Not checked against a database. Careful reading found no errors.");
 			break;
 		case ADVICE_UNCHECKED:
 			head = facts.databasesKnowDisc
 				? B_TRANSLATE("None of the tracks match a database, which is probably another "
 					"pressing than theirs.")
-				: B_TRANSLATE("No database knows this disc.");
+				: facts.databasesAnswered ? B_TRANSLATE("No database knows this disc.")
+				: B_TRANSLATE("Couldn't check against a database.");
 			sub = B_TRANSLATE("The drive reported no errors. A careful read can check the "
 				"audio by reading it twice.");
 			break;
@@ -6146,6 +6152,21 @@ DiscPanel::_RipFinished(BMessage* message)
 	_UpdateControls();
 	_AnimateEnd(message, canceled);
 
+	std::set<int32> troubled;
+	int32 index;
+	for (int32 i = 0; message->FindInt32("troubled", i, &index) == B_OK; i++)
+		troubled.insert(index);
+	// a careful read that still didn't match AccurateRip can be settled by rereading
+	std::set<int32> unmatched;
+	int32 unmatchedNumber;
+	for (int32 i = 0; message->FindInt32("ar mismatch", i, &unmatchedNumber) == B_OK; i++) {
+		for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
+			if (fAlbum.tracks[t].number == unmatchedNumber)
+				unmatched.insert(t);
+		}
+	}
+	std::set<int32> doubtful = troubled;
+	doubtful.insert(unmatched.begin(), unmatched.end());
 	// tracks that don't match what several other rips of their pressing have, on a disc whose
 	// other tracks do, were probably misread without the drive noticing: read them again
 	// carefully at once, as one try; after that the usual questions are asked
@@ -6157,6 +6178,9 @@ DiscPanel::_RipFinished(BMessage* message)
 				autoRedo.insert(t);
 		}
 	}
+	// a disc being tried in a new drive: everything still in doubt is read again carefully
+	if (fRecoveryChain && !canceled && !fRipScripted && !message->GetBool("careful", false))
+		autoRedo.insert(doubtful.begin(), doubtful.end());
 	if (!autoRedo.empty() && !canceled && !fRipScripted && !message->GetBool("careful", false)
 			&& fRipThread < 0) {
 		int32 reading = 0, readingNumber;
@@ -6204,19 +6228,6 @@ DiscPanel::_RipFinished(BMessage* message)
 		notification.Send();
 	}
 
-	std::set<int32> troubled;
-	int32 index;
-	for (int32 i = 0; message->FindInt32("troubled", i, &index) == B_OK; i++)
-		troubled.insert(index);
-	// a careful read that still didn't match AccurateRip can be settled by rereading
-	std::set<int32> unmatched;
-	int32 unmatchedNumber;
-	for (int32 i = 0; message->FindInt32("ar mismatch", i, &unmatchedNumber) == B_OK; i++) {
-		for (size_t t = 0; t < fAlbum.tracks.size(); t++) {
-			if (fAlbum.tracks[t].number == unmatchedNumber)
-				unmatched.insert(t);
-		}
-	}
 	// a track that the reads of every drive together matched needs no more drives
 	if (fShared.merge.active && message->GetBool("recovered", false) && unmatched.empty()) {
 		fShared.merge.active = false;
@@ -6228,8 +6239,6 @@ DiscPanel::_RipFinished(BMessage* message)
 		&& !unmatched.empty() && troubled.empty() && !fRipScripted
 		&& fShared.driveCount >= 2 && !fDriveChoice.IsEmpty()
 		&& message->GetInt32("merge drives", 1) < fShared.driveCount;
-	std::set<int32> doubtful = troubled;
-	doubtful.insert(unmatched.begin(), unmatched.end());
 	// a disc being tried in a new drive goes on by itself: plain, then careful, then Recover
 	if (fRecoveryChain && (canceled || fRipScripted || message->GetBool("recovered", false)
 			|| doubtful.empty() || !fRetry.empty()))
@@ -6273,11 +6282,15 @@ DiscPanel::_RipFinished(BMessage* message)
 	fRipFacts.afterRip = true;
 	fRipFacts.ripped = (int)fRipped.size();
 	fRipFacts.uncertain = (int)uncertain;
-	fRipFacts.verified = std::max(0, fRipFacts.ripped
+	fRipFacts.databasesKnowDisc = fArState == 3 || fCtdbState == 3;
+	fRipFacts.databasesAsked = fArState != 0 || fCtdbState != 0;
+	fRipFacts.databasesAnswered = fArState == 1 || fArState == 3 || fCtdbState == 1
+		|| fCtdbState == 3;
+	// with no entries anywhere nothing can verify; otherwise what isn't in doubt did
+	fRipFacts.verified = !fRipFacts.databasesKnowDisc ? 0 : std::max(0, fRipFacts.ripped
 		- std::max((int)inDoubt.size(), (int)uncertain));
 	fRipFacts.failedEncodes = canRetry ? std::max((int)failed, 1) : 0;
 	fRipFacts.restOfDiscVerified = fRipFacts.verified > 0 || !fLibraryGood.empty();
-	fRipFacts.databasesKnowDisc = fArState == 3 || fCtdbState == 3;
 	fRipFacts.nothingMatched = fRipFacts.verified == 0 && fRipFacts.ripped > 0
 		&& !inDoubt.empty() && !offer && !recoverOffer && !mergeOffer && failed == 0;
 	fRipFacts.canRecover = recoverOffer;
@@ -6663,7 +6676,7 @@ DiscPanel::BuildQueriesMenu(BMenuBar* menuBar)
 	queries->AddSeparatorItem();
 	add(queries, B_TRANSLATE("Verified by AccurateRip"), "Rip:AccurateRip==\"Verified\"");
 	add(queries, B_TRANSLATE("Didn't match AccurateRip"), "Rip:AccurateRip==\"Mismatch\" || Rip:AccurateRip==\"No match\" || Rip:AccurateRip==\"Suspect\"");
-	add(queries, B_TRANSLATE("Didn't match CTDB"), "Rip:CTDB==\"No match\" || Rip:CTDB==\"Suspect\"");
+	add(queries, B_TRANSLATE("Didn't match CTDB"), "Rip:CTDB==\"Mismatch\" || Rip:CTDB==\"No match\" || Rip:CTDB==\"Suspect\"");
 	add(queries, B_TRANSLATE("Suspect tracks"), "Rip:AccurateRip==\"Suspect\" || Rip:CTDB==\"Suspect\"");
 	add(queries, B_TRANSLATE("Verified by CTDB"), "Rip:CTDB==\"Verified\"");
 	queries->AddSeparatorItem();

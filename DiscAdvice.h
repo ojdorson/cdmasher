@@ -36,6 +36,8 @@ struct AdviceFacts {
 	int		verified = 0;				// of those, verified
 	bool	restOfDiscVerified = false;	// the rest of the disc is known to verify
 	bool	databasesKnowDisc = true;	// AccurateRip or CTDB has entries for it
+	bool	databasesAsked = true;		// a lookup was made (it isn't turned off)
+	bool	databasesAnswered = true;	// and at least one answered, with entries or without
 	bool	nothingMatched = false;		// none matched, with nothing known of the pressing
 	int		uncertain = 0;				// tracks the careful reads disagreed on
 	int		failedEncodes = 0;

@@ -25,6 +25,8 @@ ChooseAdvice(const AdviceFacts& f)
 		// nothing to check against: errors in the reading are the only thing left to tell
 		const bool noMatch = f.nothingMatched || !f.databasesKnowDisc;
 		if (noMatch && f.uncertain == 0) {
+			if (!f.databasesAsked)
+				return Advice();
 			if (f.carefulDone)
 				return Make(ADVICE_READ_WITHOUT_ERRORS, {});
 			return Make(ADVICE_UNCHECKED, { ACTION_CHECK_CAREFUL });
