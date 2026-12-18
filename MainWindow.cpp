@@ -4318,8 +4318,12 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 				sub << "  \xC2\xB7  " << B_TRANSLATE("In your library: ") << fLibrarySummary;
 			break;
 		case ADVICE_NOTES_THIS_TRIED:
-			head = plural(unverified, B_TRANSLATE("%d track still didn't verify."),
-				B_TRANSLATE("%d tracks still didn't verify."));
+			head = facts.thisDriveCareful
+				? plural(unverified, B_TRANSLATE("This drive has done what it can with this "
+					"disc: %d track still didn't verify."), B_TRANSLATE("This drive has done "
+					"what it can with this disc: %d tracks still didn't verify."))
+				: plural(unverified, B_TRANSLATE("%d track still didn't verify."),
+					B_TRANSLATE("%d tracks still didn't verify."));
 			if (facts.freeDrives > 0) {
 				sub.SetToFormat(B_TRANSLATE("%d drive(s) have tried; %d haven't yet. Suspect: "),
 					(int)facts.drivesTried, (int)facts.freeDrives);
@@ -4371,7 +4375,10 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 				: B_TRANSLATE("%d track didn't verify."), facts.restOfDiscVerified
 				? B_TRANSLATE("%d tracks didn't verify, though the rest of the disc did.")
 				: B_TRANSLATE("%d tracks didn't verify."));
-			sub = facts.restOfDiscVerified
+			sub = facts.carefulDone
+				? B_TRANSLATE("This drive has done what it can; another drive may read it "
+					"differently.")
+				: facts.restOfDiscVerified
 				? B_TRANSLATE("Probably a misread: another read may get it right.")
 				: B_TRANSLATE("Another read may get it right.");
 			break;

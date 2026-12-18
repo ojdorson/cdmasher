@@ -3352,8 +3352,13 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 
 	// a track that didn't verify on a disc where others did is remembered, so the disc is
 	// recognised in another drive, or another day
+	// A few tracks matching a database say little of the rest of the disc: one old rip of another
+	// pressing can match the odd track that begins and ends in silence. Only when about half
+	// the checked tracks verified, or the disc is known to verify, are the others in doubt.
+	const bool restVerified = job.pressingKnown || (!state.verifiedTracks.empty()
+		&& state.verifiedTracks.size() * 2 >= state.checkedTracks.size());
 	if (!job.recover && !job.retry.size() && !cancel && !job.discID.IsEmpty()
-			&& (!state.verifiedTracks.empty() || job.pressingKnown)) {
+			&& (restVerified || !state.problems.empty())) {
 		BString driveKey(job.driveName);
 		const int32 comma = driveKey.FindFirst(", firmware");
 		if (comma > 0)
@@ -3362,6 +3367,8 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			const Track& track = job.album.tracks[i];
 			if (track.number < job.firstTrack || state.checkedTracks.count(i) == 0
 					|| state.verifiedTracks.count(i) > 0)
+				continue;
+			if (!restVerified && state.problems.count(i) == 0)
 				continue;
 			TrackRecord kept;
 			LoadRecord(job.discID, track.number, kept);
@@ -3393,8 +3400,7 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	for (size_t i = 0; i < state.logs.size(); i++) {
 		const TrackLog& log = state.logs[i];
 		const bool doubt = state.problems.count(i) > 0 || log.method.StartsWith("careful, UNCERTAIN")
-			|| ((!state.verifiedTracks.empty() || job.pressingKnown)
-				&& state.verifiedTracks.count(i) == 0);
+			|| (restVerified && state.verifiedTracks.count(i) == 0);
 		auto verdict = [&](int32 check, int32 confidence) {
 			if (confidence >= 0 || check == CHECK_VERIFIED)
 				return "Verified";
