@@ -15,7 +15,10 @@
 void LogDriveEvent(const char* kind,
 	const std::vector<std::pair<BString, BString>>& fields);
 
-// What this drive model has done with the disc since the given time, from the rip lines.
+// What this drive model has done with the disc since the given time, from the rip lines. The
+// second reads them from a log's text, so they can be tried without the real log.
+void ParseDriveHistory(const BString& log, const BString& discID, const BString& driveModel,
+	time_t since, bool& careful, bool& recovered);
 void DriveHistory(const BString& discID, const BString& driveModel, time_t since,
 	bool& careful, bool& recovered);
 

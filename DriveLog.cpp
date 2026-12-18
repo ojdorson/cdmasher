@@ -56,7 +56,16 @@ DriveHistory(const BString& discID, const BString& driveModel, time_t since, boo
 	char* buffer = text.LockBuffer(size);
 	const ssize_t got = file.Read(buffer, size);
 	text.UnlockBuffer(got > 0 ? got : 0);
+	ParseDriveHistory(text, discID, driveModel, since, careful, recovered);
+}
 
+
+void
+ParseDriveHistory(const BString& text, const BString& discID, const BString& driveModel,
+	time_t since, bool& careful, bool& recovered)
+{
+	careful = false;
+	recovered = false;
 	const BString wantDisc = BString("\tdisc=") << discID;
 	int32 start = 0;
 	while (start < text.Length()) {
