@@ -25,7 +25,8 @@ set_() {
 fail() { echo "FAIL: $1"; cleanup; exit 1; }
 
 STARTED=no
-if ! hey $APP COUNT Window >/dev/null 2>&1 || ! ps | grep -q "[o]bjects.*/CDMasher\|[a]pps/CDMasher"; then
+# hey answering is the only test: `ps` can't see a packaged app, and a second copy would follow
+if ! hey $APP COUNT Window >/dev/null 2>&1; then
 	BIN=$(ls "$HERE"/objects.*/CDMasher 2>/dev/null | head -1)
 	[ -n "$BIN" ] || { echo "no build found"; exit 1; }
 	("$BIN" >/dev/null 2>&1 &)
