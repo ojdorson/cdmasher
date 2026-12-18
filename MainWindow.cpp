@@ -6185,7 +6185,8 @@ DiscPanel::_RipFinished(BMessage* message)
 		// tracks that were still in progress say nothing; finished ones keep their word
 		const BString finished[] = { B_TRANSLATE("Done"), B_TRANSLATE("Failed"),
 			B_TRANSLATE("Uncertain"), B_TRANSLATE("Skipped"), B_TRANSLATE("AccurateRip ✔"),
-			B_TRANSLATE("AccurateRip: Mismatch") };
+			B_TRANSLATE("CTDB ✔"), B_TRANSLATE("Repaired ✔"), B_TRANSLATE("Read cleanly"),
+			B_TRANSLATE("Read with trouble"), B_TRANSLATE("AccurateRip: mismatch") };
 		for (size_t i = 0; i < fStatuses.size(); i++) {
 			bool keep = false;
 			for (const BString& word : finished)

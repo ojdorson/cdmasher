@@ -1575,10 +1575,10 @@ FinishOutput(RipState& state, TrackWork* work)
 	int32 ctdbState;
 	int32 driveAgree;
 	int32 left;
-	bool notInAccurateRip;
+	bool hadTrouble;
 	{
 		BAutolock locker(state.lock);
-		notInAccurateRip = state.logs[work->index].arCheck == CHECK_NO_RESULTS;
+		hadTrouble = state.troubled.count(work->index) > 0;
 		driveAgree = work->driveAgree;
 		uncertain = work->uncertain;
 		repaired = work->repaired;
@@ -1598,7 +1598,7 @@ FinishOutput(RipState& state, TrackWork* work)
 				: driveAgree > 0 ? (BString(B_TRANSLATE("Drives agree")) << " (" << driveAgree
 					<< ")").String()
 				: arState == 2 ? B_TRANSLATE("AccurateRip: mismatch")
-				: notInAccurateRip ? B_TRANSLATE("Not in AccurateRip") : B_TRANSLATE("Done"), 1);
+				: hadTrouble ? B_TRANSLATE("Read with trouble") : B_TRANSLATE("Read cleanly"), 1);
 		} else {
 			state.Progress(work->index, STAGE_ENCODING, B_TRANSLATE("Encoding"),
 				0.6f + 0.4f * (work->outputs - left) / work->outputs);
@@ -2965,9 +2965,14 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				state.logs[i].arCheck = CHECK_NO_RESULTS;
 				accurate = "no submissions for this track";
 			}
-			else if (!accurateRip.found && !hidden && !accurateRip.note.IsEmpty())
+			else if (!accurateRip.found && !hidden && !accurateRip.note.IsEmpty()) {
 				accurate = BString("not checked, ") << accurateRip.note;
-			else if (!accurateRip.found && !hidden && state.arState == 1) {
+				// the lookup was answered: the database has nothing for the disc
+				if (state.arState == 1) {
+					BAutolock locker(state.lock);
+					state.logs[i].arCheck = CHECK_NO_RESULTS;
+				}
+			} else if (!accurateRip.found && !hidden && state.arState == 1) {
 				BAutolock locker(state.lock);
 				state.logs[i].arCheck = CHECK_NO_RESULTS;
 			}
@@ -3009,9 +3014,13 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 						ctdbText.SetToFormat("does NOT match any of its %d entries",
 							(int)ctdb.entries.size());
 					}
-				} else if (!ctdb.found && !ctdb.note.IsEmpty())
+				} else if (!ctdb.found && !ctdb.note.IsEmpty()) {
 					ctdbText = BString("not checked, ") << ctdb.note;
-				else if (!ctdb.found && state.ctdbState == 1) {
+					if (state.ctdbState == 1) {
+						BAutolock locker(state.lock);
+						log.ctdbCheck = CHECK_NO_RESULTS;
+					}
+				} else if (!ctdb.found && state.ctdbState == 1) {
 					BAutolock locker(state.lock);
 					log.ctdbCheck = CHECK_NO_RESULTS;
 				}
