@@ -966,8 +966,7 @@ struct RipState {
 		loud(job.album.tracks.size()),
 		arSet(job.album.tracks.size(), -1),
 		offsetShift(job.album.tracks.size(), 0),
-		hasShift(job.album.tracks.size(), 0),
-		audibility(job.album.tracks.size())
+		hasShift(job.album.tracks.size(), 0)
 	{
 	}
 
@@ -997,7 +996,6 @@ struct RipState {
 	std::set<int32>				mismatchOnly;	// tracks whose only trouble is a database mismatch
 	std::vector<int32>			offsetShift;	// a shift of the audio some submission matches
 	std::vector<char>			hasShift;
-	std::vector<BString>		audibility;		// what Recover made of the doubtful spots, per track
 	std::set<int32>				autoRedo;		// tracks that should be read again, carefully
 	std::set<int32>				autoRedoReading;	// of those, the ones the drive had trouble reading
 	std::set<int32>				verifiedTracks;	// matched AccurateRip or CTDB
@@ -2641,8 +2639,11 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				}
 				if (!grade.text.IsEmpty()) {
 					note << " " << B_TRANSLATE("Likely audibility: ") << grade.text;
-					BAutolock locker(state.lock);
-					state.audibility[i] = BString(job.album.tracks[i].title) << ": " << grade.text;
+					TrackRecord graded;
+					if (LoadRecord(job.discID, track.number, graded)) {
+						graded.audibility = grade.text;
+						SaveRecord(graded);
+					}
 				}
 				if (targets.empty())
 					note << " " << B_TRANSLATE("AccurateRip has nothing for this track to judge by.");
@@ -3475,10 +3476,6 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 	}
 	for (int32 index : state.autoRedo)
 		message.AddInt32("auto redo", job.album.tracks[index].number);
-	for (const BString& line : state.audibility) {
-		if (!line.IsEmpty())
-			message.AddString("audibility", line);
-	}
 	for (int32 index : state.autoRedoReading)
 		message.AddInt32("auto redo reading", job.album.tracks[index].number);
 	message.AddBool("offset hint valid", offsetHintValid);

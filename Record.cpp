@@ -99,6 +99,8 @@ SaveRecord(const TrackRecord& record)
 			put(candidate.data.data(), kSector);
 		}
 	}
+	// after everything else, so records written before it was kept still load
+	putText(record.audibility);
 	return ok;
 }
 
@@ -204,6 +206,12 @@ LoadRecordFile(const BString& path, TrackRecord& record)
 	}
 	if (!ok)
 		return false;
+	uint32 length = 0;
+	if (file.Read(&length, sizeof(length)) == (ssize_t)sizeof(length) && length <= 4096) {
+		char* buffer = loaded.audibility.LockBuffer(length);
+		const ssize_t got = buffer != NULL ? file.Read(buffer, length) : -1;
+		loaded.audibility.UnlockBuffer(got == (ssize_t)length ? length : 0);
+	}
 	record = loaded;
 	return true;
 }

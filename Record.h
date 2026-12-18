@@ -29,6 +29,7 @@ struct TrackRecord {
 	time_t						updated = 0;
 	time_t						checked = 0;
 	std::vector<BString>		drives;			// the drives that have read it
+	BString						audibility;		// what Recover made of the spots still in doubt
 	std::vector<std::pair<BString, BString> >	files;	// format name, path, of the saved copy
 	SectorSigs					state;
 };

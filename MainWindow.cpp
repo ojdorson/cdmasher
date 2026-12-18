@@ -4299,9 +4299,12 @@ DiscPanel::_ShowAdvice(const Advice& advice, const AdviceFacts& facts)
 				"%%d drive(s).")).String(), (int)std::max<int32>(1, facts.drivesTried));
 			{
 				BString heard;
-				for (const BString& line : fAudibility)
-					heard << (heard.IsEmpty() ? "" : "  ") << line;
-				if (facts.afterRip && !heard.IsEmpty())
+				for (const TrackRecord& record : fBannerRecords) {
+					if (!record.audibility.IsEmpty())
+						heard << (heard.IsEmpty() ? "" : "  ") << record.title << ": "
+							<< record.audibility;
+				}
+				if (!heard.IsEmpty())
 					sub << " " << heard;
 				else
 					sub << " " << B_TRANSLATE("Most likely they sound fine.");
@@ -5977,7 +5980,6 @@ DiscPanel::_StartRip()
 	fSlowSince = 0;
 	fFastSince = 0;
 	fStruggleDismissed = false;
-	fAudibility.clear();
 	_HideNotice();
 	fRipThread = spawn_thread(RipThread, "ripper: disc reader", B_NORMAL_PRIORITY, request);
 
@@ -6228,12 +6230,6 @@ DiscPanel::_RipFinished(BMessage* message)
 		&& message->GetInt32("merge drives", 1) < fShared.driveCount;
 	std::set<int32> doubtful = troubled;
 	doubtful.insert(unmatched.begin(), unmatched.end());
-	fAudibility.clear();
-	{
-		BString heard;
-		for (int32 i = 0; message->FindString("audibility", i, &heard) == B_OK; i++)
-			fAudibility.push_back(heard);
-	}
 	// a disc being tried in a new drive goes on by itself: plain, then careful, then Recover
 	if (fRecoveryChain && (canceled || fRipScripted || message->GetBool("recovered", false)
 			|| doubtful.empty() || !fRetry.empty()))

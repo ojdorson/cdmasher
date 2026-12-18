@@ -243,7 +243,6 @@ private:
 			bool				fStruggleDismissed = false;
 			bool				fRecoveryChain = false;	// a disc being tried in a new drive: plain, careful, Recover
 			bool				fPlainNext = false;		// the next go at chosen tracks is a plain read
-			std::vector<BString>	fAudibility;		// what the last Recover thought of the doubtful spots
 			BString				fLastSummary;		// the status line's "Reading track 3, ..."
 			BString				fNickname;			// what the drive's tab is called
 			int					fBusHeld = -1;			// the controller this rip has to itself, or -1
