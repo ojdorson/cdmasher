@@ -3487,6 +3487,11 @@ DiscPanel::_ClearDisc(const char* status)
 	_HideRecordBanner();
 	fDisc = Disc();
 	fDiscDevice = -1;
+	// the disc that was sent away has left this drive: if it comes back, it is a new insertion
+	if (fShared.sentFrom == fDriveChoice) {
+		fShared.sentAway = "";
+		fShared.sentFrom = "";
+	}
 	fLibraryKey = "";
 	fLibraryVerified = false;
 	// what the library held was for the disc that has gone; the next one is looked at afresh
