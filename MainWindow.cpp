@@ -6776,6 +6776,36 @@ DiscPanel::_AnimateEnd(const BMessage* message, bool canceled)
 		fAnimation->Reset();
 		return;
 	}
+
+	// the folder of the best files this rip made or found there: the lossless format's if any,
+	// else the lossy one's; whatever came of the rip, it is one click away
+	std::vector<BString> paths;
+	for (const char* kind : { "saved", "kept" }) {
+		BString format(kind);
+		format << " format";
+		for (bool lossy : { false, true }) {
+			BString path;
+			for (int32 i = 0; message->FindString(kind, i, &path) == B_OK; i++) {
+				if (IsLossy((Format)message->GetInt32(format.String(), i, 0)) == lossy)
+					paths.push_back(path);
+			}
+			if (!paths.empty())
+				break;
+		}
+		if (!paths.empty())
+			break;
+	}
+	entry_ref folder;
+	std::vector<BString> names;
+	if (!paths.empty()) {
+		BPath parent;
+		BPath(paths[0].String()).GetParent(&parent);
+		if (get_ref_for_path(parent.Path(), &folder) == B_OK) {
+			for (const BString& path : paths)
+				names.push_back(BPath(path.String()).Leaf());
+		}
+	}
+
 	std::set<int32> problems;
 	int32 index;
 	for (int32 i = 0; message->FindInt32("problem", i, &index) == B_OK; i++)
@@ -6791,33 +6821,12 @@ DiscPanel::_AnimateEnd(const BMessage* message, bool canceled)
 				places.push_back((before + fAlbum.tracks[ripped].frames / 2.0) / total);
 			before += fAlbum.tracks[ripped].frames;
 		}
-		fAnimation->Fail(places);
+		fAnimation->Fail(places, folder, names);
 		return;
 	}
 
-	// one format's files are listed: the lossless one's, if any were saved
-	std::vector<BString> paths;
-	for (bool lossy : { false, true }) {
-		BString path;
-		for (int32 i = 0; message->FindString("saved", i, &path) == B_OK; i++) {
-			if (IsLossy((Format)message->GetInt32("saved format", i, 0)) == lossy)
-				paths.push_back(path);
-		}
-		if (!paths.empty())
-			break;
-	}
-	entry_ref folder;
-	std::vector<BString> names;
-	if (!paths.empty()) {
-		BPath parent;
-		BPath(paths[0].String()).GetParent(&parent);
-		if (get_ref_for_path(parent.Path(), &folder) == B_OK) {
-			for (const BString& path : paths)
-				names.push_back(BPath(path.String()).Leaf());
-		}
-	}
 	if (names.empty())
-		fAnimation->Reset();	// every file was already there
+		fAnimation->Reset();
 	else {
 		fAnimation->SetMismatch(message->HasInt32("ar mismatch"));
 		fAnimation->Finish(folder, names);

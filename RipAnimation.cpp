@@ -222,9 +222,19 @@ RipAnimation::Finish(const entry_ref& folder, const std::vector<BString>& files)
 
 
 void
-RipAnimation::Fail(const std::vector<float>& places)
+RipAnimation::Fail(const std::vector<float>& places, const entry_ref& folder,
+	const std::vector<BString>& files)
 {
 	fPlaces = places;
+	fFolder = folder;
+	fFiles = files;
+	delete fIcon;
+	fIcon = NULL;
+	if (!files.empty()) {
+		BPath path(&folder);
+		path.Append(files[0].String());
+		fIcon = FileIcon(path.Path(), (int32)(14 * _Unit()));
+	}
 	fRead = 1;
 	_SetState(PROBLEM);
 }
@@ -391,7 +401,7 @@ RipAnimation::_Paint(BView* view, BRect bounds)
 	const float rest = bounds.right - rx - 14 * unit;
 	BPoint center(rest + (left - rest) * moved,
 		bounds.top + bounds.Height() / 2 - 2 * unit);
-	if (fState == DONE && !fFiles.empty() && moved >= 1) {
+	if ((fState == DONE || fState == PROBLEM) && !fFiles.empty() && moved >= 1) {
 		// the disc waits close to the list of files
 		const float room = std::min(208 * unit, bounds.right - (center.x + rx - 8 * unit)
 			- 70 * unit);
@@ -425,10 +435,10 @@ RipAnimation::_Paint(BView* view, BRect bounds)
 		const float width = std::min(208 * unit, bounds.right - from - 70 * unit);
 		BRect files(bounds.right - width - 8 * unit, bounds.top + 1 * unit,
 			bounds.right - 8 * unit, bounds.bottom - 1 * unit);
-		const bool list = fState == DONE && !fFiles.empty();
+		const bool list = !fFiles.empty();
 		BPoint mark((center.x + rx + (list ? files.left : bounds.right - width)) / 2,
 			center.y + 2 * unit);
-		if (fState == DONE) {
+		if (fState == DONE || list) {
 			// the check sits on the disc's upper right corner, half on and half off
 			mark = BPoint(center.x + rx - 22 * unit, center.y - ry + 22 * unit);
 			SetColor(view, kWhite, 1);
@@ -448,15 +458,16 @@ RipAnimation::_Paint(BView* view, BRect bounds)
 				view->SetPenSize(1);
 			} else
 				DrawCheck(view, mark + BPoint(0, 0.5f * unit), unit * 2.5f, 6 * unit);
-			if (list) {
-				_PaintFiles(view, files, unit,
-					1 + (int32)((system_time() - fSince) / kFileTime));
-				fFilesFrame = files;
-			}
 		} else {
 			view->FillRoundRect(BRect(mark.x - 3 * unit, mark.y - 13 * unit,
 				mark.x + 3 * unit, mark.y + 4 * unit), 3 * unit, 3 * unit);
 			view->FillEllipse(mark + BPoint(0, 11 * unit), 3.4f * unit, 3.4f * unit);
+		}
+		// the folder of what was ripped, whatever came of it
+		if (list) {
+			_PaintFiles(view, files, unit,
+				1 + (int32)((system_time() - fSince) / kFileTime));
+			fFilesFrame = files;
 		}
 	}
 	view->PopState();

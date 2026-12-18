@@ -1027,6 +1027,7 @@ struct RipState {
 	int32						repairedSectors = 0;
 	time_t						startedAt = 0;
 	std::map<std::pair<int32, int32>, BString> saved;	// by track and format
+	std::map<std::pair<int32, int32>, BString> kept;	// files that were already there
 	int32						total = 0;
 	int32						ok = 0;
 	int32						failed = 0;
@@ -2335,6 +2336,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				continue;
 			if (!job.replace && BEntry(OutputPath(job.album, track, output).String()).Exists()) {
 				existing++;
+				{
+					BAutolock locker(state.lock);
+					state.kept[{ i, output.format }] = OutputPath(job.album, track, output);
+				}
 				state.Log(i, output, "kept the existing file, not checked", false);
 			} else
 				wanted.push_back(&output);
@@ -3499,6 +3504,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 		one.AddBool("armm", entry.arMismatch);
 		one.AddBool("uncertain", entry.uncertain);
 		message.AddMessage("retry", &one);
+	}
+	for (const auto& file : state.kept) {
+		message.AddString("kept", file.second);
+		message.AddInt32("kept format", file.first.second);
 	}
 	for (const auto& file : state.saved) {
 		message.AddString("saved", file.second);

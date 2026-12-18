@@ -34,7 +34,9 @@ public:
 			void				Finish(const entry_ref& folder,
 									const std::vector<BString>& files);
 			// where each troubled track is, as a share of the chosen audio
-			void				Fail(const std::vector<float>& places);
+			void				Fail(const std::vector<float>& places,
+									const entry_ref& folder = entry_ref(),
+									const std::vector<BString>& files = std::vector<BString>());
 			// before Finish: the rip is saved, but AccurateRip disagreed with some of it
 			void				SetMismatch(bool mismatch) { fMismatch = mismatch; }
 
