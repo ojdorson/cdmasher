@@ -6280,11 +6280,61 @@ DiscPanel::_RipFinished(BMessage* message)
 	const bool chainContinues = fRecoveryChain && step != CHAIN_END && !canceled && !fRipScripted
 		&& !doubtful.empty() && fRetry.empty() && !message->GetBool("recovered", false);
 	if (!canceled && !chainContinues) {
-		BNotification notification(failed > 0 || uncertain > 0
-			? B_ERROR_NOTIFICATION : B_INFORMATION_NOTIFICATION);
+		// tracks, not files: what was ripped, what verified, and what is left to look at
+		const int32 total = (int32)fRipped.size();
+		int32 verifiedTracks = 0;
+		for (int32 index : fRipped) {
+			if (index < 0 || index >= (int32)fStatuses.size())
+				continue;
+			const BString& status = fStatuses[index];
+			if (status == B_TRANSLATE("AccurateRip ✔") || status == B_TRANSLATE("CTDB ✔")
+					|| status == B_TRANSLATE("Repaired ✔")
+					|| status.StartsWith(B_TRANSLATE("Drives agree")))
+				verifiedTracks++;
+		}
+		auto plural = [](int32 n, const char* one, const char* many) {
+			BString text;
+			text.SetToFormat(n == 1 ? one : many, (int)n);
+			return text;
+		};
+		BString drive = fNickname.IsEmpty() ? fDriveModel : fNickname;
+		BString text;
+		if (!drive.IsEmpty())
+			text << drive << ": ";
+		notification_type type = B_INFORMATION_NOTIFICATION;
+		if (failed > 0) {
+			type = B_ERROR_NOTIFICATION;
+			text << plural(failed, B_TRANSLATE("%d file didn't save."),
+				B_TRANSLATE("%d files didn't save."));
+		} else if (total > 0 && verifiedTracks == total) {
+			text << plural(total, B_TRANSLATE("the track was ripped and verified."),
+				B_TRANSLATE("all %d tracks were ripped and verified."));
+		} else if (verifiedTracks > 0) {
+			BString counts;
+			counts.SetToFormat(B_TRANSLATE("%d of %d tracks verified."), (int)verifiedTracks,
+				(int)total);
+			text << counts;
+		} else {
+			text << plural(total, B_TRANSLATE("%d track was ripped. No database could verify "
+				"it."), B_TRANSLATE("%d tracks were ripped. No database could verify them."));
+		}
+		if (failed == 0 && uncertain > 0) {
+			type = B_IMPORTANT_NOTIFICATION;
+			text << " " << plural(uncertain, B_TRANSLATE("%d track couldn't be confirmed: listen "
+				"to it."), B_TRANSLATE("%d tracks couldn't be confirmed: listen to them."));
+		}
+		if (failed == 0 && !doubtful.empty()) {
+			type = B_IMPORTANT_NOTIFICATION;
+			text << " " << B_TRANSLATE("Click to see what to try next.");
+		}
+		BNotification notification(type);
 		notification.SetGroup("CD Masher");
+		notification.SetMessageID(BString("done ") << fDriveChoice << " " << fDisc.id);
 		notification.SetTitle(fAlbum.title);
-		notification.SetContent(summary);
+		notification.SetContent(text);
+		notification.SetOnClickApp("application/x-vnd.OJDorson-CDMasher");
+		notification.AddOnClickArg("--show-drive");
+		notification.AddOnClickArg(fDriveChoice);
 		notification.Send();
 	}
 
@@ -7606,9 +7656,14 @@ MainWindow::MessageReceived(BMessage* message)
 		case kMsgRecheckEnded:
 			if (fRecheckForced) {
 				fRecheckForced = false;
-				BString text;
-				text.SetToFormat(B_TRANSLATE("Looked again at %d track(s): %d verify now."),
-					(int)message->GetInt32("looked", 0), (int)message->GetInt32("verified", 0));
+				const int32 looked = message->GetInt32("looked", 0);
+				const int32 now = message->GetInt32("verified", 0);
+				BString text, first, second;
+				first.SetToFormat(looked == 1 ? B_TRANSLATE("Looked again at %d track.")
+					: B_TRANSLATE("Looked again at %d tracks."), (int)looked);
+				second.SetToFormat(now == 1 ? B_TRANSLATE("%d verifies now.")
+					: B_TRANSLATE("%d verify now."), (int)now);
+				text << first << " " << second;
 				BNotification notification(B_INFORMATION_NOTIFICATION);
 				notification.SetGroup("CD Masher");
 				notification.SetTitle(B_TRANSLATE("Tracks that didn't verify"));
