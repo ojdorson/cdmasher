@@ -157,6 +157,7 @@ enum {
 	kMsgStruggleKeep = 'sgKp',
 	kMsgBannerTry = 'bnTr',
 	kMsgSessionAnswer = 'ssAn',
+	kMsgReportAnswered = 'rpAn',
 	kMsgNoticeAct = 'ntA1',
 	kMsgNoticeAct2 = 'ntA2',
 	kMsgNoticeClose = 'ntCl',
@@ -2281,6 +2282,15 @@ DiscPanel::MessageReceived(BMessage* message)
 				_RipLibraryGaps();
 			else
 				_ShowRecordBanner();
+			break;
+		}
+
+		case kMsgReportAnswered:
+		{
+			BMessage show(kMsgMonitorPick);
+			show.AddString("device", fDriveChoice);
+			if (Window() != NULL)
+				Window()->PostMessage(&show);
 			break;
 		}
 
@@ -6452,8 +6462,10 @@ DiscPanel::_RipFinished(BMessage* message)
 		text << line << "\n";
 	}
 	if (!offer) {
+		// the drive may be on a tab behind the one you are looking at: OK takes you to it
 		(new BAlert("report", text, B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
-			B_WARNING_ALERT))->Go(NULL);
+			B_WARNING_ALERT))->Go(new BInvoker(new BMessage(kMsgReportAnswered),
+			BMessenger(this)));
 	}
 }
 
