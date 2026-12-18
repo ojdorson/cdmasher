@@ -241,6 +241,7 @@ private:
 			bigtime_t			fSlowSince = 0;			// when reading last became very slow
 			bigtime_t			fFastSince = 0;			// when reading last became fast again
 			bool				fStruggleDismissed = false;
+			bool				fChainRecovers = true;	// the chain goes on to Recover after the careful read
 			bool				fRipSession = false;	// the disc ripped here has stayed in since
 			bool				fRecoveryChain = false;	// a disc being tried in a new drive: plain, careful, Recover
 			bool				fPlainNext = false;		// the next go at chosen tracks is a plain read
@@ -398,6 +399,7 @@ private:
 			BString				fLibraryMissingNames;
 			BString				fLibrarySummary;
 			bool				_UpdateAdvice(bool afterRip);
+			bool				_DriveHasRead();
 			bool				_ShowAdvice(const Advice& advice, const AdviceFacts& facts);
 			void				_HideNotice();
 			std::vector<BString>	fBannerTried;

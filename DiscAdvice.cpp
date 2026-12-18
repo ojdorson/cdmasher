@@ -12,6 +12,13 @@ Make(AdviceKind kind, std::vector<AdviceAction> actions, bool more = false)
 }
 
 
+bool
+ChainGoesOnToRecover(bool driveHadReadIt)
+{
+	return !driveHadReadIt;
+}
+
+
 Advice
 ChooseAdvice(const AdviceFacts& f)
 {

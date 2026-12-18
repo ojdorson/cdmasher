@@ -94,5 +94,10 @@ struct Advice {
 
 Advice ChooseAdvice(const AdviceFacts& facts);
 
+// A disc being tried in a drive goes from the careful read into Recover by itself only when the
+// drive had not read it before: a drive that already has, and failed, would reread the same
+// sectors the same way. Then the strip offers another drive (or Recover, on the only drive).
+bool ChainGoesOnToRecover(bool driveHadReadIt);
+
 
 #endif

@@ -2248,6 +2248,7 @@ DiscPanel::MessageReceived(BMessage* message)
 			fAgain = indices;
 			fPlainNext = mode == 0;
 			fRecoveryChain = mode == 0;
+			fChainRecovers = ChainGoesOnToRecover(_DriveHasRead());
 			fRecoverNext = mode == 2;
 			PostMessage(kMsgRipAgain);
 			break;
@@ -2299,6 +2300,7 @@ DiscPanel::MessageReceived(BMessage* message)
 				fAgain = fSessionTracks;
 				fPlainNext = true;
 				fRecoveryChain = true;
+				fChainRecovers = ChainGoesOnToRecover(_DriveHasRead());
 				fRecoverNext = false;
 				PostMessage(kMsgRipAgain);
 			} else
@@ -4151,6 +4153,27 @@ DiscPanel::_CheckLibrary()
 		}
 	}
 	StartThread(LibraryThread, "library check", request);
+}
+
+
+// Whether this drive has read this disc before: its name is in the notes of a track.
+bool
+DiscPanel::_DriveHasRead()
+{
+	BString here(fDriveModel);
+	const int32 comma = here.FindFirst(", firmware");
+	if (comma >= 0)
+		here.Truncate(comma);
+	if (here.IsEmpty() || fDisc.id.IsEmpty())
+		return false;
+	for (const Track& track : fAlbum.tracks) {
+		TrackRecord record;
+		if (!LoadRecord(fDisc.id, track.number, record))
+			continue;
+		if (std::find(record.drives.begin(), record.drives.end(), here) != record.drives.end())
+			return true;
+	}
+	return false;
 }
 
 
@@ -6255,6 +6278,9 @@ DiscPanel::_RipFinished(BMessage* message)
 	// a disc being tried in a new drive goes on by itself: plain, then careful, then Recover
 	if (fRecoveryChain && (canceled || fRipScripted || message->GetBool("recovered", false)
 			|| doubtful.empty() || !fRetry.empty()))
+		fRecoveryChain = false;
+	// the careful read has failed in a drive that had read the disc before: another drive
+	if (fRecoveryChain && message->GetBool("careful", false) && !fChainRecovers)
 		fRecoveryChain = false;
 	if (fRecoveryChain && fRipThread < 0) {
 		fStatus->SetFont(be_plain_font);

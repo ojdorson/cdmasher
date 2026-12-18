@@ -22,6 +22,15 @@ Expect(const AdviceFacts& facts, AdviceKind kind, std::vector<AdviceAction> acti
 }
 
 
+static void
+Expect(bool got, bool want, const char* what)
+{
+	printf("%s  %s\n", got == want ? "pass" : "FAIL", what);
+	if (got != want)
+		sFailed++;
+}
+
+
 static AdviceFacts
 Disc(int tracks = 16)
 {
@@ -162,6 +171,9 @@ main()
 		f.canRecover = true;
 		Expect(f, ADVICE_RECOVER, { ACTION_RECOVER }, "uncertain, the only drive: Recover");
 	}
+	Expect(ChainGoesOnToRecover(false), true, "a drive new to the disc goes on to Recover");
+	Expect(ChainGoesOnToRecover(true), false, "a drive that has read it stops after the careful read");
+
 	printf("%s\n", sFailed == 0 ? "all passed" : "SOME FAILED");
 	return sFailed == 0 ? 0 : 1;
 }
