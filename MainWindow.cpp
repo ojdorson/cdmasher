@@ -2294,8 +2294,12 @@ DiscPanel::MessageReceived(BMessage* message)
 						chosen[index] = true;
 				}
 				_ChooseTracks(chosen, false);
+				// a plain read first, verified; careful reading and then Recover only for
+				// what still fails
 				fAgain = fSessionTracks;
-				fRecoverNext = true;
+				fPlainNext = true;
+				fRecoveryChain = true;
+				fRecoverNext = false;
 				PostMessage(kMsgRipAgain);
 			} else
 				_ShowRecordBanner();
@@ -5717,19 +5721,18 @@ DiscPanel::_StartRip()
 					"earlier try (%d drive(s) have read them)."), (int)kept.size(),
 					(int)drives.size());
 				text << " ";
-				BAlert* alert;
+				// a replacement or a polished disc in the same drive reads fresh, so the tracks
+				// are offered either way
 				if (triedHere) {
-					text << B_TRANSLATE("This drive is one of them. Rip the whole disc again?");
-					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
-						B_TRANSLATE("Rip the whole disc again"), NULL, B_WIDTH_AS_USUAL,
-						B_WARNING_ALERT);
+					text << B_TRANSLATE("This drive has read them before. Rip only those "
+						"tracks (for a replacement or polished disc), or the whole disc again?");
 				} else {
 					text << B_TRANSLATE("Rip only those tracks here, adding to what the other "
 						"drives saw, or rip the whole disc again?");
-					alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
-						B_TRANSLATE("Rip the whole disc again"), B_TRANSLATE("Rip only those tracks"),
-						B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_WARNING_ALERT);
 				}
+				BAlert* alert = new BAlert("session", text, B_TRANSLATE("Cancel"),
+					B_TRANSLATE("Rip the whole disc again"), B_TRANSLATE("Rip only those tracks"),
+					B_WIDTH_AS_USUAL, B_OFFSET_SPACING, B_WARNING_ALERT);
 				alert->SetShortcut(0, B_ESCAPE);
 				alert->Go(new BInvoker(new BMessage(kMsgSessionAnswer), BMessenger(this)));
 				return;
