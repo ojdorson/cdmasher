@@ -79,6 +79,7 @@
 #include "UserGuideWindow.h"
 #include "WrappedText.h"
 #include "DriveInfo.h"
+#include "Cleanup.h"
 #include "DriveLog.h"
 #include "CoverWindow.h"
 #include "Layout.h"
@@ -90,6 +91,8 @@
 #include "PreferencesWindow.h"
 #include "Lookup.h"
 #include "NamesPage.h"
+
+static int32 CleanupThread(void* data);
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "MainWindow"
@@ -7253,6 +7256,15 @@ MainWindow::MainWindow()
 	StartupLog("window built");
 	PostMessage(kMsgSyncPanels);
 	// well after everything is up: look again at tracks that never verified, and tidy
+	// what earlier runs left behind, while nothing of this one can be using it
+	{
+		std::vector<BString>* folders = new std::vector<BString>();
+		for (int i = 0; i < FORMAT_COUNT; i++) {
+			if (!fSettings.formats[i].folder.IsEmpty())
+				folders->push_back(fSettings.formats[i].folder);
+		}
+		resume_thread(spawn_thread(CleanupThread, "clean up", B_LOW_PRIORITY, folders));
+	}
 	BMessage startup(kMsgStartupChecks);
 	fStartupChecks = new BMessageRunner(BMessenger(this), &startup, 30000000, 1);
 }
@@ -7713,6 +7725,16 @@ MainWindow::MessageReceived(BMessage* message)
 				_Current()->MessageReceived(message);
 			fForwarding = false;
 	}
+}
+
+
+static int32
+CleanupThread(void* data)
+{
+	std::vector<BString>* folders = static_cast<std::vector<BString>*>(data);
+	CleanUpStorage(*folders);
+	delete folders;
+	return 0;
 }
 
 
