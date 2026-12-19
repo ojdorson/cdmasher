@@ -12,6 +12,8 @@ and a record of how each file was read.
 3. At the bottom of the window, tick the lossless format, the lossy format or both, and choose each one's format (and the lossy quality) from the menus beside the boxes.
 4. Click **Rip**. If a format has no folder yet, you're asked for one.
 
+Under the album details a coloured strip tells you what's known about the disc and what to do next (see [The strip](#the-strip)). A disc CD Masher has never seen gets none.
+
 > The setup assistant opens by itself the first time you run CD Masher, and is always under **App > Setup assistant**. It lists what needs setting up (tools, folders, attributes, indexes, verification, your drive's offset and where disc details come from), says what is recommended, and either applies it for you or opens the place where you can choose for yourself. Preferences changes take effect right away.
 
 ## Disc details
@@ -26,6 +28,12 @@ The menu lists the sources best first:
 - **gnudb:** a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb requires. Your address is sent only to gnudb.
 - **Haiku:** the names Haiku itself shows for the disc.
 - **CD-Text:** titles stored on some discs. Works offline. It is read only when you choose it from the Source menu, because some drives spend five to ten seconds over it, and the other drives on the same controller would wait.
+
+**Search by name** is the last item of the Source menu, for a disc nothing matched, or a single or promo that matched only on its length. Type the artist and the album or a track name, and pick the release the disc belongs to. For a disc of one to three tracks the search looks at recordings, and each row shows its release's own artist and the length of the matching track: only the releases whose track is within three seconds of the disc's track in that place are listed, with a box to also show the rest. For a longer disc it searches releases by track count. Whatever you choose is remembered for that disc.
+
+![The Source menu](screenshots/source-menu.png)
+
+![Search by name](screenshots/name-search.png)
 
 **Preferences > Lookup** has a checkbox for each source. A source that is turned off isn't asked and isn't in the Source menu.
 
@@ -46,7 +54,7 @@ remembers the release you chose for a disc.
 
 ![Artwork preferences](screenshots/preferences-artwork.png)
 
-The arrows beside the cover step through the covers of all the matching releases. Click
+The arrows beside the cover step through the covers of all the matching releases, square ones and the largest first. Click
 the cover to see it full size, where you can zoom and pan. To use your own, drag an
 image file from Tracker onto it.
 
@@ -109,19 +117,63 @@ If files already exist, you can replace them or skip them.
 
 ## Ripping
 
-Click **Rip**. The disc beside the status lines fills as it's read. Each file is
-encoded and then checked: it has to decode to the right length, and lossless files have
-to match the audio that was read. When the rip succeeds, a small window lists the saved
-files. Click it to open their folder.
+Click **Rip**. The disc beside the status lines fills as it's read. While tracks wait their turn the **Status** column says what they're waiting for: **Waiting: read**, **Waiting: careful read**, **Waiting: Recover**, **Waiting: encode** (read, waiting for an encoder) or **Waiting: repair check**. Each file is encoded and then checked: it has to decode to the right length, and lossless files have to match the audio that was read.
+
+![A rip in progress, with tracks waiting their turn](screenshots/rip-progress.png)
+
+When a rip ends, a small drawing of the album's folder lists the files it saved. Click it to open the folder in Tracker. It is the lossless format's folder if there is one, and it appears after every rip that wasn't stopped, also when some tracks are in doubt or the files were already there.
+
+A track's final status is one of:
+
+- **AccurateRip ✔**, **CTDB ✔**, **Repaired ✔** or **Drives agree:** a database, or several drives, vouch for it.
+- **AccurateRip: mismatch:** AccurateRip has entries for the track and the audio matches none of them.
+- **Read cleanly:** the drive read it without trouble, but nothing could verify it.
+- **Read with trouble:** the drive retried or paused, and nothing verified it.
+- **Uncertain:** careful reading's own reads disagreed.
+- **Failed**, **Skipped** (the files were already there) or **Silent**.
+
+When a rip finishes, **one notification** says which drive it was, how many tracks verified, and what's left to look at. It is red only when a file didn't save. Click it to go to that drive's tab. A disc that goes straight on to a careful read or to Recover isn't finished yet, so it gets its notification at the end of the whole sequence, and a banner says what is happening in the meantime. If a rip ends with a dialog instead, its **OK** takes you to that drive's tab.
+
+![The notification when a rip finishes](screenshots/notification.png)
 
 - **Eject disc when done:** ejects after a rip with no failures.
 - **Stop:** ends the rip. Unfinished files are removed.
 - **Eject:** at the bottom left, or **Disc > Eject disc**.
 
-Each track's **Status** stays until the disc is taken out, so a redo of one or two tracks leaves the others' results in place, and the **Last rip** figures stay on a drive's tab until its next rip finishes.
+Each track's **Status** stays until the disc is taken out, so a redo of one or two tracks leaves the others' results in place, and the **Last rip** figures stay on a drive's tab until its next rip finishes. A disc put back in starts fresh.
 
 Hidden audio before track 1 is offered as track 0, and isn't saved if it's only
 silence.
+
+## The strip
+
+
+![A drive that struggles with a track: the strip offers another drive](screenshots/strip-struggling.png)
+
+![When a drive has done what it can](screenshots/strip-done-what-it-can.png)
+Under the tabs a strip says what is known about the disc in that drive and offers what can still help. There is one strip at a time. A disc CD Masher has never seen gets none, and a disc that verified completely gets none after a rip.
+
+**When a disc goes in**, from your library and from what earlier tries found:
+
+- **Already in your library, and verified.** Shows what each format holds. **Show folder** opens it.
+- **In your library and verified, but not yet as MP3.** **Rip as MP3** rips the disc for the format that isn't there.
+- **Already in your library: 12 of 16 tracks**, or **4 tracks in your library aren't verified.** **Rip the N missing or unverified** reads only those.
+- **3 tracks didn't verify last time. Try them in this drive?** For a drive that hasn't read the disc yet. **Try in this drive** reads those tracks plainly, and goes on by itself if they still don't verify (see [When a track won't verify](#when-a-track-wont-verify)).
+- **N tracks still didn't verify**, for a drive that has read the disc. If it only read it plainly, **Try careful reading here**. If it has done what it can: **This drive has done what it can with this disc**, with **Another drive…**, or **Recover** when it's your only drive left.
+- **This is the best we could do.** Every drive has tried. It says how audible the doubtful spots are likely to be.
+- **An earlier try left notes for N tracks, but their files aren't in the library.** **Rip the whole disc**.
+
+**More…** on a strip that has notes offers **a different copy of the disc**, for a replacement or a second pressing, and **forget what was learned**.
+
+**When a rip ends**, from what it found:
+
+- **N tracks didn't verify, though the rest of the disc did.** **Redo problem tracks** (a careful read) and **Another drive…**.
+- **N tracks couldn't be confirmed: the two reads disagreed.** The best copy is saved; listen to it before you keep it.
+- **None of the tracks match a database…** or **No database knows this disc.** The drive reported no errors, and **Check by careful reading** reads the whole disc twice to check it. After a careful read that agrees: **Read without errors.**
+- **Recover (N)**, when it's your only drive.
+- **N files didn't save.** **Retry failed encodes** encodes them again from the kept audio.
+
+**While a rip runs**, a banner explains each automatic step (for example "The plain read matched 12 of 14 tracks; 2 still in doubt. Recovering by rereading…"), and a **struggling drive** gets its own strip: **This drive is having a hard time with this disc.** **Stop and try another drive…** stops the rip, ejects the disc, opens the tray of the drive you choose and brings its tab forward. **Keep trying** hides it.
 
 ## The Rip monitor, the Deskbar item and the desktop widget
 
@@ -180,8 +232,9 @@ and compares. It takes much longer. A track it can't confirm is saved, marked
 **Uncertain**, and the disc isn't ejected. Listen to it before keeping it.
 
 If ordinary reading has trouble, such as a failure, retries or long pauses, CD Masher
-offers to rip those tracks, or the whole disc, again with Careful reading. That
-replaces their files.
+reads those tracks again with Careful reading on its own, unless a database already
+vouched for them. That replaces their files. A track the drive stopped answering on is left
+out, since another careful read would only stall it again.
 
 > Careful reading shows that separate reads agree. It can't catch a drive that returns the same wrong audio every time. That is what the databases are for: after each rip, CD Masher compares every track with AccurateRip and with the CUETools Database (CTDB), when they know the disc (both can be turned off in Preferences > Verification). A track that matches either is known to be accurate. Both databases leave out a little audio at the very start of the first track and the very end of the last (AccurateRip about 0.07 seconds, CTDB about 0.13), because drives disagree there, so a match vouches for everything else. Only the disc's table of contents is sent.
 
@@ -195,20 +248,35 @@ If a track matches neither AccurateRip nor CTDB, and CTDB knows the disc, CD Mas
 
 Each optical drive has its own tab, labelled with the album in it and, while it rips, its progress. The tabs share the strip: each gets the room its label needs, and when they don't all fit only the longest are cut. A set's discs say which they are, such as "Spiders (disc 2)". Hover a tab for the drive's make and model and your nickname for it (set nicknames in **Preferences > Drive**). The **Drives** menu lists them all and opens **Drive preferences**.
 
-Drives rip at the same time. Haiku's AHCI driver can make drives on one controller card wait for each other, so how fast several rips go depends on your hardware. If a drive is struggling with a disc, reading below 0.3x for 45 seconds, a strip appears in its tab: **Stop and eject** stops the rip and ejects the disc so you can try it in another drive, and **Keep trying** hides the strip. When the tab isn't the one in front, or the window isn't, a notification says which drive is struggling, and clicking it brings that tab forward.
+Drives rip at the same time. Haiku's AHCI driver can make drives on one controller card wait for each other, so how fast several rips go depends on your hardware. If a drive is struggling with a disc, reading below 0.3x for 45 seconds, a strip appears in its tab: **Stop and try another drive…** lists the drives that haven't read the disc, and when you choose one it stops the rip, ejects the disc, opens that drive's tray and brings its tab forward; **Just stop and eject** only ejects. **Keep trying** hides the strip. When the tab isn't the one in front, or the window isn't, a notification says which drive is struggling, and clicking it brings that tab forward. A disc a drive can't read takes that drive ten to fifteen seconds to give up and eject, which is the drive's own error recovery.
+
+**Another drive…** on a disc's strip does the same without a stall: it lists the drives that haven't tried the disc, ejects it, opens the drive you choose and brings its tab forward. Put the disc in and the strip there offers to try it.
 
 Some drives never tell Haiku that a disc was taken out, so Haiku keeps listing it. When you look at a drive's tab, CD Masher asks the drive whether it still has a disc, and clears the tab if it doesn't.
 
 You can choose which tracks to rip with the check boxes. Click a track's box to rip only it; Command or Control click adds or removes one; Shift click selects a range. A grey check means the track comes along because you chose something around it. Right-click a track for **Only this track**, **All except this track**, **Select all tracks**, **Recover this track** and **Use another release's copy**.
 
-### A track that won't verify
+### When a track won't verify
 
-When a track matches neither database, CD Masher says what happened rather than asking you to rip it again. A disc the databases don't know, read without trouble, is simply saved as a good copy. Otherwise:
+CD Masher doesn't leave you with a question. After a plain read it works down this list on its own, and tells you each step in the banner:
 
-- If your drive gave the other tracks AccurateRip matches and only this one fails, **Recover this track** reads it again and again, with every drive that has the disc, combining what they read until the audio matches a database. Put the disc in more drives and run it again to add their reads. When three or more drives of different makes read every sector alike, the track is marked **Drives agree**, which is evidence of its own, but only when no database knows other people's rips of that track. If CTDB has rips of it and none match, drives that agree are probably all misreading a damaged spot in the same way: the track isn't called verified, and ripping the whole disc in one go may repair it from CTDB's recovery data. Recover also tries CTDB's checksum of the whole track, which settles tracks AccurateRip has no matching entry for.
-- If it still doesn't match, the best copy is kept and its trouble spots are saved in a small record (Library > Tracks that didn't verify). A banner offers to try again when the disc comes back. Once a week CD Masher also looks the track up again from the saved sector checksums, without the disc, in case someone has since submitted a matching rip; this can be turned off in Preferences > Verification. Records older than a year, or beyond 200 MB, are offered for removal.
-- The report says how likely the doubtful sectors are to be heard: a click or gap, a faint tick, or unlikely to be audible.
-- **Use another release's copy** finds the same recording on another album you have ripped and verified (lossless first), and replaces the track with it after you confirm. The new file gets this album's tags and is marked Substituted. It may be a different master than the disc's own.
+1. **A database vouches for it.** Done.
+2. **The drive had trouble reading it** (retries, pauses, a failure), and no database vouches for it: it is read again carefully, whatever the number of tracks.
+3. **Nothing vouches for it, and the read was clean.** It is saved as **Read cleanly**. If other drives found it doubtful, or you're trying it in a new drive, the steps below carry on.
+4. **Another drive.** The strip offers the drives that haven't read the disc. In a new drive, **Try in this drive** reads the tracks plainly first. If they still don't verify, and a database can judge this disc, **Recover** starts by itself, combining the readings other drives saved with this drive's. If no database can judge the disc, a careful read follows, and that is the end.
+5. **A drive that has already read the disc** stops after a careful read: it would read the same sectors the same way. The strip offers another drive, or **Recover** when it's your only one.
+6. **The best we could do.** When every drive has tried, the strip says so, with how audible the doubtful spots are likely to be.
+
+A few things make this work:
+
+- **A database that can't judge.** A disc whose only database entry is another pressing (most tracks match nothing) says nothing about a misread, so its entry is ignored for these decisions. The database has to vouch for at least half of the disc.
+- **A replacement or polished disc.** When a drive that has read the disc is told to rip it again, the question has **Rip only those tracks**, which reads just the tracks that didn't verify, plainly first, and verifies them against the databases.
+- **Read cleanly isn't verified.** A plain read can't see a drive returning slightly wrong audio without an error. Two reads agreeing is evidence, so **Read without errors** after a careful read is worth more.
+- **Recover** reads a track three times in full and rereads each doubtful sector up to twelve rounds, keeps every competing reading and tries combinations against AccurateRip and CTDB (including CTDB's checksum of the whole track). Put the disc in more drives to add their reads; the readings other drives saved are used. When three or more drives of different makes read every sector alike, the track is marked **Drives agree**, which is evidence of its own, but only when no database has other people's rips of that track. If CTDB has rips of it and none match, drives that agree are probably all misreading the same damaged spot, and ripping the whole disc in one go may repair it from CTDB's recovery data.
+- **Use another release's copy** (right-click a track) finds the same recording on another album you have ripped and verified (lossless first), and replaces the track after you confirm. The new file gets this album's tags and is marked Substituted. It may be a different master than the disc's own.
+- **The report** says how likely the doubtful sectors are to be heard: a click or gap, a faint tick, or unlikely to be audible.
+
+If it still doesn't verify, the best copy is kept and its trouble spots are saved in a small record (Library > Tracks that didn't verify). The strip brings the notes back when the disc returns. Once a week CD Masher also looks the track up again from the saved sector checksums, without the disc, in case someone has since submitted a matching rip; this can be turned off in Preferences > Verification. Records older than a year, or beyond 200 MB, are offered for removal.
 
 If no track of a disc matches a database, CD Masher notes it quietly: the disc is probably a pressing the database lacks. If most tracks match one pressing and a few don't, it rips those again silently when that pressing is well confirmed, and asks first when it isn't. A drive that isn't in AccurateRip's list can find its own offset: **Preferences > Drive > Detect from a disc**.
 
@@ -291,6 +359,20 @@ Arrange one album folder the way you like, close it, and copy its layout in
 **Preferences > Library**. New album folders get it, and **Library > Apply music column
 layout** gives it to existing ones. Only album folders are changed: folders of audio files that belong together. An artist's folder, or one of loose tracks from different albums, is left alone.
 
+### What CD Masher keeps on disk
+
+Beyond your music, CD Masher keeps a little, and cleans up after itself each time it starts. What it keeps is what can't be fetched again.
+
+- **Records of tracks that didn't verify** (the readings Recover works from, in your settings folder): a year, then you're asked. These are the one thing that can't be made again.
+- **Rip logs** (the cache): 30 days, or a year for logs that mention trouble.
+- **The drive log** (your settings folder, a history of each drive's rips): a year.
+- **Cover pictures** (the cache): 30 days, and at most 200 MB. They're fetched again.
+- **Answers from the web** (the cache): two days.
+- **Kept audio of a failed encode**: 30 days.
+- **Working files**, in a hidden folder at the top of the music drive and in the cache: removed at launch, since nothing can be using them then.
+
+CD Masher writes your settings and its records to a temporary file and moves it into place, so a crash or a full disk while it saves can't lose them. It also creates a file's attributes one thread at a time, which keeps several rips from stressing the filesystem together.
+
 ## Scripting (for developers)
 
 CD Masher can be driven with `hey`, which is handy for testing without clicking. Address the main window:
@@ -323,7 +405,9 @@ These use your Command key, which is Alt unless you've changed it.
 ## Troubleshooting
 
 - **No match:** try another source, or type the details in. Rip when inserted waits for you.
-- **A disc is in the drive but isn't mounted:** click **Mount**, or open the tray and close it again by hand. Some drives don't tell Haiku about a disc that was put in or taken out, and a fresh start of the tray makes it look again.
+- **A disc is in the drive but isn't mounted:** click **Mount**, or open the tray and close it again by hand. Some drives don't tell Haiku about a disc that was put in or taken out, and a fresh start of the tray makes it look again. When you put in many discs at once, Haiku can take a few minutes to mount them, and sometimes misses one: eject it and put it back.
+- **A tab still shows a disc that's gone:** it clears itself when the drive says its tray is empty or when the rip ends. Click the tab to look again at once.
+- **A track says "Read cleanly" and not "AccurateRip ✔":** the drive read it without trouble, but no database could vouch for it. That's normal for a disc the databases don't have. **Check by careful reading** (on the strip) reads it twice and compares.
 - **A drive is very slow on one disc:** the strip in its tab offers to eject the disc for another drive. A disc that is slow in every drive wants cleaning, from the centre outwards.
 - **A tool is missing:** **App > Setup assistant** shows what's needed and can install it.
 - **A USB drive doesn't show the disc:** Haiku may not mount audio CDs over USB.

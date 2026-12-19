@@ -1,8 +1,10 @@
 # CD Masher
 
-A CD ripper and encoder for Haiku. In beta, for 64-bit x86.
+A CD ripper and encoder for Haiku. Every track is checked against AccurateRip and the CUETools Database, and when one won't verify, CD Masher keeps working at it: another read, another drive, the readings of every drive combined. In beta, for 64-bit x86.
 
 ![CD Masher's main window](docs/screenshots/main-window.png)
+
+**New in beta 3:** rip with all your drives at once; a strip on each tab that says what's known about the disc and what can still help; automatic careful reads and recovery; a check of your library before you rip a disc twice; search MusicBrainz by name for singles and promos. See the [release notes](docs/release-notes.md).
 
 ## Install
 
@@ -19,28 +21,38 @@ FFmpeg tools, curl and TagLib. There's nothing to set up first.
 See the [user guide](docs/user-guide.md) and the
 [release notes](docs/release-notes.md), which list what's still missing.
 
-- Looks discs up on MusicBrainz and reads CD-Text. Discogs (with a free token of your own) adds genre, label and catalog numbers, and gnudb can be turned
-  on with your own email address, which it requires and which is sent only to it.
-- Covers from the Cover Art Archive, iTunes, Deezer, Discogs or a picture already in
-  the album folder, each size-limited per format
+**Ripping**
+- Reads straight from the drive, one tab per drive, any number of drives at once, with a Rip monitor, desktop widgets and a Deskbar item that show every drive's progress, speed and state
+- Careful reading adds error checking: each track is read twice and compared
 - Encodes FLAC, Apple Lossless and one lossy format (MP3, AAC, Ogg Vorbis or Opus)
   from a single read, each format with its own folder setting
-- Keeps a full log of every rip in the cache, and can save a cue sheet and a short
-  rip log in each album folder
-- Records how each file was ripped in `Rip:` attributes, which Tracker and Find can use
-- Writes tags and file attributes, and checks every file after encoding
-- Adds the music indexes a drive is missing and re-indexes existing files
+- Rip when inserted works through a stack of discs
+
+**Knowing the rip is good**
 - Checks every track against AccurateRip and the CUETools Database (CTDB), and can
   repair damaged tracks from CTDB's recovery data
-- Rips from several drives at once, each in its own tab, with a Rip monitor window
-  and desktop widget that show every drive's progress, speed and state
-- Recovers a damaged track by combining several drives' reads, and writes ReplayGain
-  tags
-- A Deskbar item shows the disc, the rip's progress and its outcome, and clicks through
-  to the app
+- A track that won't verify is read again carefully, tried in another drive, and recovered
+  by combining the readings of every drive. The strip on each tab says where a disc
+  stands and offers what can still help, down to "this is the best we could do", with how audible the doubtful spots are likely to be
+- Knows when a database can't judge a disc (an entry for another pressing) and says
+  "Read cleanly" and "Read without errors" instead of crying wolf
+- A disc already in your library says so, by format, and can rip only what's missing
 
-Rips are read straight from the drive. Careful reading adds error checking, and the
-AccurateRip and CTDB checks say whether a track is known to be accurate.
+**Details and tags**
+- Looks discs up on MusicBrainz and reads CD-Text. Discogs (with a free token of your own) adds genre, label and catalog numbers, and gnudb can be turned
+  on with your own email address, which it requires and which is sent only to it
+- Search by name for a single, a promo, or a disc nothing matched
+- Covers from the Cover Art Archive, iTunes, Deezer, Discogs or a picture already in
+  the album folder, each size-limited per format
+- Writes tags, ReplayGain and Haiku file attributes, and checks every file after encoding
+- Records how each file was ripped in `Rip:` attributes, which Tracker and Find can use,
+  and adds the music indexes a drive is missing
+
+**Housekeeping**
+- A full log of every rip, optional cue sheets and the whole disc as one FLAC
+- One notification per finished rip, naming the drive and what verified, and a click on the folder
+  drawing opens the album
+- Keeps only what can't be fetched again, and cleans the rest up when it starts
 
 The Haiku file attributes it writes, and how it handles the `Audio:` / `Media:` twins, are
 documented in the shared [attribute reference](https://github.com/ojdorson/haiku-music-attributes).

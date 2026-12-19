@@ -1,5 +1,49 @@
 # Release notes
 
+## 1.0 beta 3
+
+The biggest release so far. CD Masher now rips with all your drives at once, tells you what it knows about every disc, and does the escalating for you when a track won't verify.
+
+### One strip per disc
+
+- **A strip under the tabs says what to do next.** Already in your library and verified; in your library but missing a format or some tracks; a disc that didn't verify last time and this drive hasn't tried; a drive that has done what it can; the best we could do. Each offers only what can still help. A new disc gets none.
+- **Library check.** A disc already ripped says so, by format, with what verified. It can rip just the missing tracks, or only the format that isn't there.
+- **A banner explains each automatic step** while it runs, and a notification at the end says which drive finished, how many tracks verified and what's left.
+
+### When a track won't verify
+
+- **Careful reading starts by itself** when a drive had trouble with a track that nothing vouches for.
+- **Try in this drive.** Put the disc in a drive that hasn't read it: a plain read first, then, if a database can judge the disc, Recover with the readings other drives saved. The strip offers the drives that haven't tried; **Stop and try another drive…** does the same from a drive that is struggling, and ejects the stalled disc.
+- **A drive that has done what it can says so**, and offers another drive, or Recover when it is your only one. **Rip only those tracks** handles a replacement or polished disc.
+- **Honest about what a database can say.** A disc whose only entry is another pressing doesn't make its other tracks suspect. New statuses: **Read cleanly**, **Read with trouble**, **Read without errors** (a careful read agreed), **Not in database**, and for tracks waiting their turn **Waiting: read**, **Waiting: careful read**, **Waiting: Recover**, **Waiting: encode**.
+- **Check by careful reading** for a disc no database knows. **Best we could do** says how audible the doubtful spots are likely to be.
+- **Verdict words:** Verified, Mismatch, Suspect, Not in database, Not checked (beta 2 wrote "No match" and "No results"; the saved queries find both).
+
+### Several drives
+
+- **One tab per drive**, with Alt+1 to Alt+9, a **Drives** menu, simultaneous rips and calibration on several drives at once.
+- **Rip monitor, desktop widgets and a Deskbar item** show every drive's progress, speed and state.
+- **After every rip** that wasn't stopped, a drawing of the album's folder lists the saved files; click it to open the folder. The dialog's OK takes you to that drive's tab.
+- **Recover this track** combines repeated reads from every drive, with CTDB parity repair for damage. **Drives agree** marks a track verified when three or more drives of different makes read it alike and no database knows it.
+- **Compact records** of tracks that didn't verify, a banner when the disc returns, a weekly re-check from the saved checksums, and a list under Library.
+
+### Finding the right release
+
+- **Search by name** (Source menu) finds a release for a disc nothing matched, or a single or promo. For short discs each row shows its release's own artist and track length, and only releases that fit the disc are listed, with a box for the rest.
+- **Covers** are offered square first, then largest. Discogs sets are split by disc.
+
+### Safer and tidier
+
+- **Settings and records are written whole** and moved into place, so a crash can't cost you them. Attributes are created one thread at a time.
+- **Working files** live in one hidden folder at the top of the music drive. A cleanup at launch keeps the cache small, with a retention for each kind of file (see the user guide).
+- **Tags and attributes** survive redoing a track: the old file's tags, cover and attributes are carried over.
+- Many fixes: tabs that kept a disc that was gone, banners that stuck or contradicted each other, a clean read being called doubtful because another pressing disagreed, a crash on the Left arrow in the track list after a reload, and more.
+
+### Also
+
+- **ReplayGain** tags in every format. **Glitch grading** of doubtful sectors. **Another release's copy** replaces a track that never verified. A drive that isn't in AccurateRip's list can find its own offset from a disc.
+- **CD-Text** is read on request, and sources are listed best first.
+
 ## 1.0 beta 2
 
 Since beta 1:
@@ -11,24 +55,6 @@ Since beta 1:
 - **Update check.** About once a day CD Masher asks GitHub for a newer release and shows a
   notification with a link to the download page. App > Check for updates asks right away,
   and Preferences > Lookup turns it off. Updates are never installed for you.
-- **Several drives.** One tab per drive, named for its album, Alt+1 to Alt+9, a Drives menu, simultaneous rips, and calibration that can run on several drives at once. Slow or failing drives no longer stall a rip.
-- **Choosing tracks.** Check boxes and a right-click menu, with Command, Control and Shift clicks.
-- **Recover this track.** Combines repeated reads from every drive you have until the audio matches AccurateRip or CTDB, with CTDB-style parity repair for damage.
-- **Drives agree.** Three or more drives of different makes reading identical audio mark a track verified when no database knows it.
-- **Tracks that didn't verify.** Compact records kept for each one, a banner when the disc returns, a weekly re-check from the saved checksums, and a list under Library. Disc layout (TOC) is saved as `Rip:TOC` and in the tags.
-- **Smarter mismatches.** A disc no database matches is noted quietly; a different pressing is redone automatically when well confirmed; AccurateRip's sector-450 checksums find a drive's offset (Preferences > Drive > Detect from a disc).
-- **Another release's copy.** Replace a track that never verified with the same recording from another verified release in your library.
-- **ReplayGain.** Track and album gain and peak tags in every format, plus R128 tags for Opus.
-- **Glitch grading.** The report says how audible the doubtful sectors are likely to be.
-- **Rip monitor.** One window, or a desktop widget, with a disc for every drive that fills as it rips, a mark for its state (done, problems, not responding, waiting, tray open, stopped, recovering), speeds, and totals. Column or Blocks layout, names on or off, a colour for each drive, and a tooltip with the time left.
-- **Format row.** The lossless and lossy formats and the lossy quality are back in the main window, in one row.
-- **Tabs share the strip.** Each tab gets what its label needs, longer labels are cut only when they must, discs of a set are told apart, and a tooltip names the drive.
-- **A drive that struggles.** Reading below 0.3x for 45 seconds shows a strip offering to eject the disc for another drive, with a notification when you're looking elsewhere.
-- **CD-Text on request.** Some drives spend 5 to 10 seconds over it, and drives on one controller wait for each other, so it is read only when chosen from the Source menu. Sources are listed best first.
-- **Statuses stay.** A redo of some tracks leaves the others' status alone, and the last rip's figures stay on the tab until the next rip finishes.
-- **CTDB in Recover.** Recover also compares readings with CTDB's checksum of the whole track.
-- **Fixes.** The track window now saves edits and steps correctly; a track CTDB verified is no longer redone because AccurateRip disagreed; "Drives agree" doesn't verify a track CTDB has other rips of; simultaneous rips to one folder no longer remove each other's working files; ghost tabs clear when the drive says the disc is gone.
-- **Clearer verdicts.** Every file records what AccurateRip and CTDB made of it: Verified, No match, Suspect, No results or Not checked. Files written earlier may say Mismatch.
 - **Before the first rip**, a missing set of indexes or attributes is offered to you, so a
   rip is never left unsearchable by accident.
 
