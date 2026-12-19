@@ -363,6 +363,7 @@ private:
 			double				fEncodeSpeed;
 			int32				fEncodeFormat;
 			float				fReadPart = 0;			// of the track being read
+			float				fAnimPart = 0;			// as the animation last saw it
 			int32				fReadingIndex = -1;
 			bool				fReadingDone = false;
 			double				fReadingNow;

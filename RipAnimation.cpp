@@ -176,10 +176,10 @@ RipAnimation::Start()
 
 
 void
-RipAnimation::SetReading(float read, float checked, bool checking, bool mayStall)
+RipAnimation::SetReading(float read, float checked, bool checking, bool mayStall, bool moving)
 {
 	// a track read again by another method must not run the rings backwards
-	if (read > fRead || checked > fChecked)
+	if (moving || read > fRead || checked > fChecked)
 		fAdvanced = system_time();
 	fRead = std::max(fRead, read);
 	fChecked = std::max(fChecked, checked);

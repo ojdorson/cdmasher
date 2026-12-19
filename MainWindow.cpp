@@ -6836,6 +6836,10 @@ DiscPanel::_AnimateRip(const BMessage* message)
 	const int32 reading = message->GetInt32("reading index", -1);
 	const bool allRead = message->GetBool("reading done", false);
 	bool checking = false;
+	// a track read again starts from the beginning without the totals growing
+	const float rawPart = message->GetFloat("read part", 0);
+	const bool moving = reading >= 0 && rawPart != fAnimPart;
+	fAnimPart = rawPart;
 	// tracks are read in order, so any before this one are finished with
 	for (int32 index : fRipped) {
 		if (allRead || (reading >= 0 && index < reading)) {
@@ -6864,7 +6868,7 @@ DiscPanel::_AnimateRip(const BMessage* message)
 	}
 	// checking the position takes a while without moving on
 	fAnimation->SetReading(read, checked, checking,
-		fStage != B_TRANSLATE_CONTEXT("Checking position", "Ripper"));
+		fStage != B_TRANSLATE_CONTEXT("Checking position", "Ripper"), moving);
 }
 
 

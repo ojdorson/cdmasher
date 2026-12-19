@@ -26,9 +26,10 @@ public:
 			void				Reset();
 			void				Start();
 			// shares of the chosen audio, 0 to 1; "checked" is careful reading's
-			// second pass. mayStall is false while no progress is expected.
+			// second pass. mayStall is false while no progress is expected; moving says the drive
+			// is still delivering even when a track read again adds nothing to the shares.
 			void				SetReading(float read, float checked, bool checking,
-									bool mayStall);
+									bool mayStall, bool moving = false);
 			// the reader has no track in hand: only encoding is left, or it's waiting
 			void				SetEncoding(float read, float checked);
 			void				Finish(const entry_ref& folder,
