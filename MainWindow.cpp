@@ -2280,10 +2280,13 @@ DiscPanel::MessageReceived(BMessage* message)
 			if (which == 1) {
 				fLibraryDecided = true;
 				PostMessage(kMsgRip);
-			} else if (which == 2)
-				_RipLibraryGaps();
-			else
-				_ShowRecordBanner();
+			} else {
+				fSessionDecided = false;
+				if (which == 2)
+					_RipLibraryGaps();
+				else
+					_ShowRecordBanner();
+			}
 			break;
 		}
 
@@ -5871,7 +5874,6 @@ DiscPanel::_StartRip()
 				return;
 			}
 		}
-		fSessionDecided = false;
 		clearRecords = true;
 		// the library may hold most of the disc already: say so, rather than doing it all again
 		const int32 gaps = _LibraryGaps();
@@ -5892,6 +5894,7 @@ DiscPanel::_StartRip()
 			return;
 		}
 		fLibraryDecided = false;
+		fSessionDecided = false;
 	}
 	// reads of a drive whose offset isn't set can't be lined up with the others'
 	if (job.recover && knownDrive && !fSettings.driveOffsets.HasInt32(ripDrive.Name())) {
