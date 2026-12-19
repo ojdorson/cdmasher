@@ -2303,7 +2303,9 @@ DiscPanel::MessageReceived(BMessage* message)
 		{
 			const int32 which = message->GetInt32("which", 0);
 			if (which == 1) {
+				// the library question would only repeat this one
 				fSessionDecided = true;
+				fLibraryDecided = true;
 				PostMessage(kMsgRip);
 			} else if (which == 2) {
 				// the tracks that didn't verify, read here too and combined with the others
