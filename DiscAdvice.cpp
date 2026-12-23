@@ -57,7 +57,11 @@ ChooseAdvice(const AdviceFacts& f)
 
 	// a disc that is going in
 	if (f.noted > 0) {
-		if (f.libraryChecked && f.inLibrary == 0)
+		// notes are only a memory of an earlier try: say nothing until the output folders have
+		// been looked at, so notes whose files are gone can't pass as the state of your library
+		if (!f.libraryChecked)
+			return Advice();
+		if (f.inLibrary == 0)
 			return Make(ADVICE_NOTES_FILES_GONE, { ACTION_RIP_WHOLE });
 		if (!f.thisDriveTried)
 			return Make(ADVICE_NOTES_NEW_DRIVE, { ACTION_TRY_HERE }, true);

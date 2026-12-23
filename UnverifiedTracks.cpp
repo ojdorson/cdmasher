@@ -33,7 +33,6 @@
 
 static const time_t kDay = 24 * 60 * 60;
 static const time_t kCheckEvery = 7 * kDay;
-static const time_t kKeepFor = 365 * kDay;
 static const int64 kMostBytes = 200LL * 1024 * 1024;
 
 
@@ -102,14 +101,13 @@ RecordsToConsiderRemoving()
 {
 	std::vector<TrackRecord> all = AllRecords();	// newest first
 	std::vector<TrackRecord> old;
-	const time_t now = time(NULL);
 	int64 total = 0;
 	for (const TrackRecord& record : all)
 		total += RecordBytes(record);
-	// from the oldest: the ones a year old, then more while the whole is too big
+	// only size triggers this, never age: from the oldest, while the whole is too big
 	for (size_t i = all.size(); i > 0; i--) {
 		const TrackRecord& record = all[i - 1];
-		if (now - record.updated > kKeepFor || total > kMostBytes) {
+		if (total > kMostBytes) {
 			old.push_back(record);
 			total -= RecordBytes(record);
 		}
@@ -361,9 +359,10 @@ UnverifiedWindow::MessageReceived(BMessage* message)
 			if (chosen.empty())
 				break;
 			BString text;
-			text.SetToFormat(B_TRANSLATE("Forget %d track(s)? What was learned about them "
-				"from your drives is deleted. The ripped files are not touched."),
-				(int)chosen.size());
+			text.SetToFormat(chosen.size() == 1 ? B_TRANSLATE("Forget %d track? What was learned "
+				"about it from your drives is deleted. The ripped files are not touched.")
+				: B_TRANSLATE("Forget %d tracks? What was learned about them from your drives "
+				"is deleted. The ripped files are not touched."), (int)chosen.size());
 			BAlert* alert = new BAlert("forget", text, B_TRANSLATE("Cancel"),
 				B_TRANSLATE("Forget"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 			alert->SetShortcut(0, B_ESCAPE);

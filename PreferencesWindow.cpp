@@ -745,6 +745,9 @@ PreferencesWindow::MessageReceived(BMessage* message)
 			if (message->FindInt32("tab", &tab) == B_OK && fTabs != NULL
 					&& tab >= 0 && tab < fTabs->CountTabs())
 				fTabs->Select(tab);
+			BString device;
+			if (message->FindString("device", &device) == B_OK && fDrivePage != NULL)
+				fDrivePage->SelectDevice(device);
 			Activate();
 			break;
 		}

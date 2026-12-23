@@ -387,6 +387,14 @@ DrivePage::_ShowDrives(std::vector<DriveInfo>* drives)
 	delete drives;
 	if (fDrive >= (int32)fDrives.size())
 		fDrive = 0;
+	// the drive asked for by whoever opened the page
+	if (!fWantedDevice.IsEmpty()) {
+		for (size_t i = 0; i < fDrives.size(); i++) {
+			if (fDrives[i].device == fWantedDevice)
+				fDrive = i;
+		}
+		fWantedDevice = "";
+	}
 	for (size_t i = 0; i < fDrives.size(); i++) {
 		BMessage* message = new BMessage(kMsgDriveChosen);
 		message->AddInt32("index", i);
@@ -396,6 +404,16 @@ DrivePage::_ShowDrives(std::vector<DriveInfo>* drives)
 	}
 	menu->SetTargetForItems(this);
 	_ShowDrive();
+}
+
+
+void
+DrivePage::SelectDevice(const BString& device)
+{
+	fWantedDevice = device;
+	// already listed: list them again with that one chosen
+	if (!fDrives.empty())
+		_ShowDrives(new std::vector<DriveInfo>(fDrives));
 }
 
 

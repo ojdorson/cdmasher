@@ -1,10 +1,12 @@
 # CD Masher
 
-A CD ripper and encoder for Haiku. Every track is checked against AccurateRip and the CUETools Database, and when one won't verify, CD Masher keeps working at it: another read, another drive, the readings of every drive combined. In beta, for 64-bit x86.
+A CD ripper and encoder for Haiku. Every track is checked against AccurateRip and the CUETools Database, and when one won't verify, CD Masher keeps working at it: another read, another drive, the readings of every drive combined. For 64-bit x86.
 
 ![CD Masher's main window](docs/screenshots/main-window.png)
 
-**New in beta 3:** rip with all your drives at once; a strip on each tab that says what's known about the disc and what can still help; automatic careful reads and recovery; a check of your library before you rip a disc twice; search MusicBrainz by name for singles and promos. See the [release notes](docs/release-notes.md).
+**Got more than one optical drive?** CD Masher rips from all of them at once: a tab per drive, a monitor that shows every drive at a glance, one notification per finished disc, and help when Haiku fails to mount a disc. It has ripped seven discs in seven drives at the same moment. See [Several drives at once](docs/user-guide.md#several-drives-at-once).
+
+**New in 1.0:** CD Masher remembers each disc, so your matches, edits and covers come back when it goes in again; search by name or paste a MusicBrainz or Discogs release ID; discs Haiku fails to mount are nudged until they do, so a stack of discs in several drives all get ripped; accurate live read speeds; and settings and records that survive a crash or a power cut. See the [release notes](docs/release-notes.md) for 1.0 and the betas before it.
 
 ## Install
 
@@ -41,7 +43,8 @@ See the [user guide](docs/user-guide.md) and the
 **Details and tags**
 - Looks discs up on MusicBrainz and reads CD-Text. Discogs (with a free token of your own) adds genre, label and catalog numbers, and gnudb can be turned
   on with your own email address, which it requires and which is sent only to it
-- Search by name for a single, a promo, or a disc nothing matched
+- Remembers the release, edits and cover you chose for each disc, and applies them the next time it goes in, even offline
+- Search by name, or by pasting a MusicBrainz or Discogs release ID or address, for a single, a promo, or a disc nothing matched
 - Covers from the Cover Art Archive, iTunes, Deezer, Discogs or a picture already in
   the album folder, each size-limited per format
 - Writes tags, ReplayGain and Haiku file attributes, and checks every file after encoding
@@ -59,9 +62,17 @@ documented in the shared [attribute reference](https://github.com/ojdorson/haiku
 
 ## Screenshots
 
-Several drives ripping at once, in the Rip monitor:
+Seven drives ripping at once, one tab each:
+
+![Seven drives ripping at once](docs/screenshots/rip-progress.png)
+
+The Rip monitor shows every drive at a glance:
 
 ![The Rip monitor](docs/screenshots/rip-monitor-column.png)
+
+The Drives menu lists every drive and opens and closes all the trays:
+
+![The Drives menu](docs/screenshots/drives-menu.png)
 
 Each format has its own folder:
 

@@ -3,7 +3,7 @@
 
 
 // keep in step with CDMasher.rdef and packaging/PackageInfo
-#define CDMASHER_VERSION "1.0-beta3"
+#define CDMASHER_VERSION "1.0"
 
 // how requests name the app
 #define CDMASHER_AGENT "CDMasher/" CDMASHER_VERSION

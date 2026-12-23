@@ -45,9 +45,19 @@ Settings::Load()
 	BPath path;
 	if (SettingsPath(path) != B_OK)
 		return;
-	BFile file(path.Path(), B_READ_ONLY);
+	// the file, or failing that the copy kept before its last replacement: a crash
+	// can leave the newest file empty or unreadable
 	BMessage message;
-	if (file.InitCheck() != B_OK || message.Unflatten(&file) != B_OK)
+	bool loaded = false;
+	for (int attempt = 0; attempt < 2 && !loaded; attempt++) {
+		BString name(path.Path());
+		if (attempt == 1)
+			name << ".bak";
+		BFile file(name.String(), B_READ_ONLY);
+		message.MakeEmpty();
+		loaded = file.InitCheck() == B_OK && message.Unflatten(&file) == B_OK;
+	}
+	if (!loaded)
 		return;
 
 	for (int i = 0; i < FORMAT_COUNT; i++) {
@@ -297,9 +307,21 @@ Settings::Save() const
 	BFile file(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() != B_OK)
 		return;
-	const status_t status = message.Flatten(&file);
+	status_t status = message.Flatten(&file);
+	// on disk before it replaces the old file, or a crash can leave the new name on empty data
+	if (status == B_OK)
+		status = file.Sync();
 	file.Unset();
-	if (status != B_OK || BEntry(temporary.String()).Rename(path.Path(), true) != B_OK)
+	if (status == B_OK) {
+		// the last good file stays as the fallback Load() uses
+		BString backup(path.Path());
+		backup << ".bak";
+		BEntry current(path.Path());
+		if (current.Exists())
+			current.Rename(backup.String(), true);
+		status = BEntry(temporary.String()).Rename(path.Path(), true);
+	}
+	if (status != B_OK)
 		BEntry(temporary.String()).Remove();
 }
 

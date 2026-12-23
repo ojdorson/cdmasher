@@ -15,6 +15,10 @@ enum LookupSource {
 	SOURCE_COUNT
 };
 
+// Not a lookup, so outside SOURCE_COUNT (preferences and scripting list only lookups): the
+// person's own edits, kept from an earlier rip of the disc.
+const int32 SOURCE_SAVED = SOURCE_COUNT;
+
 
 const char* SourceName(int32 source);
 

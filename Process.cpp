@@ -16,6 +16,17 @@
 extern char** environ;
 
 
+void
+SyncFile(const char* path)
+{
+	const int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	fsync(fd);
+	close(fd);
+}
+
+
 static BLocker sLaunchLock("tool launch");
 
 

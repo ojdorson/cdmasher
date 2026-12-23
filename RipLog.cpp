@@ -279,7 +279,9 @@ Summary(const RipJob& job, const std::vector<TrackLog>& tracks, bool problems)
 		text << line;
 	}
 	if (job.careful) {
-		line.SetToFormat("  Careful reading: %d track(s) could not be confirmed by a second read\n",
+		line.SetToFormat(uncertain == 1
+			? "  Careful reading: %d track could not be confirmed by a second read\n"
+			: "  Careful reading: %d tracks could not be confirmed by a second read\n",
 			(int)uncertain);
 		text << line;
 	} else

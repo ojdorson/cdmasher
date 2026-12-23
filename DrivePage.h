@@ -50,6 +50,8 @@ public:
 			// pressed, another drive is chosen, or the window is left or closed
 			void				Commit();
 			void				SetCareful(bool careful);
+			// shows this drive (its raw device path), now or once the drives are listed
+			void				SelectDevice(const BString& device);
 
 private:
 			void				_FillDrives();
@@ -75,6 +77,7 @@ private:
 			void				_StoreWarmUp(const BString& name, bool warmUp);
 
 			BMessenger			fOwner;
+			BString				fWantedDevice;
 			BMessage			fOffsets;
 			BMessage			fNames;
 			BMessage			fSources;

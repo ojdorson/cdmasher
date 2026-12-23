@@ -1,5 +1,65 @@
 # Release notes
 
+## 1.0
+
+CD Masher 1.0 is the first full release. It rips the discs you have with every drive you have, checks every track against two databases, and when a track won't verify it keeps working at it until you have the best rip your drives can make. Then it remembers what you decided about each disc, so the next time is easier.
+
+### Why you'll want it
+
+- **Rip a whole stack of discs at once.** One tab per drive, every drive reading at the same time. It was tested with seven drives, all ripping together, with no failed tracks.
+- **Every track is checked.** AccurateRip and the CUETools Database vouch for each track, and a damaged one is repaired from CTDB's recovery data when possible.
+- **A track that won't verify gets worked on.** A plain read, then an automatic careful read, then another drive, then Recover, which combines the readings of every drive. It stops with an honest "this is the best we could do" and tells you how audible the doubtful spots are likely to be.
+- **It never makes you rip the same disc twice by mistake.** A disc already in your library says so, by format, and can rip only what is missing.
+- **It remembers every disc.** The match you picked, your own edits and your cover choice come back the moment the disc goes in, even offline.
+- **FLAC, Apple Lossless and a lossy format from one read.** MP3, AAC, Ogg Vorbis or Opus, each with its own folder, with tags, covers, ReplayGain and Haiku file attributes written for you.
+- **Built for Haiku.** Native, scriptable with `hey`, with a Rip monitor, desktop widgets, a Deskbar item and a user guide inside the app.
+
+### New since beta 3
+
+**Remembers each disc**
+- **Your choices come back.** When you rip a disc, CD Masher saves the release you picked (or your own edits to it) and the cover you chose. The next time the disc goes in, they are applied at once, without waiting for the lookups.
+- **The Source menu says so**: **Your edits (from previous rip)** appears as its own source. A match you picked without editing shows its plain source.
+- **New matches are pointed out, never switched to.** If a lookup now offers releases that weren't there when you saved, the match arrows say "N new matches since you saved this", and the new ones are marked.
+- **Disc > Forget saved details for this disc** starts over, and **Look up Album again** (Alt+R) looks again without them for once.
+
+**Finding the right release**
+- **Search by name or ID.** **Source > Search by name…** now opens a window where you can type an artist and album, or paste a MusicBrainz or Discogs release ID or web address, and choose the release the disc belongs to. Discogs is searched too once your token is set (Preferences > Lookup).
+
+**Mounting a disc is dependable**
+- **Haiku sometimes never notices a disc.** With several drives, Haiku's disk system can miss a disc's arrival, and the disc then sits in its drive unmounted. CD Masher now notices, retries, and when that isn't enough moves the tray out and back in (up to three times, resting longer each time) until Haiku sees it. It only does this for audio discs, only in a drive that can close its own tray, and never in a drive that is in use. The Mount and Load buttons do the same.
+- **Seven discs inserted at once all mounted**, on a machine where Haiku had mounted three of them.
+- **Open and close trays from the Drives menu.** One drive: **Open tray** and **Close tray**. Several: **Open all trays** and **Close all trays**.
+
+**Made for one drive or many**
+- **The Drives menu fits your machine.** It is **Drive** with one drive and **Drives** with several, and every wording follows: one drive, two drives; one track, two tracks; "1 file already exists".
+- **The Rip monitor** shows its "All drives" totals only when there is more than one drive.
+- **Drive preferences…** in the Drives menu opens the drive you are looking at.
+
+**Honest and accurate**
+- **No more stale banners.** A disc whose saved notes no longer have files behind them says so, with a button to rip the whole disc. Nothing says "verified" for files that aren't there.
+- **Live read speed is accurate** while a careful read is running. Before, it jumped between 0× and 5×.
+- **"Skip them" with every file already there** now says "Nothing to rip: every file already exists" instead of running an empty rip. A partial skip still rips only the missing files.
+- **Ripping a whole disc again** asks once about earlier tries and your library, and doesn't ask again once you've answered.
+- **The rip animation keeps moving** while a track is read again.
+- **Quitting during a rip** asks, and the safe answer, **Keep ripping**, is the default. **Look up Album again** and **Open tray** are greyed while a rip runs.
+
+**Safe against crashes and power cuts**
+- **Settings, records and saved discs are flushed to disk** before they replace the old file, and the last good copy is kept as a fallback.
+- **A finished file is synced to the disk**, and an empty or far-too-short file left by a power cut counts as missing, not done.
+- **Disc reads use a protected memory area** that avoids two kernel panics seen with several drives reading at once.
+- **About says 1.0.** It said "1.0-beta" before.
+
+### Everything that came earlier
+
+1.0 includes everything from the betas below: the setup assistant, the update check, the strip on each tab, the library check, careful reading and Recover, simultaneous rips, search by name, CTDB repair, and more.
+
+### Known limitations
+
+- Verification only works for discs AccurateRip and CTDB know. Both leave out a little audio at the very start of the first track and the very end of the last, so a match vouches for everything else. CTDB repair needs every track ripped in one go and doesn't handle a rip made with the wrong drive offset.
+- Careful reading can't catch a drive that returns the same wrong audio every time. It is much slower than ordinary reading.
+- Haiku's AHCI driver allows one command at a time on a controller, so rips that share a controller with your output disk take turns.
+- 64-bit x86 only.
+
 ## 1.0 beta 3
 
 The biggest release so far. CD Masher now rips with all your drives at once, tells you what it knows about every disc, and does the escalating for you when a track won't verify.

@@ -2,6 +2,7 @@
 #define DRIVE_INFO_H
 
 
+#include <OS.h>
 #include <String.h>
 
 #include <vector>
@@ -46,6 +47,15 @@ bool DriveClaimed(const BString& device);
 // Pulls the tray in, for drives that can: B_NOT_SUPPORTED means the drive refuses (a laptop
 // drive, whose tray is pushed shut by hand).
 status_t LoadTray(const char* path);
+
+// Whether the disc in the drive has a first track that is audio (READ TOC); false for a data
+// or blank disc, or none.
+bool DiscIsAudio(const char* path);
+
+// Opens the tray, waits for it, and pulls it back in with the disc, waiting until the drive
+// is ready again. Only for a drive that is known to close its own tray. Haiku then sees the
+// disc arrive as it would for a hand on the tray.
+status_t CycleTray(const char* path, bigtime_t restWithTrayOut = 1500000);
 // Pushes the tray out, disc or no disc.
 status_t OpenTray(const char* path);
 

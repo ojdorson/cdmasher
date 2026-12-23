@@ -23,6 +23,7 @@ struct NameHit {
 	bigtime_t	length = 0;			// of the track in that release, when the search says
 	bool		fits = false;		// about as long as the disc
 	bool		sameCount = false;	// as many tracks as the disc
+	bool		discogs = false;	// from Discogs; releaseID is then "discogs:" and its number
 };
 
 // Searches by artist and album or track title. For a disc of a few tracks it searches
@@ -36,6 +37,15 @@ status_t SearchByName(const BString& artist, const BString& title, int32 trackCo
 // many tracks. Needs the token; B_NOT_ALLOWED without it. Details only, no disc ID.
 status_t LookUpDiscogs(const BString& artist, const BString& title, const BString& barcode,
 	int32 trackCount, const std::vector<bigtime_t>& lengths, std::vector<Album>& matches);
+
+// Searches Discogs by artist and album or track title. Details only: it doesn't say how long
+// the tracks are. B_NOT_ALLOWED without the token, B_ENTRY_NOT_FOUND if nothing.
+status_t SearchDiscogsByName(const BString& artist, const BString& title,
+	std::vector<NameHit>& hits);
+
+// One Discogs release, as chosen by hand, made into an album for a disc of this many tracks.
+status_t LookUpDiscogsByID(const BString& id, int32 trackCount,
+	const std::vector<bigtime_t>& lengths, Album& album);
 
 // Fills in composers and ISRCs for one disc of a release.
 // Puts the releases in the order to offer them, for this disc's barcode (if it has one) and the

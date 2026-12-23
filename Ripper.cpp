@@ -1370,6 +1370,8 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 			}
 			CarryOverAttributes(path, partial);
 		}
+		// its contents on disk before it has the name that says it is finished
+		SyncFile(partial.String());
 		status = BEntry(partial.String()).Rename(path.String(), true);
 	}
 
@@ -1767,8 +1769,10 @@ FinishImage(RipState& state, const Output& output, const BString& path, ImageBui
 		BEntry(partial.String()).Remove();
 		return;
 	}
-	if (status == B_OK)
+	if (status == B_OK) {
+		SyncFile(partial.String());
 		status = BEntry(partial.String()).Rename(path.String(), true);
+	}
 	if (status != B_OK) {
 		BEntry(partial.String()).Remove();
 		errors.Trim();
@@ -2389,18 +2393,23 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 			BEntry(track.path.String()).GetSize(&trackSize);
 		bigtime_t liveStart = readStart, spanStart = readStart;
 		float livePart = 0, spanPart = 0;
+		// how much of the track one unit of progress is: careful reading spreads the track
+		// over its stages, so the rate has to be scaled back to the audio actually read
+		float readShare = 1;
+		// careful reading delivers sectors in bursts: a longer window shows the real pace
+		const bigtime_t liveSpan = job.careful ? 4 * kLiveSpan : kLiveSpan;
 		BString reading(B_TRANSLATE("Reading"));
 		bool changed = false;
 		auto progress = [&](float part) {
 			bigtime_t now = system_time();
-			if (now - liveStart >= kLiveSpan) {
-				state.ReadRate((double)(part - livePart) * trackSize * 1000000
+			if (now - liveStart >= liveSpan) {
+				state.ReadRate((double)(part - livePart) / readShare * trackSize * 1000000
 					/ (now - liveStart), false);
 				liveStart = now;
 				livePart = part;
 			}
 			if (now - spanStart >= kSpeedSpan) {
-				state.ReadRate((double)(part - spanPart) * trackSize * 1000000
+				state.ReadRate((double)(part - spanPart) / readShare * trackSize * 1000000
 					/ (now - spanStart), true);
 				spanStart = now;
 				spanPart = part;
@@ -2676,8 +2685,10 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 				}
 				if (recovered.misaligned > 0) {
 					BString lost;
-					lost.SetToFormat(B_TRANSLATE(" %d other drive(s) didn't line up with this "
-						"one (check the offsets) and were left out."), (int)recovered.misaligned);
+					lost.SetToFormat(recovered.misaligned == 1 ? B_TRANSLATE(" %d other drive "
+						"didn't line up with this one (check the offsets) and was left out.")
+						: B_TRANSLATE(" %d other drives didn't line up with this one (check the "
+						"offsets) and were left out."), (int)recovered.misaligned);
 					shortNote << lost;
 				}
 				if (recovered.drives > 1) {
@@ -2715,6 +2726,15 @@ RunRipJob(const RipJob& job, const BMessenger& target, const std::atomic<bool>& 
 					if (reading != labels[stage]) {
 						reading = labels[stage];
 						changed = true;
+					}
+					// the first stage covers kParanoiaShare of the progress, comparing the rest
+					const float share = stage == CAREFUL_READING || stage == CAREFUL_DIFFICULT
+						? kParanoiaShare : 1 - kParanoiaShare;
+					if (share != readShare) {
+						// restart the measuring windows rather than mix two scales
+						readShare = share;
+						liveStart = spanStart = system_time();
+						livePart = spanPart = part;
 					}
 					progress(part);
 				}, take, result, job.readSpeed);

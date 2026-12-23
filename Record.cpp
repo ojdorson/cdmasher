@@ -1,4 +1,5 @@
 #include "Record.h"
+#include "Process.h"
 
 #include <Directory.h>
 #include <Entry.h>
@@ -108,6 +109,8 @@ SaveRecord(const TrackRecord& record)
 	// after everything else, so records written before it was kept still load
 	putText(record.audibility);
 	file.Unset();
+	if (ok)
+		SyncFile(temporary.String());
 	if (!ok || BEntry(temporary.String()).Rename(path.String(), true) != B_OK) {
 		BEntry(temporary.String()).Remove();
 		return false;

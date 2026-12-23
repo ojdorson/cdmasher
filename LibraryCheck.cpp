@@ -72,6 +72,17 @@ CheckLibrary(const BString& discID, const std::vector<BString>& albumFolders)
 		node.ReadAttr("Audio:Track", B_INT32_TYPE, 0, &number, sizeof(number));
 		if (number <= 0)
 			return;
+		// a power cut can leave a file under its finished name with little or none of its
+		// contents (names and attributes are journaled, data is not): an empty file, or one
+		// far too small for its length, is missing, not done
+		off_t size = 0;
+		int64 length = 0;
+		if (node.GetSize(&size) != B_OK || size <= 0)
+			return;
+		if (node.ReadAttr("Media:Length", B_INT64_TYPE, 0, &length, sizeof(length))
+				== (ssize_t)sizeof(length) && length > 0
+				&& size < (off_t)(length / 1000000) * 1000)
+			return;
 		const BString extension = FormatOf(BString(path.Leaf()));
 		const bool vouched = TextOf(node, "Rip:AccurateRip") == "Verified"
 			|| TextOf(node, "Rip:CTDB") == "Verified" || TextOf(node, "Rip:Check") == "Drives agree"

@@ -1,5 +1,7 @@
 #include "Reader.h"
 
+#include <OS.h>
+
 #include <File.h>
 #include <device/scsi.h>
 
@@ -21,9 +23,56 @@ static const int32 kGiveUpAfter = 60;		// frames in a row
 static const bigtime_t kPause = 1000000;
 
 
+// The drive reads into memory the kernel wires for the transfer and unwires afterwards. The
+// heap's memory has twice failed that unwiring (a kernel panic in unlock_memory_etc) when
+// several drives were ripping, so each reading thread keeps its own area, wired for good, to
+// read into, and the frames are copied from it.
+namespace {
+
+struct ReadArea {
+	area_id	area = -1;
+	uint8*	base = NULL;
+	size_t	size = 0;
+
+	~ReadArea()
+	{
+		if (area >= 0)
+			delete_area(area);
+	}
+
+	uint8* Get(size_t needed)
+	{
+		if (needed <= size)
+			return base;
+		if (area >= 0)
+			delete_area(area);
+		area = -1;
+		base = NULL;
+		size = 0;
+		const size_t rounded = (needed + B_PAGE_SIZE - 1) / B_PAGE_SIZE * B_PAGE_SIZE;
+		void* address = NULL;
+		area = create_area("cd read buffer", &address, B_ANY_ADDRESS, rounded, B_FULL_LOCK,
+			B_READ_AREA | B_WRITE_AREA);
+		if (area < 0) {
+			area = -1;
+			return NULL;
+		}
+		base = static_cast<uint8*>(address);
+		size = rounded;
+		return base;
+	}
+};
+
+}	// namespace
+
+
 bool
 ReadFrames(int device, int32 frame, int32 count, uint8* buffer)
 {
+	static thread_local ReadArea readArea;
+	uint8* target = readArea.Get((size_t)count * kCDFrameSize);
+	if (target == NULL)
+		target = buffer;
 	scsi_read_cd request;
 	memset(&request, 0, sizeof(request));
 	request.start_m = frame / (75 * 60);
@@ -33,9 +82,13 @@ ReadFrames(int device, int32 frame, int32 count, uint8* buffer)
 	request.length_s = (count / 75) % 60;
 	request.length_f = count % 75;
 	request.buffer_length = count * kCDFrameSize;
-	request.buffer = reinterpret_cast<char*>(buffer);
+	request.buffer = reinterpret_cast<char*>(target);
 	request.play = false;
-	return ioctl(device, B_SCSI_READ_CD, &request, sizeof(request)) == 0;
+	if (ioctl(device, B_SCSI_READ_CD, &request, sizeof(request)) != 0)
+		return false;
+	if (target != buffer)
+		memcpy(buffer, target, (size_t)count * kCDFrameSize);
+	return true;
 }
 
 

@@ -17,6 +17,7 @@
 #include "DriveInfo.h"
 #include "DiscAdvice.h"
 #include "Record.h"
+#include "SavedDisc.h"
 #include "Settings.h"
 #include "Sources.h"
 
@@ -156,6 +157,10 @@ private:
 			bool				_AffectsChosenDrive(BMessage* message, int32 opcode);
 			void				_ClearDisc(const char* status);
 			void				_ShowMatch(int32 index);
+			void				_UpdateMatchLabel();
+			void				_ApplySaved();
+			void				_SaveDecisions();
+			void				_FindNewMatches(int32 source);
 			void				_SwitchMatch(int32 step);
 			bool				_ReadFields();
 			void				_ApplyArtistChange();
@@ -262,7 +267,12 @@ private:
 			BVolumeRoster		fVolumes;		// watches only while it exists
 			Disc				fDisc;
 			// every source's matches; fMatches are the shown source's
-			std::vector<Album>	fSources[SOURCE_COUNT];
+			std::vector<Album>	fSources[SOURCE_COUNT + 1];	// the last is SOURCE_SAVED
+			SavedDisc			fSaved;			// what the person decided when they last ripped this disc
+			bool				fSkipSaved = false;	// "Look up Album again" ignores it once
+			BString				fSavedCover;	// its cover, until that one can be chosen
+			int32				fNewBySource[SOURCE_COUNT] = {};	// matches not on offer when it was saved
+			int32				fNewMatches = 0;
 			int32				fSource = SOURCE_DISC;
 			bool				fSourcePicked = false;	// by hand, for this disc
 			std::vector<Album>	fMatches;

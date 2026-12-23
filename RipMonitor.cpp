@@ -847,7 +847,8 @@ public:
 			fRows = mine;
 		}
 		// the widget is as tall as its rows
-		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout, fNames, fDevice.IsEmpty());
+		BSize size = MonitorSize(fRows.size(), (MonitorLayout)fLayout, fNames,
+		fDevice.IsEmpty() && fRows.size() > 1);
 		if (fabsf(size.height - (Bounds().Height() + 1)) > 1) {
 			ResizeTo(size.width - 1, size.height - 1);
 			if (fWindowed && fDevice.IsEmpty() && Window() != NULL)
@@ -918,7 +919,8 @@ public:
 				look.border = make_color(0, 0, 0, 200);
 			}
 		}
-		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout, fNames, fDevice.IsEmpty());
+		DrawMonitorRows(this, fRows, look, (MonitorLayout)fLayout, fNames,
+		fDevice.IsEmpty() && fRows.size() > 1);
 	}
 
 	virtual bool GetToolTipAt(BPoint where, BToolTip** tip)

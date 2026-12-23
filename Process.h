@@ -16,4 +16,9 @@ status_t RunProcess(const std::vector<BString>& arguments,
 	const std::atomic<bool>* cancel);
 
 
+// Writes a finished file's data to the disk. BFS journals names and attributes but not file
+// contents, so without this a power cut can leave a renamed file with nothing in it.
+void SyncFile(const char* path);
+
+
 #endif

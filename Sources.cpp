@@ -53,6 +53,8 @@ SourceName(int32 source)
 			return "CD-Text";
 		case SOURCE_DISCOGS:
 			return "Discogs";
+		case SOURCE_SAVED:
+			return B_TRANSLATE("Your edits (from previous rip)");
 		default:
 			// what Haiku got from CD-Text, gnudb or an earlier lookup
 			return B_TRANSLATE("Haiku (CD-Text or gnudb)");

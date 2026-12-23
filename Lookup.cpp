@@ -938,6 +938,9 @@ ParseDiscogsRelease(const BMessage& release, int32 trackCount,
 		if (track.artist.IsEmpty())
 			track.artist = album.artist;
 		track.length = DiscogsDuration(entry);
+		// many Discogs listings give no times: the disc itself knows how long its tracks are
+		if (track.length <= 0 && lengths.size() == entries.size())
+			track.length = lengths[track.number - 1];
 		album.tracks.push_back(track);
 	}
 	return !album.title.IsEmpty();
@@ -1074,6 +1077,80 @@ LookUpDiscogs(const BString& artist, const BString& title, const BString& barcod
 			break;
 	}
 	return matches.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+status_t
+SearchDiscogsByName(const BString& artist, const BString& title, std::vector<NameHit>& hits)
+{
+	hits.clear();
+	if (!DiscogsReady())
+		return B_NOT_ALLOWED;
+	bool reached = false;
+	auto search = [&](const BString& query) {
+		BString url("https://api.discogs.com/database/search?type=release&format=CD&per_page=15");
+		url << query;
+		BString body;
+		BMessage reply;
+		if (Fetch(url, NULL, body) != B_OK || BPrivate::BJson::Parse(body, reply) != B_OK)
+			return;
+		reached = true;
+		for (const BMessage& result : Array(reply, "results")) {
+			const BString id = Number(result, "id");
+			if (id.IsEmpty())
+				continue;
+			NameHit hit;
+			hit.discogs = true;
+			hit.releaseID = BString("discogs:") << id;
+			// Discogs gives one line, "Artist - Album"
+			BString line = String(result, "title");
+			const int32 dash = line.FindFirst(" - ");
+			if (dash >= 0) {
+				line.CopyInto(hit.artist, 0, dash);
+				line.CopyInto(hit.title, dash + 3, line.Length() - dash - 3);
+			} else
+				hit.title = line;
+			hit.date = Number(result, "year");
+			hit.country = String(result, "country");
+			hits.push_back(hit);
+		}
+	};
+	if (!title.IsEmpty() && !artist.IsEmpty()) {
+		search(BString("&artist=") << Encoded(artist) << "&release_title=" << Encoded(title));
+		if (hits.empty() && artist.IFindFirst("The ") == 0) {
+			BString plain(artist);
+			plain.Remove(0, 4);
+			search(BString("&artist=") << Encoded(plain) << "&release_title=" << Encoded(title));
+		}
+	}
+	if (hits.empty())
+		search(BString("&q=") << Encoded(BString(artist) << " " << title));
+	if (hits.empty()) {
+		const BString simple = SimpleTitle(title);
+		if (!simple.IsEmpty() && simple != title)
+			search(BString("&q=") << Encoded(BString(artist) << " " << simple));
+	}
+	if (!reached)
+		return B_IO_ERROR;
+	return hits.empty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+
+
+status_t
+LookUpDiscogsByID(const BString& id, int32 trackCount, const std::vector<bigtime_t>& lengths,
+	Album& album)
+{
+	if (!DiscogsReady())
+		return B_NOT_ALLOWED;
+	BString url("https://api.discogs.com/releases/");
+	url << id;
+	BString body;
+	BMessage release;
+	if (Fetch(url, NULL, body) != B_OK)
+		return B_IO_ERROR;
+	if (BPrivate::BJson::Parse(body, release) != B_OK || Raw(release, "title").IsEmpty())
+		return B_ENTRY_NOT_FOUND;
+	return ParseDiscogsRelease(release, trackCount, lengths, album) ? B_OK : B_BAD_VALUE;
 }
 
 

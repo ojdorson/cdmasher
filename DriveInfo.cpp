@@ -1,5 +1,7 @@
 #include "DriveInfo.h"
 
+#include <OS.h>
+
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -129,6 +131,55 @@ DriveTray(const char* path)
 	}
 	close(device);
 	return condition;
+}
+
+
+bool
+DiscIsAudio(const char* path)
+{
+	int device = open(path, O_RDONLY | O_CLOEXEC);
+	if (device < 0)
+		return false;
+	uint8 data[16] = {};
+	uint8 sense[32] = {};
+	raw_device_command command;
+	memset(&command, 0, sizeof(command));
+	command.command[0] = 0x43;			// READ TOC, the table of contents format
+	command.command[6] = 1;				// from track 1
+	command.command[8] = sizeof(data);
+	command.command_length = 10;
+	command.data = data;
+	command.data_length = sizeof(data);
+	command.flags = B_RAW_DEVICE_DATA_IN | B_RAW_DEVICE_REPORT_RESIDUAL;
+	command.sense_data = sense;
+	command.sense_data_length = sizeof(sense);
+	command.timeout = 15000000;
+	bool audio = ioctl(device, B_RAW_DEVICE_COMMAND, &command, sizeof(command)) == 0
+		&& command.scsi_status == 0 && data[1] >= 10 && data[2] >= 1
+		&& (data[5] & 0x04) == 0;		// the data bit of the first track's control field
+	close(device);
+	return audio;
+}
+
+
+status_t
+CycleTray(const char* path, bigtime_t restWithTrayOut)
+{
+	status_t status = OpenTray(path);
+	if (status != B_OK)
+		return status;
+	for (int tries = 0; tries < 20 && DriveTray(path) != TRAY_OPENED; tries++)
+		snooze(500000);
+	snooze(restWithTrayOut);
+	status = LoadTray(path);
+	if (status != B_OK)
+		return status;
+	for (int tries = 0; tries < 30; tries++) {
+		snooze(1500000);
+		if (DriveHasMedia(path))
+			return B_OK;
+	}
+	return B_TIMED_OUT;
 }
 
 
