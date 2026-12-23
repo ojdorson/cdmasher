@@ -1956,6 +1956,8 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgSearchByName:
 		{
+			// the menu marked this item as if it were a source: mark the real one again
+			_UpdateSources();
 			if (fRipThread >= 0 || fAlbum.tracks.empty())
 				break;
 			// the names to start from are only the ones the person typed
