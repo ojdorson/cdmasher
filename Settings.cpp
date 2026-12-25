@@ -110,7 +110,6 @@ Settings::_LoadFile()
 	useITunes = message.GetBool("use itunes", true);
 	useDeezer = message.GetBool("use deezer", true);
 	useDiscogs = message.GetBool("use discogs", true);
-	useGenreList = message.GetBool("use genre list", true);
 	useFolderCover = message.GetBool("use folder cover", true);
 	useDiscogsInfo = message.GetBool("use discogs info", true);
 	checkUpdates = message.GetBool("check updates", true);
@@ -343,7 +342,6 @@ Settings::Save() const
 	message.AddBool("use itunes", useITunes);
 	message.AddBool("use deezer", useDeezer);
 	message.AddBool("use discogs", useDiscogs);
-	message.AddBool("use genre list", useGenreList);
 	message.AddBool("use folder cover", useFolderCover);
 	message.AddBool("use discogs info", useDiscogsInfo);
 	message.AddBool("check updates", checkUpdates);

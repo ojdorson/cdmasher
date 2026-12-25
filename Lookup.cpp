@@ -33,6 +33,7 @@ static const char* const kDiscogsKey = "";
 static const char* const kDiscogsSecret = "";
 #endif
 #include "GenreChoice.h"
+#include "Suite.h"
 #include "Process.h"
 #include "Version.h"
 
@@ -908,7 +909,7 @@ ParseDiscogsRelease(const BMessage& release, int32 trackCount,
 	// the style says more than the broad genre
 	std::vector<BString> said = styles;
 	said.insert(said.end(), genres.begin(), genres.end());
-	if (GenreListUsed())
+	if (UseGenreList())
 		ChooseGenre(album, said);
 	else if (!styles.empty())
 		album.genre = styles[0];

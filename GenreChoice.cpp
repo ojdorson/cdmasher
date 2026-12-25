@@ -6,23 +6,6 @@
 #include "Suite.h"
 
 
-static bool sUsed = true;
-
-
-void
-SetGenreListUsed(bool used)
-{
-	sUsed = used;
-}
-
-
-bool
-GenreListUsed()
-{
-	return sUsed;
-}
-
-
 void
 ChooseGenre(Album& album, const std::vector<BString>& sourced)
 {
@@ -39,7 +22,7 @@ ChooseGenre(Album& album, const std::vector<BString>& sourced)
 	if (words.empty())
 		return;
 	album.sourcedGenre = said;
-	if (!sUsed) {
+	if (!UseGenreList()) {
 		album.genre = sourced.front();
 		return;
 	}

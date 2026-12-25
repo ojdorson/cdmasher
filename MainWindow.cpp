@@ -3109,10 +3109,8 @@ DiscPanel::MessageReceived(BMessage* message)
 				fSettings.useDiscogs = value;
 			if (message->FindBool("use discogs info", &value) == B_OK)
 				fSettings.useDiscogsInfo = value;
-			if (message->FindBool("use genre list", &value) == B_OK) {
-				fSettings.useGenreList = value;
-				SetGenreListUsed(value);
-			}
+			if (message->FindBool("use genre list", &value) == B_OK)
+				SaveUseGenreList(value);
 			if (message->FindBool("check updates", &value) == B_OK) {
 				fSettings.checkUpdates = value;
 				_SaveSettings();
@@ -5988,7 +5986,7 @@ DiscPanel::_SendPreferences()
 	message.AddBool("use deezer", fSettings.useDeezer);
 	message.AddBool("use discogs", fSettings.useDiscogs);
 	message.AddBool("use discogs info", fSettings.useDiscogsInfo);
-	message.AddBool("use genre list", fSettings.useGenreList);
+	message.AddBool("use genre list", UseGenreList());
 	message.AddBool("check updates", fSettings.checkUpdates);
 	message.AddBool("use folder cover", fSettings.useFolderCover);
 	message.AddString("discogs token", fSettings.discogsToken);
@@ -7852,7 +7850,6 @@ MainWindow::MainWindow()
 	fSettings.Load();
 	PruneRipLogs();
 	SetDiscogsToken(fSettings.discogsToken);
-	SetGenreListUsed(fSettings.useGenreList);
 	fShared.window = BMessenger(this);
 	// a combining of drives' readings that was under way when CD Masher last quit goes on
 	if (!fSettings.mergeDisc.IsEmpty() && !fSettings.mergeTracks.empty()) {

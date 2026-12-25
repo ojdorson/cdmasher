@@ -56,7 +56,6 @@ public:
 			bool				useITunes = true;
 			bool				useDeezer = true;
 			bool				useDiscogs = true;		// needs the token below
-			bool				useGenreList = true;	// genres from lookups come from the shared list
 			bool				useFolderCover = true;	// a picture already in the album folder
 			bool				checkUpdates = true;	// ask GitHub about newer versions
 			int64				lastUpdateCheck = 0;
