@@ -917,7 +917,7 @@ PreferencesWindow::_Update(BMessage* message)
 	Mark(fCoverLimit, message->GetInt32("cover max kb", 0));
 	Mark(fCoverPreferred, message->GetInt32("preferred cover", 0));
 	fDiscogsInfo->SetValue(message->GetBool("use discogs info", true));
-	fGenreList->SetValue(message->GetBool("use genre list", true));
+	fGenreList->SetValue(message->GetBool("use genre list", false));
 	fUpdates->SetValue(message->GetBool("check updates", true));
 	fCoverCAA->SetValue(message->GetBool("use caa", true));
 	fCoverITunes->SetValue(message->GetBool("use itunes", true));
@@ -1079,8 +1079,8 @@ PreferencesWindow::_Restore(int32 tab, bool defaults)
 			return;
 		}
 		case 7:
-			flag("use genre list", true);
-			fGenreList->SetValue(defaults || from.GetBool("use genre list", true));
+			flag("use genre list", false);
+			fGenreList->SetValue(!defaults && from.GetBool("use genre list", false));
 			break;
 		case 5:
 			flag("accuraterip", true);
