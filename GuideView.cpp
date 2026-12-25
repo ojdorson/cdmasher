@@ -72,6 +72,19 @@ GuideView::ShowSection(int32 index)
 
 
 void
+GuideView::ShowHeading(const char* text)
+{
+	for (const Block& block : fBlocks) {
+		if ((block.kind == HEADING || block.kind == SUBHEADING) && block.text == text) {
+			float last = std::max(0.0f, fHeight - Bounds().Height());
+			ScrollTo(0, std::min(block.top, last));
+			return;
+		}
+	}
+}
+
+
+void
 GuideView::AttachedToWindow()
 {
 	_Layout();

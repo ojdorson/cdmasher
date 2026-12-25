@@ -83,7 +83,7 @@ private:
 
 
 // Opens a resizable window tall enough for its wrapped paragraphs at its natural width.
-void	FitWindowToText(BWindow* window);
+void	FitWindowToText(BWindow* window, bool keepWidth = false);
 
 
 #endif

@@ -1,3 +1,4 @@
+#include "GenreChoice.h"
 #include "MainWindow.h"
 #include "ClearRows.h"
 
@@ -67,6 +68,9 @@
 #include <string.h>
 
 #include <algorithm>
+
+#include "Genres.h"
+#include "Suite.h"
 #include <math.h>
 #include <map>
 
@@ -79,6 +83,7 @@
 #include "UserGuideWindow.h"
 #include "WrappedText.h"
 #include "DriveInfo.h"
+#include "DriveReport.h"
 #include "Cleanup.h"
 #include "DriveLog.h"
 #include "CoverWindow.h"
@@ -140,6 +145,7 @@ enum {
 	kMsgPreviousCover = 'cPrv',
 	kMsgNextCover = 'cNxt',
 	kMsgEdited = 'edit',
+	kMsgPickGenre = 'gnPk',
 	kMsgArtistSettled = 'arSt',
 	kMsgRipAlertAnswer = 'raAn',
 	kMsgShowMonitor = 'mnSh',
@@ -189,7 +195,8 @@ enum {
 	kMsgSetupPrefs = 'stPf',
 	kMsgPrefsBuilt = 'prBt',
 	kMsgRip = 'rip!',
-	kMsgStop = 'stop'
+	kMsgStop = 'stop',
+	kMsgShowDriveReport = 'drRs'
 };
 
 enum {
@@ -836,6 +843,69 @@ Field(const char* name, const char* label, uint32 what)
 }
 
 
+// The genre list as a menu beside the Genre field. A genre already in the field is ticked.
+class GenreMenu : public BPopUpMenu {
+public:
+	GenreMenu(BTextControl* field)
+		:
+		BPopUpMenu(B_TRANSLATE("Choose" B_UTF8_ELLIPSIS), false, false),
+		fField(field)
+	{
+		GenreList list = GenreList::Make(UserGenres());
+		for (const std::string& top : list.TopLevel()) {
+			std::vector<std::string> children = list.Children(top);
+			if (children.empty()) {
+				AddItem(_Item(top));
+				continue;
+			}
+			BMenu* sub = new BMenu(top.c_str());
+			sub->AddItem(_Item(top));
+			sub->AddSeparatorItem();
+			for (const std::string& child : children)
+				sub->AddItem(_Item(child));
+			AddItem(sub);
+		}
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BPopUpMenu::AttachedToWindow();
+		std::vector<std::string> now = GenreList::Split(fField->Text());
+		_Tick(this, now);
+	}
+
+private:
+	BMenuItem* _Item(const std::string& name)
+	{
+		BMessage* pick = new BMessage(kMsgPickGenre);
+		pick->AddString("genre", name.c_str());
+		return new BMenuItem(name.c_str(), pick);
+	}
+
+	// a submenu is ticked when something inside it is
+	bool _Tick(BMenu* menu, const std::vector<std::string>& now)
+	{
+		bool any = false;
+		for (int32 i = 0; i < menu->CountItems(); i++) {
+			BMenuItem* item = menu->ItemAt(i);
+			bool ticked = false;
+			if (item->Submenu() != NULL)
+				ticked = _Tick(item->Submenu(), now);
+			else if (item->Message() != NULL) {
+				item->SetTarget(fField->Window());
+				ticked = std::find(now.begin(), now.end(),
+					std::string(item->Message()->GetString("genre", ""))) != now.end();
+			}
+			item->SetMarked(ticked);
+			any = any || ticked;
+		}
+		return any;
+	}
+
+	BTextControl*	fField;
+};
+
+
 // Edits one track's own details. It stays open beside the main window while you
 // step through the tracks. The fields belong to the main window, which handles
 // their edits.
@@ -1195,6 +1265,9 @@ DiscPanel::_BuildLayout()
 	fYear = Field("year", B_TRANSLATE("Year:"), kMsgEdited);
 	fReleased = Field("released", B_TRANSLATE("This release:"), kMsgEdited);
 	fGenre = Field("genre", B_TRANSLATE("Genre:"), kMsgEdited);
+	fGenrePick = new BMenuField("genre pick", NULL, new GenreMenu(fGenre));
+	fGenrePick->SetToolTip(B_TRANSLATE("Choose genres from the list. A ticked one is taken out "
+		"again. You can also type your own, separated by semicolons."));
 	fDiscNumber = Field("disc", NULL, kMsgEdited);
 	fDiscCount = Field("disc count", NULL, kMsgEdited);
 	// the text fields stay small, and the label is right-aligned like the ones above it
@@ -1494,7 +1567,8 @@ DiscPanel::_BuildLayout()
 								.AddGlue()
 							.End()
 							.AddTextControl(fReleased, 2, 2, B_ALIGN_RIGHT)
-							.AddTextControl(fGenre, 0, 3, B_ALIGN_RIGHT, 1, 3)
+							.AddTextControl(fGenre, 0, 3, B_ALIGN_RIGHT, 1, 2)
+							.Add(fGenrePick, 3, 3)
 							.Add(discLabel, 0, 4)
 							.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1, 4, 3)
 								.Add(fDiscNumber)
@@ -1737,12 +1811,18 @@ DiscPanel::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgUserGuide:
+		case kMsgGuideSection:
 			if (!fShared.guide.IsValid()) {
 				UserGuideWindow* window = new UserGuideWindow();
 				fShared.guide = BMessenger(window);
 				window->Show();
 			}
-			fShared.guide.SendMessage(kMsgGuideShow);
+			{
+				BMessage show(kMsgGuideShow);
+				if (message->HasString("section"))
+					show.AddString("section", message->GetString("section", ""));
+				fShared.guide.SendMessage(&show);
+			}
 			break;
 
 		case kMsgPreferences:
@@ -2175,6 +2255,27 @@ DiscPanel::MessageReceived(BMessage* message)
 				delete bitmap;
 				_ShowCover(fCoverPath);
 			}
+			break;
+		}
+
+		case kMsgPickGenre:
+		{
+			// a ticked genre is taken out, another is added with its parent
+			const std::string picked = message->GetString("genre", "");
+			GenreList list = GenreList::Make(UserGenres());
+			std::vector<std::string> now = GenreList::Split(fGenre->Text());
+			auto found = std::find(now.begin(), now.end(), picked);
+			if (found != now.end())
+				now.erase(found);
+			else {
+				now.push_back(picked);
+				for (const GenreEntry& entry : list.All()) {
+					if (entry.name == picked && !entry.parent.empty()
+							&& std::find(now.begin(), now.end(), entry.parent) == now.end())
+						now.push_back(entry.parent);
+				}
+			}
+			fGenre->SetText(GenreList::Join(now).c_str());
 			break;
 		}
 
@@ -3008,6 +3109,10 @@ DiscPanel::MessageReceived(BMessage* message)
 				fSettings.useDiscogs = value;
 			if (message->FindBool("use discogs info", &value) == B_OK)
 				fSettings.useDiscogsInfo = value;
+			if (message->FindBool("use genre list", &value) == B_OK) {
+				fSettings.useGenreList = value;
+				SetGenreListUsed(value);
+			}
 			if (message->FindBool("check updates", &value) == B_OK) {
 				fSettings.checkUpdates = value;
 				_SaveSettings();
@@ -3456,6 +3561,26 @@ HealUnmountedDisc(const BString& device, bool canClose)
 		}
 	}
 	return false;
+}
+
+
+struct DriveReportRequest {
+	BMessenger						target;
+	BString							title;
+	std::vector<DriveReportEntry>	entries;
+};
+
+
+static int32
+DriveReportThread(void* data)
+{
+	DriveReportRequest* request = static_cast<DriveReportRequest*>(data);
+	BMessage done(kMsgShowDriveReport);
+	done.AddString("title", request->title);
+	done.AddString("report", BuildDrivesReport(request->entries));
+	request->target.SendMessage(&done);
+	delete request;
+	return 0;
 }
 
 
@@ -4029,6 +4154,13 @@ DiscPanel::_ShowMatch(int32 index)
 	fYear->SetText(fAlbum.year);
 	fReleased->SetText(fAlbum.releaseDate);
 	fGenre->SetText(fAlbum.genre);
+	if (fAlbum.sourcedGenre.IsEmpty() || fAlbum.sourcedGenre == fAlbum.genre)
+		fGenre->SetToolTip((const char*)NULL);
+	else {
+		BString hint(B_TRANSLATE("The source said: %genre%"));
+		hint.ReplaceFirst("%genre%", fAlbum.sourcedGenre);
+		fGenre->SetToolTip(hint.String());
+	}
 	fDiscNumber->SetText(BString() << fAlbum.disc);
 	fDiscCount->SetText(BString() << fAlbum.discCount);
 	fCompilation->SetValue(fAlbum.compilation);
@@ -5528,6 +5660,7 @@ DiscPanel::_UpdateControls()
 	for (BTextControl* control : { fArtist, fTitle, fYear, fReleased, fGenre, fDiscNumber,
 			fDiscCount, fTrackTitle, fTrackArtist, fTrackComposer })
 		control->SetEnabled(!ripping && disc);
+	fGenrePick->SetEnabled(!ripping && disc);
 	fCompilation->SetEnabled(!ripping && disc);
 	for (BStringView* view : { fOutputLabel, fPreview }) {
 		view->SetHighUIColor(B_PANEL_TEXT_COLOR, ripping ? B_DISABLED_LABEL_TINT : B_NO_TINT);
@@ -5855,6 +5988,7 @@ DiscPanel::_SendPreferences()
 	message.AddBool("use deezer", fSettings.useDeezer);
 	message.AddBool("use discogs", fSettings.useDiscogs);
 	message.AddBool("use discogs info", fSettings.useDiscogsInfo);
+	message.AddBool("use genre list", fSettings.useGenreList);
 	message.AddBool("check updates", fSettings.checkUpdates);
 	message.AddBool("use folder cover", fSettings.useFolderCover);
 	message.AddString("discogs token", fSettings.discogsToken);
@@ -7718,6 +7852,7 @@ MainWindow::MainWindow()
 	fSettings.Load();
 	PruneRipLogs();
 	SetDiscogsToken(fSettings.discogsToken);
+	SetGenreListUsed(fSettings.useGenreList);
 	fShared.window = BMessenger(this);
 	// a combining of drives' readings that was under way when CD Masher last quit goes on
 	if (!fSettings.mergeDisc.IsEmpty() && !fSettings.mergeTracks.empty()) {
@@ -8080,6 +8215,40 @@ MainWindow::MessageReceived(BMessage* message)
 				job));
 			break;
 		}
+
+		case kMsgDrivesReport:
+		{
+			DriveReportRequest* request = new DriveReportRequest{ BMessenger(this), "", {} };
+			for (DiscPanel* panel : fPanels) {
+				const BString name = panel->DriveModel();
+				DriveReportEntry entry;
+				entry.device = panel->Drive();
+				int32 offset = 0;
+				if (fSettings.driveOffsets.FindInt32(name.String(), &offset) == B_OK)
+					entry.offset.SetToFormat("%+d", (int)offset);
+				entry.source = fSettings.offsetSources.GetString(name.String(), "");
+				const int32 speed = fSettings.SpeedFor(name);
+				if (speed > 0)
+					entry.speed.SetToFormat("%d\xC3\x97", (int)speed);
+				else
+					entry.speed = "the drive's own default";
+				entry.calibration = fSettings.driveCalibration.GetString(name.String(), "");
+				entry.calibration.ReplaceAll("\n", " ");
+				entry.warmUp = fSettings.WarmUpFor(name);
+				request->entries.push_back(entry);
+				if (request->title.IsEmpty())
+					request->title = name;
+			}
+			if (fPanels.size() > 1)
+				request->title.SetToFormat("%d drives", (int)fPanels.size());
+			StartThread(DriveReportThread, "drive report", request);
+			break;
+		}
+
+		case kMsgShowDriveReport:
+			(new DriveReportWindow(message->GetString("title", ""),
+				message->GetString("report", "")))->Show();
+			break;
 
 		case kMsgOpenTrays:
 			// only drives that nothing is using
@@ -8630,7 +8799,7 @@ MainWindow::_SyncDrivesMenu()
 			title->SetLabel(name);
 	}
 	// the drives, then the trays, then a separator and the place their settings are
-	if (fDrivesMenu->CountItems() != (int32)fPanels.size() + 5) {
+	if (fDrivesMenu->CountItems() != (int32)fPanels.size() + 6) {
 		fDrivesMenu->RemoveItems(0, fDrivesMenu->CountItems(), true);
 		for (size_t i = 0; i < fPanels.size(); i++) {
 			BMessage* message = new BMessage(kMsgGoToDrive);
@@ -8646,6 +8815,8 @@ MainWindow::_SyncDrivesMenu()
 		prefs->AddInt32("tab", 6);		// Drive, the last of Preferences' tabs
 		fDrivesMenu->AddItem(new BMenuItem(B_TRANSLATE("Drive preferences" B_UTF8_ELLIPSIS),
 			prefs));
+		fDrivesMenu->AddItem(new BMenuItem(B_TRANSLATE("Drive report" B_UTF8_ELLIPSIS),
+			new BMessage(kMsgDrivesReport)));
 		fDrivesMenu->SetTargetForItems(this);
 	}
 	// "all" trays only means something with more than one drive
@@ -8659,6 +8830,12 @@ MainWindow::_SyncDrivesMenu()
 		const char* label = several ? B_TRANSLATE("Close all trays") : B_TRANSLATE("Close tray");
 		if (strcmp(close->Label(), label) != 0)
 			close->SetLabel(label);
+	}
+	if (BMenuItem* report = KeyMenuBar()->FindItem(kMsgDrivesReport)) {
+		const char* label = several ? B_TRANSLATE("Report on all drives" B_UTF8_ELLIPSIS)
+			: B_TRANSLATE("Drive report" B_UTF8_ELLIPSIS);
+		if (strcmp(report->Label(), label) != 0)
+			report->SetLabel(label);
 	}
 	for (size_t i = 0; i < fPanels.size(); i++) {
 		BMenuItem* item = fDrivesMenu->ItemAt(i);

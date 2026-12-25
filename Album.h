@@ -38,6 +38,7 @@ struct Album {
 	BString	year;			// original release year
 	BString	releaseDate;	// date of this pressing
 	BString	genre;
+	BString	sourcedGenre;	// what the source said, when the genre list changed it
 	BString	country;
 	BString	label;
 	BString	catalog;

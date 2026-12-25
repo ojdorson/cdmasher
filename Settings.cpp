@@ -1,5 +1,10 @@
 #include "Settings.h"
 
+#include <algorithm>
+#include <string>
+
+#include "Suite.h"
+
 #include <Entry.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -41,6 +46,14 @@ Settings::Settings()
 
 void
 Settings::Load()
+{
+	_LoadFile();
+	_AdoptSuite();
+}
+
+
+void
+Settings::_LoadFile()
 {
 	BPath path;
 	if (SettingsPath(path) != B_OK)
@@ -97,6 +110,7 @@ Settings::Load()
 	useITunes = message.GetBool("use itunes", true);
 	useDeezer = message.GetBool("use deezer", true);
 	useDiscogs = message.GetBool("use discogs", true);
+	useGenreList = message.GetBool("use genre list", true);
 	useFolderCover = message.GetBool("use folder cover", true);
 	useDiscogsInfo = message.GetBool("use discogs info", true);
 	checkUpdates = message.GetBool("check updates", true);
@@ -221,6 +235,86 @@ Settings::SetCanCloseTray(const BString& drive, bool can)
 }
 
 
+static std::string
+Lowered(std::string text)
+{
+	std::transform(text.begin(), text.end(), text.begin(), ::tolower);
+	return text;
+}
+
+
+static std::string
+WithoutSlash(std::string path)
+{
+	while (path.size() > 1 && path.back() == '/')
+		path.pop_back();
+	return path;
+}
+
+
+void
+Settings::_AdoptSuite()
+{
+	// the token another app was given is the token
+	std::string token = DiscogsToken();
+	if (!token.empty())
+		discogsToken = token.c_str();
+
+	// a first start in a library other apps already know: use their folders, a lossless one
+	// for the lossless formats and a lossy one for the others
+	bool any = false;
+	for (const FormatSettings& format : formats)
+		any = any || !format.folder.IsEmpty();
+	std::vector<std::string> roots = LibraryRoots();
+	if (any || roots.empty())
+		return;
+	auto choose = [&](bool lossless) {
+		const char* words[2][3] = { { "lossy", "mp3", "aac" }, { "lossless", "flac", "alac" } };
+		for (const std::string& root : roots) {
+			std::string name = Lowered(root);
+			for (const char* word : words[lossless ? 1 : 0]) {
+				if (name.find(word) != std::string::npos)
+					return root;
+			}
+		}
+		return roots.front();
+	};
+	for (int i = 0; i < FORMAT_COUNT; i++) {
+		if (i == FORMAT_IMAGE)
+			continue;
+		std::string root = choose(!IsLossy((Format)i));
+		formats[i].folder = root.c_str();
+		formats[i].volume = VolumeName(formats[i].folder);
+	}
+}
+
+
+void
+Settings::_ShareWithSuite() const
+{
+	std::string token = discogsToken.String();
+	if (token != DiscogsToken())
+		SaveDiscogsToken(token);
+
+	std::vector<std::string> roots = LibraryRoots();
+	bool added = false;
+	for (const FormatSettings& format : formats) {
+		if (!format.enabled || format.folder.IsEmpty())
+			continue;
+		std::string folder = WithoutSlash(format.folder.String());
+		bool known = false;
+		for (const std::string& root : roots)
+			known = known || WithoutSlash(root) == folder;
+		if (!known) {
+			roots.push_back(folder);
+			added = true;
+		}
+	}
+	if (added)
+		SaveLibraryRoots(roots);
+}
+
+
 void
 Settings::Save() const
 {
@@ -249,6 +343,7 @@ Settings::Save() const
 	message.AddBool("use itunes", useITunes);
 	message.AddBool("use deezer", useDeezer);
 	message.AddBool("use discogs", useDiscogs);
+	message.AddBool("use genre list", useGenreList);
 	message.AddBool("use folder cover", useFolderCover);
 	message.AddBool("use discogs info", useDiscogsInfo);
 	message.AddBool("check updates", checkUpdates);
@@ -323,6 +418,8 @@ Settings::Save() const
 	}
 	if (status != B_OK)
 		BEntry(temporary.String()).Remove();
+	else
+		_ShareWithSuite();
 }
 
 

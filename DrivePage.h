@@ -31,6 +31,8 @@ const uint32 kMsgDriveName = 'drNm';
 // sent to the owner with "drive" name, "speed" int32 (0 for the drive's default) and, after a
 // calibration, "calibration" text: the read speed chosen for the drive
 const uint32 kMsgDriveSpeed = 'drSp';
+// sent to the owner when a drive report is asked for: it covers every drive
+const uint32 kMsgDrivesReport = 'drRp';
 
 
 // The Drive tab of Preferences: each optical drive's read offset and how it reads.
@@ -88,6 +90,7 @@ private:
 			BButton*			fLookUp;
 			BButton*			fDetect;
 			BButton*			fRefresh;
+			BButton*			fReport;
 			std::vector<DriveInfo> fDrives;
 			int32				fDrive;
 
@@ -98,6 +101,7 @@ private:
 			BMenuField*			fSpeed;
 			BButton*			fCalibrate;
 			WrappedText*		fCalibration;
+			BButton*			fSeeCalibration;
 			// calibrations under way, one for each drive that has one, by raw device
 			struct Run {
 				std::shared_ptr<std::atomic<bool> >	stop;

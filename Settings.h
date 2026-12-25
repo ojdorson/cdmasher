@@ -56,6 +56,7 @@ public:
 			bool				useITunes = true;
 			bool				useDeezer = true;
 			bool				useDiscogs = true;		// needs the token below
+			bool				useGenreList = true;	// genres from lookups come from the shared list
 			bool				useFolderCover = true;	// a picture already in the album folder
 			bool				checkUpdates = true;	// ask GitHub about newer versions
 			int64				lastUpdateCheck = 0;
@@ -106,6 +107,11 @@ public:
 			BRect				frame;
 
 private:
+			void				_LoadFile();
+			// the settings every app of the suite shares: library folders and the Discogs token
+			void				_AdoptSuite();
+			void				_ShareWithSuite() const;
+
 			BMessage			fReleases;
 };
 

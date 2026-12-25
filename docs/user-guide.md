@@ -24,11 +24,11 @@ Under the album details a coloured strip tells you what's known about the disc a
 CD Masher shows the likeliest release first. When there are several, the arrows beside
 the details step through them, and the **Source** menu switches between them:
 
-The menu lists the sources best first:
+The menu lists the sources best first. A source you turn off in **Preferences > Lookup** isn't asked and isn't in the menu; turned on again, it is asked at the next disc, or with **Disc > Look up Album again**. The **Preferred source** is shown first when it has a match.
 
 - **MusicBrainz:** releases, covers, composers and original years.
 - **Discogs:** genre, label, catalog numbers and track titles, found by the disc's barcode or by the album's names. It needs a free token from your own Discogs account: in **Preferences > Lookup** choose **Get a token on Discogs**, sign in, choose **Generate new token**, and paste it into the token field. The token stays on your computer. Without one, Discogs is simply skipped. Discogs censors some titles, so MusicBrainz is usually better for names.
-- **gnudb:** a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb requires. Your address is sent only to gnudb.
+- **gnudb:** a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb asks for with every lookup. Your address is sent only to gnudb, and only while it's on. It doesn't change Haiku's own lookup when a disc mounts.
 - **Haiku (CD-Text or gnudb):** the names Haiku itself shows for the disc. The match line calls them "What Haiku shows for the disc".
 - **CD-Text (read when chosen):** titles stored on some discs. The match line calls them "Text stored on the disc". Works offline. It is read only when you choose it from the Source menu, because some drives spend five to ten seconds over it, and the other drives on the same controller would wait.
 
@@ -293,8 +293,16 @@ public drive list and applies your drive's entry, or you can type your own.
 
 ![Drive](screenshots/preferences-drive.png)
 
-An offset doesn't repair read errors, and it doesn't show that a rip was accurate. The
+An offset only makes tracks begin where they should. An offset doesn't repair read errors, and it doesn't show that a rip was accurate. The
 few samples that fall outside the disc's audio are saved as silence.
+
+### Drive report
+
+**Drive report…** at the bottom of the **Drive** menu, and at the bottom of **Preferences > Drive** (**Report on all drives…** when you have several), shows what CD Masher knows about your drive or drives: its make, model and firmware, how it is connected, its offset and where it came from, the read speed and what calibration found, and a summary of the rips you made with it (how many tracks AccurateRip and CTDB verified, and how fast it read). It has no names, folders or disc titles. **Copy** puts it on the clipboard, and **Open an issue on GitHub…** opens a new issue with the report filled in, for you to read and send yourself. Nothing is sent unless you do. Reports from many drives show which ones work well.
+
+### Read speed
+
+A drive left to its own default can swing between speeds and stall. On the **Drive** tab of Preferences, choose one of the speeds the drive supports, or choose **Calibrate this drive…** (with an audio CD in it) to have CD Masher read part of the disc at a series of speeds and pick the fastest that runs cleanly without changing the audio. It takes about a minute. The speed is set before each rip and put back after. **See calibration…** shows what the test found: the date, the speed chosen and what the drive achieved, its own default, any stalls, how long the first read took after the disc settled, whether it caches reads, and whether it can read to the end of the disc.
 
 ### Warm-up
 
@@ -465,7 +473,7 @@ Other readable and settable properties include PreferredSource (musicbrainz, gnu
 - **App:** Preferences, Setup assistant, User Guide, Check for updates, About, Quit.
 - **Disc** (the disc in the tab in front): Look up Album again, Select all tracks, Eject disc, Rip when inserted (one drive only), Retry failed encodes, Forget saved details for this disc.
 - **Library:** Indexes and attributes, Tracks that didn't verify, Look again at unverified tracks, Apply music column layout, Open Pantry, Queries, Show Rip Logs.
-- **Drives** (**Drive** with one drive): every drive, with its album, then Open tray and Close tray (Open all trays and Close all trays with several drives), then Drive preferences.
+- **Drives** (**Drive** with one drive): every drive, with its album, then Open tray and Close tray (Open all trays and Close all trays with several drives), then Drive preferences, then Drive report (Report on all drives with several).
 - **Window:** Rip monitor, Show in Deskbar, Desktop drive replicants.
 
 ## Keyboard shortcuts

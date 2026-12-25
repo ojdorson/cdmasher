@@ -11,6 +11,7 @@
 #include <Url.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <ControlLook.h>
 #include <MenuBar.h>
 #include <MenuField.h>
 #include <SpaceLayoutItem.h>
@@ -31,9 +32,11 @@
 #include "DriveInfo.h"
 #include "Indexes.h"
 #include "NamesPage.h"
+#include "GenreEditor.h"
 #include "Process.h"
 #include "Setup.h"
 #include "Sources.h"
+#include "UserGuideWindow.h"
 #include "WrappedText.h"
 
 #undef B_TRANSLATION_CONTEXT
@@ -142,6 +145,15 @@ private:
 };
 
 
+// a Discogs token is 40 characters; a few more than that, plus its label
+static float
+TokenControlWidth()
+{
+	return be_plain_font->StringWidth(B_TRANSLATE("token:")) + be_plain_font->Size()
+		+ be_plain_font->StringWidth("0") * 44;
+}
+
+
 PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
 	const BMessage& offsets, const BMessage& names, const BMessage& sources,
 	const BMessage& warmUpChoices, bool warmUpDefault, bool careful)
@@ -175,6 +187,8 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
 	trace("artwork");
 	tabs->AddTab(_LookupPage());
 	trace("lookup");
+	tabs->AddTab(_GenresPage());
+	trace("genres");
 	tabs->AddTab(_VerificationPage());
 	trace("verification");
 	fDrivePage = new DrivePage(owner, offsets, names, sources, warmUpChoices, warmUpDefault, careful);
@@ -202,7 +216,17 @@ PreferencesWindow::PreferencesWindow(const BMessenger& owner, bool welcome,
 	}
 
 	trace("assemble");
-	FitWindowToText(this);
+	// a little narrower than the widest tab would like, and adjustable from a little narrower
+	// still to a quarter wider; never narrower than what the controls need
+	tabs->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+	BLayout* layout = GetLayout();
+	const float least = ceilf(layout->MinSize().width);
+	const float width = ceilf(least * 1.07f);
+	layout->SetExplicitMinSize(BSize(least, B_SIZE_UNSET));
+	layout->SetExplicitMaxSize(BSize(ceilf(width * 1.25f), B_SIZE_UNLIMITED));
+	float height;
+	layout->GetHeightForWidth(width, NULL, NULL, &height);
+	ResizeTo(width - 1, ceilf(height) - 1);
 	trace("fit");
 	CenterOnScreen();
 }
@@ -308,8 +332,7 @@ BView*
 PreferencesWindow::_RippingPage()
 {
 	fAutoRipBox = Toggle("autorip", B_TRANSLATE("Rip when a disc is inserted"));
-	fAutoRipNote = Note(B_TRANSLATE("Available with a single CD drive only: with several, a disc "
-		"put in one drive could start ripping while you work with another."));
+	fAutoRipNote = Note(B_TRANSLATE("Available with a single drive only."));
 	fAutoRipNote->Hide();
 	fCarefulBox = Toggle("careful", B_TRANSLATE("Careful reading"));
 	fCarefulBox->SetToolTip(B_TRANSLATE("Reads each track twice through paranoia and compares. "
@@ -481,7 +504,9 @@ PreferencesWindow::_ArtworkPage()
 	fCoverFolder = Toggle("use folder cover", B_TRANSLATE("A picture already in the album folder"));
 	fDiscogsToken = new BTextControl("discogs token", B_TRANSLATE("token:"), "", NULL);
 	fDiscogsToken->TextView()->HideTyping(true);
-	fDiscogsToken->SetExplicitMaxSize(BSize(be_plain_font->StringWidth("M") * 34, B_SIZE_UNSET));
+	const float tokenWidth = TokenControlWidth();
+	fDiscogsToken->SetExplicitMinSize(BSize(tokenWidth, B_SIZE_UNSET));
+	fDiscogsToken->SetExplicitMaxSize(BSize(tokenWidth, B_SIZE_UNSET));
 	fDiscogsPage = new BButton("discogs page", B_TRANSLATE("Get a token on Discogs" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgDiscogsPage));
 	fDiscogsPage->SetTarget(this);
@@ -576,6 +601,9 @@ PreferencesWindow::_LookupPage()
 		new BMessage(kMsgLookupChanged));
 	fEmail->SetModificationMessage(new BMessage(kMsgEmailTyped));
 	fEmail->SetExplicitMinSize(BSize(be_plain_font->Size() * 28, B_SIZE_UNSET));
+	// ends where the Discogs button does
+	fEmail->SetExplicitMaxSize(BSize(TokenControlWidth() + be_control_look->DefaultItemSpacing()
+		+ fDiscogsPage->PreferredSize().width, B_SIZE_UNSET));
 	fGnudbState = new BStringView("gnudb state", "");
 
 	fAccurateRip = new BCheckBox("accuraterip",
@@ -599,34 +627,29 @@ PreferencesWindow::_LookupPage()
 		"recovery data for the disc and corrects damage of up to about 40 sectors in a row, "
 		"then checks the result against the database. Needs every track ripped in one go."));
 
+	WrappedText* sourcesNote = Note(B_TRANSLATE("Disc details come from these sources. More in "
+		"the user guide."));
+	GuideLink(sourcesNote, B_TRANSLATE("user guide"), "Disc details", this);
+	WrappedText* discogsNote = Note(DiscogsHasOwnKey() ? B_TRANSLATE("Covers are chosen "
+		"under Artwork.") : B_TRANSLATE("Needs a token from your Discogs account. How to get one."));
+	if (!DiscogsHasOwnKey())
+		GuideLink(discogsNote, B_TRANSLATE("How to get one"), "Disc details", this);
+
 	BView* page = new BView(B_TRANSLATE("Lookup"), 0);
 	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(Note(B_TRANSLATE("Where disc details come from. The preferred one is shown "
-			"first when it has a match; "
-			"the Source menu in the main window switches between them.")))
+		.Add(sourcesNote)
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fPreferred)
 			.AddGlue()
 		.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(Note(B_TRANSLATE("A source that is turned off isn't asked, and isn't in the "
-			"Source menu. A source turned on again is asked at the next disc, or "
-			"with Disc > Look up Album again.")))
-		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(fUseMusicBrainz)
-		.Add(Note(B_TRANSLATE("MusicBrainz: releases, covers, composers and original years.")))
 		.Add(fDiscogsInfo)
 		.AddGroup(B_VERTICAL, 0)
 			.SetInsets(be_plain_font->Size() * 2, 0, 0, 0)
-			.Add(Note(DiscogsHasOwnKey() ? B_TRANSLATE("Discogs: genre, label and catalog "
-				"numbers, found by barcode or by the album's names. Covers are chosen under "
-				"Artwork.") : B_TRANSLATE("Discogs: genre, label and catalog numbers, found by "
-				"barcode or by the album's names. Covers are chosen under Artwork. Discogs needs a free "
-				"token from your own Discogs account: choose Get a token, sign in, then Generate "
-				"new token, and paste it below. It stays on this "
-				"computer.")))
+			.Add(discogsNote)
 			.AddStrut(B_USE_SMALL_SPACING)
 			.AddGroup(B_HORIZONTAL)
 				.Add(fDiscogsToken)
@@ -637,24 +660,15 @@ PreferencesWindow::_LookupPage()
 		.Add(fUseGnudb)
 		.AddGroup(B_VERTICAL, 0)
 			.SetInsets(be_plain_font->Size() * 2, 0, 0, 0)
-			.Add(Note(B_TRANSLATE("gnudb, a large community database of titles, asks for its "
-				"user's email with every lookup. Yours is sent only to gnudb, and only while "
-				"this is checked. This doesn't change Haiku's own lookup when a disc "
-				"mounts.")))
+			.Add(Note(B_TRANSLATE("gnudb needs your email address.")))
 			.AddStrut(B_USE_SMALL_SPACING)
 			.Add(fEmail)
 			.Add(fGnudbState)
 		.End()
 		.Add(fUseHaiku)
-		.Add(Note(B_TRANSLATE("Haiku: names from CD-Text, gnudb or an earlier lookup.")))
 		.Add(fUseCDText)
-		.Add(Note(B_TRANSLATE("CD-Text: titles stored on some discs. Works offline. It is read only when you choose it from the Source menu, because some drives take 5 to 10 seconds over it.")))
 		.AddStrut(B_USE_DEFAULT_SPACING)
-		.Add(Heading(B_TRANSLATE("Updates")))
 		.Add(fUpdates)
-		.Add(Note(B_TRANSLATE("About once a day CD Masher asks GitHub for the newest release "
-			"and tells you if there is one. GitHub sees your address and the version of CD "
-			"Masher; nothing else is sent. Updates are never installed for you.")))
 		.AddGlue()
 		.Add(_RestoreButtons(4));
 	return page;
@@ -692,6 +706,21 @@ PreferencesWindow::_VerificationPage()
 		.Add(fRecheck)
 		.AddGlue()
 		.Add(_RestoreButtons(5));
+	return page;
+}
+
+
+BView*
+PreferencesWindow::_GenresPage()
+{
+	fGenreList = Toggle("use genre list", B_TRANSLATE("Use this list: lookup genres are condensed to the genres below"));
+	BView* page = new BView(B_TRANSLATE("Genres"), 0);
+	BLayoutBuilder::Group<>(page, B_VERTICAL, 0)
+		.SetInsets(B_USE_WINDOW_SPACING)
+		.AddStrut(B_USE_SMALL_SPACING)
+		.Add(fGenreList)
+		.Add(new GenreEditor(BMessenger(), 0))
+		.Add(_RestoreButtons(7));
 	return page;
 }
 
@@ -787,6 +816,10 @@ PreferencesWindow::MessageReceived(BMessage* message)
 			fOwner.SendMessage(&set);
 			break;
 		}
+
+		case kMsgGuideSection:
+			fOwner.SendMessage(message);
+			break;
 
 		case kMsgDiscogsPage:
 		{
@@ -884,6 +917,7 @@ PreferencesWindow::_Update(BMessage* message)
 	Mark(fCoverLimit, message->GetInt32("cover max kb", 0));
 	Mark(fCoverPreferred, message->GetInt32("preferred cover", 0));
 	fDiscogsInfo->SetValue(message->GetBool("use discogs info", true));
+	fGenreList->SetValue(message->GetBool("use genre list", true));
 	fUpdates->SetValue(message->GetBool("check updates", true));
 	fCoverCAA->SetValue(message->GetBool("use caa", true));
 	fCoverITunes->SetValue(message->GetBool("use itunes", true));
@@ -928,6 +962,10 @@ PreferencesWindow::_Update(BMessage* message)
 				menu->AddItem(new BMenuItem(message->GetString("quality label", i, ""), choice));
 			}
 			menu->SetTargetForItems(this);
+			float widest = 0;
+			for (int32 i = 0; i < menu->CountItems(); i++)
+				widest = std::max(widest, be_plain_font->StringWidth(menu->ItemAt(i)->Label()));
+			fQuality->SetExplicitMaxSize(BSize(widest + be_plain_font->Size() * 4, B_SIZE_UNSET));
 		}
 		BMenuItem* item = menu->ItemAt(message->GetInt32("quality", 0));
 		if (item != NULL)
@@ -1040,6 +1078,10 @@ PreferencesWindow::_Restore(int32 tab, bool defaults)
 			_SendLookup(true);
 			return;
 		}
+		case 7:
+			flag("use genre list", true);
+			fGenreList->SetValue(defaults || from.GetBool("use genre list", true));
+			break;
 		case 5:
 			flag("accuraterip", true);
 			flag("ctdb", true);

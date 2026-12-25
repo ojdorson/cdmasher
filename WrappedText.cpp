@@ -300,12 +300,13 @@ WrappedText::FrameResized(float, float)
 
 
 void
-FitWindowToText(BWindow* window)
+FitWindowToText(BWindow* window, bool keepWidth)
 {
 	BLayout* layout = window->GetLayout();
 	if (layout == NULL)
 		return;
-	float width = ceilf(layout->PreferredSize().width);
+	float width = keepWidth ? window->Bounds().Width() + 1
+		: ceilf(layout->PreferredSize().width);
 	float height;
 	layout->GetHeightForWidth(width, NULL, NULL, &height);
 	height = ceilf(height);

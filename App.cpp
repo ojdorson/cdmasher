@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Suite.h"
+#include "Version.h"
 #include "MainWindow.h"
 #include "RipMonitor.h"
 #include "Tray.h"
@@ -68,6 +70,7 @@ main()
 {
 	// LAME drops non-ASCII tag text without a UTF-8 locale
 	setenv("LC_ALL", "en_US.UTF-8", 1);
+	SetSuiteAgent(CDMASHER_AGENT);
 
 	App app;
 	app.Run();

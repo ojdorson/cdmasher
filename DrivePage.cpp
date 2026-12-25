@@ -1,6 +1,7 @@
 #include "DrivePage.h"
 
 #include <Alert.h>
+#include "UserGuideWindow.h"
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -47,6 +48,7 @@ enum {
 	kMsgLookedUp = 'caLd',
 	kMsgNameTyped = 'caNm',
 	kMsgSpeedChosen = 'caSp',
+	kMsgShowCalibration = 'caSh',
 	kMsgCalibrate = 'caCb',
 	kMsgCalibrateProgress = 'caCp',
 	kMsgCalibrateDone = 'caCd'
@@ -91,6 +93,8 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 {
 	fDriveMenu = new BMenuField("drive", B_TRANSLATE("Drive:"), new BPopUpMenu(""));
 	fRefresh = new BButton("refresh", B_TRANSLATE("Refresh"), new BMessage(kMsgRefresh));
+	fReport = new BButton("report", B_TRANSLATE("Drive report" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgDrivesReport));
 	fDetails = new BStringView("details", "");
 	fDetails->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fName = new BTextControl("name", B_TRANSLATE("Name:"), "", new BMessage(kMsgNameTyped));
@@ -128,12 +132,15 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 		view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		return view;
 	};
+	WrappedText* offsetNote = paragraph(B_TRANSLATE("Each drive starts reading a little early or "
+		"late. The offset corrects that. See User Guide."));
 	auto link = [this](WrappedText* text, const char* words, const char* url) {
 		BMessage* open = new BMessage(kMsgOpenURL);
 		open->AddString("url", url);
 		text->SetLink(words, open, this);
 	};
 	link(fState, B_TRANSLATE("AccurateRip's list"), kOffsetList);
+	GuideLink(offsetNote, B_TRANSLATE("User Guide"), "Drive offset", this);
 	WrappedText* careless = paragraph(B_TRANSLATE("Reads with paranoia, which rereads and "
 		"compares each part, then checks the track against a separate read. It only shows "
 		"that the reads agree: it doesn't verify accuracy or repair a damaged disc. Much "
@@ -167,6 +174,9 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 	fCalibrate->SetToolTip(B_TRANSLATE("Reads part of the disc in the drive at a series of speeds "
 		"and picks the fastest that runs cleanly, every time. Takes about a minute."));
 	fCalibration = new WrappedText("");
+	fCalibration->Hide();
+	fSeeCalibration = new BButton("see calibration", B_TRANSLATE("See calibration" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgShowCalibration));
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(B_USE_WINDOW_SPACING)
@@ -179,9 +189,7 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 		.Add(fName)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(heading(B_TRANSLATE("Read offset")))
-		.Add(paragraph(B_TRANSLATE("Each drive starts reading a little early or late. The "
-			"offset corrects that, so tracks begin where they should. It doesn't verify "
-			"that a rip was accurate.")))
+		.Add(offsetNote)
 		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
 			.Add(new BStringView(NULL, B_TRANSLATE("Offset (samples)")))
 			.AddGroup(B_HORIZONTAL)
@@ -194,13 +202,12 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 		.Add(fState)
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(heading(B_TRANSLATE("Read speed")))
-		.Add(paragraph(B_TRANSLATE("A drive left to its own default can swing between speeds and "
-			"stall. Calibrating finds the fastest speed this drive reads without stalling or "
-			"changing the audio; it is set before each rip and put back after. Put an audio CD "
-			"in the drive first.")))
+		.Add(paragraph(B_TRANSLATE("Choose a supported speed, or click Calibrate and CD Masher will "
+			"pick the fastest reliable speed.")))
 		.AddGroup(B_HORIZONTAL)
 			.Add(fSpeed)
 			.Add(fCalibrate)
+			.Add(fSeeCalibration)
 			.AddGlue()
 		.End()
 		.Add(fCalibration)
@@ -213,6 +220,14 @@ DrivePage::DrivePage(const BMessenger& owner, const BMessage& offsets,
 					"read gets those pauses out of the way before the rip begins.")))
 			.End()
 		.End()
+		.Add(new BSeparatorView(B_HORIZONTAL))
+		.Add(heading(B_TRANSLATE("Drive report")))
+		.Add(paragraph(B_TRANSLATE("What CD Masher knows about your drives, to copy or send as a GitHub issue. "
+			"It contains no personal information.")))
+		.AddGroup(B_HORIZONTAL)
+			.Add(fReport)
+			.AddGlue()
+		.End()
 		.AddGlue();
 	// careful reading is chosen in Preferences and on each drive's tab, not here
 	delete careless;
@@ -224,9 +239,11 @@ DrivePage::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
 	fRefresh->SetTarget(this);
+	fReport->SetTarget(fOwner);
 	fOffset->SetTarget(this);
 	fName->SetTarget(this);
 	fCalibrate->SetTarget(this);
+	fSeeCalibration->SetTarget(this);
 	fSpeed->Menu()->SetTargetForItems(this);
 	fLookUp->SetTarget(this);
 	fDetect->SetTarget(this);
@@ -265,6 +282,21 @@ DrivePage::MessageReceived(BMessage* message)
 		case kMsgSpeedChosen:
 			_SpeedChosen(message->GetInt32("speed", 0));
 			break;
+
+		case kMsgGuideSection:
+			fOwner.SendMessage(message);
+			break;
+
+		case kMsgShowCalibration:
+		{
+			if (fDrives.empty())
+				break;
+			const BString name = fDrives[fDrive].Name();
+			BString text = fWarmUpChoices.GetString((BString("calib:") << name).String(), "");
+			(new BAlert("calibration", BString(name) << ":\n\n" << text,
+				B_TRANSLATE("OK")))->Go(NULL);
+			break;
+		}
 
 		case kMsgCalibrate:
 			_Calibrate();
@@ -403,6 +435,8 @@ DrivePage::_ShowDrives(std::vector<DriveInfo>* drives)
 		menu->AddItem(item);
 	}
 	menu->SetTargetForItems(this);
+	fReport->SetLabel(fDrives.size() > 1 ? B_TRANSLATE("Report on all drives" B_UTF8_ELLIPSIS)
+		: B_TRANSLATE("Drive report" B_UTF8_ELLIPSIS));
 	_ShowDrive();
 }
 
@@ -422,7 +456,7 @@ DrivePage::_SetState(const char* text)
 {
 	fState->SetText(text);
 	if (Window() != NULL)
-		FitWindowToText(Window());
+		FitWindowToText(Window(), true);
 }
 
 
@@ -463,8 +497,14 @@ void
 DrivePage::_SetCalibrationText(const char* text)
 {
 	fCalibration->SetText(text);
+	const bool running = !fDrives.empty() && _Running(fDrives[fDrive].device);
+	if (running && fCalibration->IsHidden())
+		fCalibration->Show();
+	else if (!running && !fCalibration->IsHidden())
+		fCalibration->Hide();
+	fSeeCalibration->SetEnabled(!running && text[0] != '\0');
 	if (Window() != NULL)
-		FitWindowToText(Window());
+		FitWindowToText(Window(), true);
 }
 
 

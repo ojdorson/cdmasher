@@ -71,6 +71,7 @@ NamesPage::NamesPage(const BMessenger& owner)
 	fStandard = new BButton("standard", B_TRANSLATE("Default"),
 		new BMessage(kMsgStandard));
 
+	tagView->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(B_USE_WINDOW_SPACING)
 		.Add(new WrappedText(B_TRANSLATE("How new files are named inside each format's "
@@ -82,11 +83,8 @@ NamesPage::NamesPage(const BMessenger& owner)
 			.Add(fCompilation->CreateLabelLayoutItem(), 0, 2)
 			.Add(fCompilation->CreateTextViewLayoutItem(), 1, 2)
 			.Add(fCompilationExample, 1, 3)
-		.End()
-		.Add(new WrappedText(B_TRANSLATE("Click a tag to put it where the cursor is:")))
-		.AddGroup(B_HORIZONTAL)
-			.Add(tagView)
-			.AddGlue()
+			.Add(new WrappedText(B_TRANSLATE("Click a tag to put it where the cursor is:")), 1, 4)
+			.Add(tagView, 1, 5)
 		.End()
 		.Add(new WrappedText(B_TRANSLATE("On multiple-disc sets, {track} reads like 1-01 "
 			"unless the name has {disc}; sets of ten discs or more use 01-01. A tag with "

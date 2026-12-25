@@ -15,6 +15,7 @@
 #include <map>
 #include <string>
 
+#include "GenreChoice.h"
 #include "Process.h"
 #include "Version.h"
 
@@ -176,7 +177,7 @@ ParseXmcd(const BString& entry, int32 firstTrack, Album& album)
 	album.year = "";
 	BString genre = get("DGENRE");
 	if (!genre.IsEmpty())
-		album.genre = genre;
+		ChooseGenre(album, { genre });
 
 	bool any = false;
 	for (Track& track : album.tracks) {

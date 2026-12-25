@@ -75,6 +75,8 @@ UserGuideWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgGuideShow:
 			Activate();
+			if (message->HasString("section"))
+				fGuide->ShowHeading(message->GetString("section", ""));
 			break;
 
 		case kMsgSection:

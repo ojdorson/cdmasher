@@ -75,6 +75,7 @@ private:
 			BView*				_LookupPage();
 			void				_SendLookup(bool askNow);
 			BView*				_VerificationPage();
+			BView*				_GenresPage();
 			void				_Update(BMessage* message);
 
 			BMessenger			fOwner;
@@ -125,6 +126,7 @@ private:
 			BCheckBox*			fCoverDeezer;
 			BCheckBox*			fCoverDiscogs;
 			BCheckBox*			fDiscogsInfo;
+			BCheckBox*			fGenreList;
 			BCheckBox*			fUpdates;
 			BCheckBox*			fCoverFolder;
 			BTextControl*		fDiscogsToken;

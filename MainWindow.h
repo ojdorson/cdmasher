@@ -297,6 +297,7 @@ private:
 			BTextControl*		fYear;
 			BTextControl*		fReleased;
 			BTextControl*		fGenre;
+			BMenuField*			fGenrePick;
 			BTextControl*		fDiscNumber;
 			BTextControl*		fDiscCount;
 			BCheckBox*			fCompilation;

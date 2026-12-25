@@ -26,6 +26,8 @@ public:
 			int32				CountSections() const;
 			const char*			SectionName(int32 index) const;
 			void				ShowSection(int32 index);
+			// scrolls to the heading, of either level, with this text
+			void				ShowHeading(const char* text);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				FrameResized(float width, float height);

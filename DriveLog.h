@@ -23,4 +23,31 @@ void DriveHistory(const BString& discID, const BString& driveModel, time_t since
 	bool& careful, bool& recovered);
 
 
+// What this drive model's rips in the log add up to, for the drive report.
+struct DriveTotals {
+	int32	rips;
+	int32	finished;
+	int32	tracks;
+	int32	careful;
+	int32	recovered;
+	int32	accurateRipVerified;
+	int32	accurateRipChecked;
+	int32	ctdbVerified;
+	int32	ctdbChecked;
+	float	readSum;
+	int32	readCount;
+
+			DriveTotals()
+				:
+				rips(0), finished(0), tracks(0), careful(0), recovered(0),
+				accurateRipVerified(0), accurateRipChecked(0), ctdbVerified(0), ctdbChecked(0),
+				readSum(0), readCount(0)
+			{
+			}
+};
+
+void ParseDriveTotals(const BString& log, const BString& driveModel, DriveTotals& totals);
+void DriveTotalsFor(const BString& driveModel, DriveTotals& totals);
+
+
 #endif

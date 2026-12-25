@@ -19,40 +19,6 @@
 
 
 bool
-SamplesCRCTrimmed(const BString& wav, int64 skipStart, int64 skipEnd, uint32& crc)
-{
-	BFile file(wav.String(), B_READ_ONLY);
-	off_t size;
-	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size < 44)
-		return false;
-	int64 first = 44 + skipStart;
-	int64 last = size - skipEnd;
-	if (first > last || file.Seek(first, SEEK_SET) != first)
-		return false;
-	uint32 table[256];
-	for (uint32 i = 0; i < 256; i++) {
-		uint32 value = i;
-		for (int bit = 0; bit < 8; bit++)
-			value = value & 1 ? 0xedb88320 ^ (value >> 1) : value >> 1;
-		table[i] = value;
-	}
-	crc = 0xffffffff;
-	std::vector<uint8> buffer(256 * 1024);
-	int64 left = last - first;
-	while (left > 0) {
-		ssize_t bytes = file.Read(buffer.data(), (size_t)std::min<int64>(left, buffer.size()));
-		if (bytes <= 0)
-			return false;
-		for (ssize_t i = 0; i < bytes; i++)
-			crc = table[(crc ^ buffer[i]) & 0xff] ^ (crc >> 8);
-		left -= bytes;
-	}
-	crc = ~crc;
-	return true;
-}
-
-
-bool
 SamplesCRC(const BString& wav, uint32& crc)
 {
 	BFile file(wav.String(), B_READ_ONLY);

@@ -860,44 +860,6 @@ struct ImageBuild {
 };
 
 
-// CTDB leaves out the first stride of the first track and the last stride of the last, where
-// drives disagree about the audio next to the lead-in and lead-out. So for those two tracks
-// the database's CRC is of the samples without them, and the plain CRC can never match.
-// The stride is in stereo samples (10 sectors); the last one is the stride plus whatever of
-// the disc's length is left over after whole strides.
-static int32
-CTDBMatchTrack(const CTDBDisc& ctdb, int32 number, int32 tracks, const BString& wav,
-	uint32 plain)
-{
-	int32 total = CTDBMatch(ctdb, number, plain);
-	const bool first = number == 0;
-	const bool last = number == tracks - 1;
-	if (!first && !last)
-		return total;
-	for (const CTDBEntry& entry : ctdb.entries) {
-		if (number >= (int32)entry.trackCRCs.size() || entry.stride < 1
-				|| entry.trackCRCs[number] == plain)
-			continue;
-		int64 skipStart = 0;
-		int64 skipEnd = 0;
-		if (first)
-			skipStart = (int64)entry.stride * 4;
-		if (last) {
-			// the disc's length in sectors is the last number of its table of contents
-			int32 colon = entry.toc.FindLast(':');
-			int64 sectors = atoll(entry.toc.String() + (colon < 0 ? 0 : colon + 1));
-			int64 firstSector = atoll(entry.toc.String());
-			int64 samples = (sectors - firstSector) * 588;
-			skipEnd = (entry.stride + samples % entry.stride) * 4;
-		}
-		uint32 crc;
-		if (SamplesCRCTrimmed(wav, skipStart, skipEnd, crc) && crc == entry.trackCRCs[number])
-			total = (total < 0 ? 0 : total) + entry.confidence;
-	}
-	return total;
-}
-
-
 static void
 Crc32Update(uint32& crc, const uint8* data, size_t size)
 {

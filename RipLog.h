@@ -46,8 +46,6 @@ struct TrackLog {
 
 // The CRC-32 (as zip and most rippers use it) of a WAV file's samples.
 bool SamplesCRC(const BString& wav, uint32& crc);
-// The same over the samples left after dropping some bytes at the start and at the end.
-bool SamplesCRCTrimmed(const BString& wav, int64 skipStart, int64 skipEnd, uint32& crc);
 
 // Where the full log of each rip is kept, in the user's cache.
 BString RipLogFolder();
