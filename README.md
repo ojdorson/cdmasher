@@ -1,6 +1,6 @@
 # CD Masher
 
-A CD ripper and encoder for Haiku. Every track is checked against AccurateRip and the CUETools Database, and when one won't verify, CD Masher keeps working at it: another read, another drive, the readings of every drive combined. For 64-bit x86.
+A CD ripper for Haiku built to produce the best copy of your disc, and to prove it. It reads securely (error-checked reads, with your drive's offset looked up or measured), checks every track against AccurateRip and the CUETools Database, and when a track won't verify it keeps working at it: another read, another drive, the readings of every drive combined, or a repair from the CUETools recovery data. Each track ends with a plain verdict on how good it is. For 64-bit x86.
 
 ![CD Masher's main window](docs/screenshots/main-window.png)
 
