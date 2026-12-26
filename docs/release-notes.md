@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.0.1
+
+- **WAV copies.** A new **WAV** box next to the format row saves each track as an uncompressed WAV file in its own folder (set in Preferences > Library). The tags and the cover go in the file, the tags also become Haiku attributes, and a checksum of the audio is kept in the **Rip:AudioHash** attribute, because a WAV file has none of its own. The audio is checked against what was read, like every other format.
+- **One genre list for the whole suite.** The cleaned-up genre list can now be switched off (Preferences > Genres); the choice is shared with Pantry and is off until you turn it on. When it is off, genres are saved as the source gives them. When it is on, the source's own wording shows in a tooltip. The list has more genres and sub-genres.
+- **Shared folders and Discogs token.** CD Masher uses the library folders and the Discogs token the other apps already know, and tells them about yours.
+- **Setup assistant.** Each step now says why it matters, in plain words, and there is a one-folder shortcut that points every format at the same folder.
+- **The user guide opens from the shared guide window** that Pantry uses as well.
+
 ## 1.0
 
 CD Masher 1.0 is the first full release. It rips the discs you have with every drive you have, checks every track against two databases, and when a track won't verify it keeps working at it until you have the best rip your drives can make. Then it remembers what you decided about each disc, so the next time is easier.
