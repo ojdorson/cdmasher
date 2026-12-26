@@ -36,6 +36,7 @@
 #include "Process.h"
 #include "Setup.h"
 #include "Sources.h"
+#include "GuideLink.h"
 #include "UserGuideWindow.h"
 #include "WrappedText.h"
 

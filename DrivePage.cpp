@@ -1,6 +1,7 @@
 #include "DrivePage.h"
 
 #include <Alert.h>
+#include "GuideLink.h"
 #include "UserGuideWindow.h"
 #include <Button.h>
 #include <Catalog.h>

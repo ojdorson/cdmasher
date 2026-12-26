@@ -80,6 +80,7 @@
 #include "QueryFile.h"
 #include "RipAnimation.h"
 #include "RipLog.h"
+#include "GuideLink.h"
 #include "UserGuideWindow.h"
 #include "WrappedText.h"
 #include "DriveInfo.h"
@@ -1813,7 +1814,7 @@ DiscPanel::MessageReceived(BMessage* message)
 		case kMsgUserGuide:
 		case kMsgGuideSection:
 			if (!fShared.guide.IsValid()) {
-				UserGuideWindow* window = new UserGuideWindow();
+				UserGuideWindow* window = new UserGuideWindow("CD Masher", "cdmasher");
 				fShared.guide = BMessenger(window);
 				window->Show();
 			}
