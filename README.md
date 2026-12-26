@@ -27,7 +27,8 @@ See the [user guide](docs/user-guide.md) and the
 - Reads straight from the drive, one tab per drive, any number of drives at once, with a Rip monitor, desktop widgets and a Deskbar item that show every drive's progress, speed and state
 - Careful reading adds error checking: each track is read twice and compared
 - Encodes FLAC, Apple Lossless and one lossy format (MP3, AAC, Ogg Vorbis or Opus)
-  from a single read, each format with its own folder setting
+  from a single read, each format with its own folder setting; uncompressed WAV copies
+  too, with tags, the cover and a stored checksum of the audio
 - Rip when inserted works through a stack of discs
 
 **Knowing the rip is good**

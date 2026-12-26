@@ -1,5 +1,9 @@
 #include "Ripper.h"
 
+#include <inttypes.h>
+
+#include "Payload.h"
+
 #include "AccurateRip.h"
 
 #include "CarefulReader.h"
@@ -72,7 +76,7 @@ static const off_t kMaxOggCoverSize = 11 * 1024 * 1024;
 const char*
 Extension(Format format)
 {
-	static const char* kExtensions[] = { "mp3", "flac", "m4a", "m4a", "ogg", "opus", "flac" };
+	static const char* kExtensions[] = { "mp3", "flac", "m4a", "m4a", "ogg", "opus", "flac", "wav" };
 	return kExtensions[format];
 }
 
@@ -80,7 +84,7 @@ Extension(Format format)
 const char*
 FormatName(Format format)
 {
-	static const char* kNames[] = { "MP3", "FLAC", "ALAC", "AAC", "Ogg Vorbis", "Opus", "FLAC image" };
+	static const char* kNames[] = { "MP3", "FLAC", "ALAC", "AAC", "Ogg Vorbis", "Opus", "FLAC image", "WAV" };
 	return format >= 0 && format < FORMAT_COUNT ? kNames[format] : "";
 }
 
@@ -88,7 +92,8 @@ FormatName(Format format)
 bool
 IsLossy(Format format)
 {
-	return format != FORMAT_FLAC && format != FORMAT_ALAC && format != FORMAT_IMAGE;
+	return format != FORMAT_FLAC && format != FORMAT_ALAC && format != FORMAT_IMAGE
+		&& format != FORMAT_WAV;
 }
 
 
@@ -414,6 +419,7 @@ struct RipFacts {
 	BString	drive;
 	BString	disc;
 	BString	quality;	// the encoder setting, for lossy formats
+	BString	audioHash;	// of the audio inside, for formats that carry no checksum
 	int32	arConfidence = -1;	// AccurateRip's, when the track matched
 	int32	ctdbConfidence = -1;	// the CUETools Database's
 	int32	repairedSectors = 0;	// damaged sectors mended with its recovery data
@@ -565,6 +571,9 @@ WriteAttributes(const BString& path, const Album& album, const Track& track, For
 	text("Rip:DiscID", facts.disc);
 	text("Rip:Quality", facts.quality);
 	text("Rip:Tool", BString("CD Masher ") << CDMASHER_VERSION);
+	// a WAV file has no checksum of its own; this one is of the audio, so the copy can be
+	// checked later and after it has been moved to another disk
+	text("Rip:AudioHash", facts.audioHash);
 	if (facts.offsetApplied && node.WriteAttr("Rip:Offset", B_INT32_TYPE, 0, &facts.offset,
 			sizeof(facts.offset)) != sizeof(facts.offset))
 		complete = false;
@@ -573,7 +582,7 @@ WriteAttributes(const BString& path, const Album& album, const Track& track, For
 		complete = false;
 
 	static const char* kTypes[] = { "audio/mpeg", "audio/x-flac", "audio/mp4", "audio/mp4",
-		"audio/ogg", "audio/ogg" };
+		"audio/ogg", "audio/ogg", "audio/x-flac", "audio/x-wav" };
 	if (BNodeInfo(&node).SetType(kTypes[format]) != B_OK)
 		complete = false;
 	return complete;
@@ -1225,8 +1234,13 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 		state.Progress(work.index, STAGE_ENCODING, B_TRANSLATE("Encoding"),
 			0.6f + 0.4f * (work.outputs - left) / work.outputs);
 		bigtime_t encodeStart = system_time();
-		status = RunProcess(EncodeArguments(job, track, output, work.wav, embedded,
-			partial), nullptr, &errors, &cancel);
+		if (output.format == FORMAT_WAV) {
+			// nothing to encode: the audio that was read, in a file of its own
+			status = CopyAudio(work.wav, partial, cancel, [](float) {});
+		} else {
+			status = RunProcess(EncodeArguments(job, track, output, work.wav, embedded,
+				partial), nullptr, &errors, &cancel);
+		}
 		bigtime_t took = system_time() - encodeStart;
 		state.CountActive(-1);
 		if (status == B_OK && took > 0) {
@@ -1252,7 +1266,8 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 		}
 	}
 	if (status == B_OK && !WriteExtraTags(partial, job.album, track, TrackTotal(job.album),
-			output.format, state.mp3Cover, job.extraTags, fields)) {
+			output.format, output.format == FORMAT_WAV ? state.losslessCover : state.mp3Cover,
+			job.extraTags, fields)) {
 		status = B_IO_ERROR;
 		errors = B_TRANSLATE("the tags couldn't be written");
 	}
@@ -1317,6 +1332,12 @@ EncodeOutput(RipState& state, TrackWork& work, const Output& output)
 			facts.check = "Drives agree";
 		if (IsLossy(output.format))
 			facts.quality = output.quality;
+		if (output.format == FORMAT_WAV) {
+			uint64 audioHash = 0;
+			int64 audioBytes = 0;
+			if (PayloadHash(partial.String(), audioHash, audioBytes) == B_OK)
+				facts.audioHash.SetToFormat("%016" B_PRIx64, audioHash);
+		}
 		facts.drive = job.driveName;
 		int32 firmware = facts.drive.FindFirst(", firmware");
 		if (firmware >= 0)

@@ -14,6 +14,9 @@
 #include <taglib/mp4file.h>
 #include <taglib/opusfile.h>
 #include <taglib/vorbisfile.h>
+#include <taglib/wavfile.h>
+#include <taglib/attachedpictureframe.h>
+#include <taglib/textidentificationframe.h>
 #include <taglib/xiphcomment.h>
 
 
@@ -103,6 +106,59 @@ WriteOgg(const BString& path, const Album& album, const Track& track, int32 trac
 }
 
 
+// A WAV file keeps its tags in an ID3v2 chunk, the way players that read tags from WAV expect.
+static bool
+WriteWAV(const BString& path, const Album& album, const Track& track, int32 trackTotal,
+	const BString& cover)
+{
+	TagLib::RIFF::WAV::File file(path.String(), false);
+	if (!file.isValid())
+		return false;
+	TagLib::PropertyMap properties;
+	auto set = [&](const char* name, const BString& value) {
+		if (!value.IsEmpty())
+			properties.replace(name, TagLib::StringList(Text(value)));
+	};
+	set("TITLE", track.title);
+	set("ARTIST", track.artist);
+	set("ALBUM", album.title);
+	set("ALBUMARTIST", album.artist);
+	set("COMPOSER", track.composer);
+	set("ISRC", track.isrc);
+	set("TRACKNUMBER", BString() << track.number << "/" << trackTotal);
+	set("DISCNUMBER", BString() << album.disc << "/" << album.discCount);
+	set("DATE", album.year);
+	set("GENRE", album.genre);
+	set("COMPILATION", album.compilation ? "1" : "");
+	set("MUSICBRAINZ_ALBUMID", album.releaseID);
+	set("MUSICBRAINZ_RELEASEGROUPID", album.releaseGroupID);
+	file.setProperties(properties);
+	// ID3v2.3 has no frame for the release date, so it goes in a text frame of its own
+	if (!album.releaseDate.IsEmpty() && file.ID3v2Tag() != NULL) {
+		TagLib::ID3v2::UserTextIdentificationFrame* frame
+			= new TagLib::ID3v2::UserTextIdentificationFrame("RELEASEDATE",
+				TagLib::StringList(Text(album.releaseDate)), TagLib::String::UTF8);
+		file.ID3v2Tag()->addFrame(frame);
+	}
+	if (!cover.IsEmpty() && file.ID3v2Tag() != NULL) {
+		BFile image(cover.String(), B_READ_ONLY);
+		off_t size = 0;
+		if (image.GetSize(&size) != B_OK || size < 4)
+			return false;
+		std::vector<char> data(size);
+		if (image.Read(data.data(), size) != size)
+			return false;
+		TagLib::ID3v2::AttachedPictureFrame* frame = new TagLib::ID3v2::AttachedPictureFrame;
+		frame->setType(TagLib::ID3v2::AttachedPictureFrame::FrontCover);
+		frame->setMimeType(memcmp(data.data(), "\x89PNG", 4) == 0 ? "image/png" : "image/jpeg");
+		frame->setPicture(TagLib::ByteVector(data.data(), data.size()));
+		file.ID3v2Tag()->addFrame(frame);
+	}
+	return file.save(TagLib::RIFF::WAV::File::ID3v2, TagLib::File::StripNone,
+		TagLib::ID3v2::v3);
+}
+
+
 // The names MusicBrainz Picard uses, through TagLib's common field names so every format
 // stores them its own way.
 static bool
@@ -148,6 +204,8 @@ WriteExtraTags(const BString& path, const Album& album, const Track& track, int3
 	bool good = true;
 	if (format == FORMAT_ALAC || format == FORMAT_AAC)
 		good = WriteMP4(path, album, track);
+	else if (format == FORMAT_WAV)
+		good = WriteWAV(path, album, track, trackTotal, cover);
 	else if (format == FORMAT_VORBIS)
 		good = WriteOgg<TagLib::Ogg::Vorbis::File>(path, album, track, trackTotal, cover);
 	else if (format == FORMAT_OPUS)

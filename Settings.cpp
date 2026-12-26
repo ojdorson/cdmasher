@@ -35,7 +35,7 @@ VolumeName(const BString& folder)
 
 // the lossless entries are unused but keep the list in step with the formats
 static const char* kQualityKeys[FORMAT_COUNT] = { "mp3 quality", "flac quality",
-	"alac quality", "aac quality", "vorbis quality", "opus quality", "image quality" };
+	"alac quality", "aac quality", "vorbis quality", "opus quality", "image quality", "wav quality" };
 
 
 Settings::Settings()
@@ -279,7 +279,7 @@ Settings::_AdoptSuite()
 		return roots.front();
 	};
 	for (int i = 0; i < FORMAT_COUNT; i++) {
-		if (i == FORMAT_IMAGE)
+		if (i == FORMAT_IMAGE || i == FORMAT_WAV)
 			continue;
 		std::string root = choose(!IsLossy((Format)i));
 		formats[i].folder = root.c_str();

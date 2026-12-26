@@ -326,6 +326,7 @@ private:
 			// one group for lossy files, one for lossless
 			static const int32	kRows = 2;
 			BCheckBox*			fEnabled[kRows];
+			BCheckBox*			fWav;			// also save uncompressed WAV files
 			BCheckBox*			fImage;			// also save the whole disc as one file
 			BMenuField*			fFormat[kRows];
 			BMenuField*			fQuality;

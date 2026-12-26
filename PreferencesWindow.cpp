@@ -241,7 +241,7 @@ PreferencesWindow::_LibraryPage()
 	BView* folders = new BView("folders", 0);
 	folders->SetLayout(grid);
 	static const Format kOrder[FORMAT_COUNT] = { FORMAT_FLAC, FORMAT_ALAC, FORMAT_MP3,
-		FORMAT_AAC, FORMAT_VORBIS, FORMAT_OPUS, FORMAT_IMAGE };
+		FORMAT_AAC, FORMAT_VORBIS, FORMAT_OPUS, FORMAT_IMAGE, FORMAT_WAV };
 	for (int32 row = 0; row < FORMAT_COUNT; row++) {
 		Format format = kOrder[row];
 		fFolders[format] = new DropField(fOwner, format);
@@ -252,7 +252,8 @@ PreferencesWindow::_LibraryPage()
 		button->SetTarget(fOwner);
 		grid->AddView(new BStringView(NULL, format == FORMAT_ALAC
 			? B_TRANSLATE("Apple Lossless (ALAC)") : format == FORMAT_IMAGE
-			? B_TRANSLATE("Whole-disc image (FLAC + cue)") : FormatName(format)), 0, row);
+			? B_TRANSLATE("Whole-disc image (FLAC + cue)") : format == FORMAT_WAV
+			? B_TRANSLATE("WAV (uncompressed)") : FormatName(format)), 0, row);
 		grid->AddView(fFolders[format], 1, row);
 		grid->AddView(button, 2, row);
 	}

@@ -53,6 +53,10 @@ static property_info sProperties[] = {
 		"save lossy files (true or false)" },
 	{ "Lossless", { B_GET_PROPERTY, B_SET_PROPERTY, 0 }, { B_DIRECT_SPECIFIER, 0 },
 		"save lossless files (true or false)" },
+	{ "Wav", { B_GET_PROPERTY, B_SET_PROPERTY, 0 }, { B_DIRECT_SPECIFIER, 0 },
+		"whether uncompressed WAV files are saved too (true or false)" },
+	{ "WavFolder", { B_GET_PROPERTY, B_SET_PROPERTY, 0 }, { B_DIRECT_SPECIFIER, 0 },
+		"the folder for WAV files; setting it to nothing forgets it" },
 	{ "ImageFolder", { B_GET_PROPERTY, B_SET_PROPERTY, 0 }, { B_DIRECT_SPECIFIER, 0 },
 		"the folder for whole-disc images; setting it to nothing forgets it" },
 	{ "LossyFolder", { B_GET_PROPERTY, B_SET_PROPERTY, 0 }, { B_DIRECT_SPECIFIER, 0 },
@@ -406,9 +410,10 @@ DiscPanel::_HandleScript(BMessage* message)
 			}
 		}
 	} else if (name == "Lossy" || name == "Lossless" || name == "Careful"
-		|| name == "EjectWhenDone" || name == "Image") {
+		|| name == "EjectWhenDone" || name == "Image" || name == "Wav") {
 		BCheckBox* box = name == "Lossy" ? fEnabled[0] : name == "Lossless" ? fEnabled[1]
-			: name == "Careful" ? fCareful : name == "Image" ? fImage : fEject;
+			: name == "Careful" ? fCareful : name == "Image" ? fImage : name == "Wav" ? fWav
+			: fEject;
 		if (get) {
 			answer(yesNo(box->Value() == B_CONTROL_ON));
 		} else if (ripping) {
@@ -610,9 +615,11 @@ DiscPanel::_HandleScript(BMessage* message)
 			if (error == B_OK)
 				fScriptReplace = flag;
 		}
-	} else if (name == "LossyFolder" || name == "LosslessFolder" || name == "ImageFolder") {
+	} else if (name == "LossyFolder" || name == "LosslessFolder" || name == "ImageFolder"
+		|| name == "WavFolder") {
 		const int32 row = name == "LossyFolder" ? 0 : 1;
-		const Format format = name == "ImageFolder" ? FORMAT_IMAGE : _RowFormat(row);
+		const Format format = name == "ImageFolder" ? FORMAT_IMAGE : name == "WavFolder"
+			? FORMAT_WAV : _RowFormat(row);
 		if (get) {
 			answer(fSettings.formats[format].folder);
 		} else if (ripping) {
@@ -638,14 +645,15 @@ DiscPanel::_HandleScript(BMessage* message)
 		} else if (fAlbum.tracks.empty()) {
 			fail(B_NO_INIT, "no disc");
 		} else {
-			bool any = fImage->Value() == B_CONTROL_ON && fEnabled[0]->Value() != B_CONTROL_ON
-				&& fEnabled[1]->Value() != B_CONTROL_ON;
+			bool any = (fImage->Value() == B_CONTROL_ON || fWav->Value() == B_CONTROL_ON)
+				&& fEnabled[0]->Value() != B_CONTROL_ON && fEnabled[1]->Value() != B_CONTROL_ON;
 			for (const Track& track : fAlbum.tracks)
 				any = any || track.selected;
 			if (!any) {
 				fail(B_BAD_VALUE, "no tracks are chosen");
 			} else if (fEnabled[0]->Value() != B_CONTROL_ON
-				&& fEnabled[1]->Value() != B_CONTROL_ON && fImage->Value() != B_CONTROL_ON) {
+				&& fEnabled[1]->Value() != B_CONTROL_ON && fImage->Value() != B_CONTROL_ON
+				&& fWav->Value() != B_CONTROL_ON) {
 				fail(B_BAD_VALUE, "no format is turned on");
 			} else {
 				fScripted = true;

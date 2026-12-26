@@ -86,6 +86,7 @@ One lossless and one lossy format can be made from a single read of the disc. Ch
 ![Ripping preferences](screenshots/preferences-ripping.png)
 
 - **Lossless:** FLAC or Apple Lossless (ALAC). Nothing is lost, so there's no quality setting.
+- **WAV:** an uncompressed copy of each track, for editors, DJ software and anything that wants plain audio. It has its own box (**WAV**) at the end of the format row and its own folder in **Preferences > Library**. The tags are written in the file (an ID3v2 chunk, with the cover) and as Haiku attributes. WAV has no checksum of its own, so CD Masher also stores one of the audio in the file's **Rip:AudioHash** attribute: Pantry's **Verify rips** uses it to tell if a WAV has changed since the rip. A multi-disc album's file names carry the disc and track number, like the other formats.
 - **MP3:** V0 (the default, about 245 kbps), 320, V2 or V4.
 - **AAC:** 256, 192 or 128 kbps.
 - **Ogg Vorbis:** q8, q6 or q5, about 256 to 160 kbps.

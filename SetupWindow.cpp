@@ -36,6 +36,7 @@ enum {
 	kMsgDriveOffset = 'drOf',
 	// handled by the main window, which owns Preferences and the Library window
 	kMsgOpenPreferences = 'stPf',
+	kMsgOneFolder = 'stOf',
 	kMsgOpenLibrary = 'lbry'
 };
 
@@ -132,13 +133,21 @@ SetupWindow::SetupWindow(const BMessenger& owner)
 		grid->AddView(text, 1, index);
 		grid->AddView(buttons, 2, index);
 	};
-	row(0, B_TRANSLATE("Tools"), B_TRANSLATE("Programs that encode and check files."),
-		fInstall, NULL);
-	row(1, B_TRANSLATE("Folders"), B_TRANSLATE("Where the files are saved."),
-		NULL, customize(B_TRANSLATE("Choose" B_UTF8_ELLIPSIS), kMsgOpenPreferences, 1));
-	row(2, B_TRANSLATE("Attributes"), B_TRANSLATE("Details Tracker can show as columns."), fAttributes,
+	row(0, B_TRANSLATE("Tools"), B_TRANSLATE("Small programs that turn the disc's audio into "
+		"FLAC, MP3 and the other formats, and check the result. Without them those formats "
+		"can't be made."), fInstall, NULL);
+	row(1, B_TRANSLATE("Folders"), B_TRANSLATE("Where your music is saved. The quickest way is "
+		"one folder for everything; choose each format's own folder in Preferences if you "
+		"keep them apart."),
+		customize(B_TRANSLATE("One folder" B_UTF8_ELLIPSIS), kMsgOneFolder),
+		customize(B_TRANSLATE("Each format" B_UTF8_ELLIPSIS), kMsgOpenPreferences, 1));
+	row(2, B_TRANSLATE("Attributes"), B_TRANSLATE("Haiku can keep facts about each file "
+		"(artist, album, how it was ripped) next to it, so Tracker can show them as columns. "
+		"This tells Tracker which ones exist."), fAttributes,
 		customize(B_TRANSLATE("Customize" B_UTF8_ELLIPSIS), kMsgOpenLibrary));
-	row(3, B_TRANSLATE("Indexes"), B_TRANSLATE("What Find and queries can search."), fIndexes,
+	row(3, B_TRANSLATE("Indexes"), B_TRANSLATE("An index lets Find and saved queries search "
+		"those facts instantly instead of reading every file. Needed once per disk that holds "
+		"music."), fIndexes,
 		customize(B_TRANSLATE("Customize" B_UTF8_ELLIPSIS), kMsgOpenLibrary));
 	row(4, B_TRANSLATE("Verification"), B_TRANSLATE("Checks tracks against other people's rips and repairs damaged ones."), NULL,
 		customize(B_TRANSLATE("Customize" B_UTF8_ELLIPSIS), kMsgOpenPreferences, 5));

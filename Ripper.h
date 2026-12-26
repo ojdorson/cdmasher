@@ -20,6 +20,8 @@ enum Format {
 	FORMAT_OPUS,
 	// the whole disc as one FLAC file with a cue sheet, not a format of single tracks
 	FORMAT_IMAGE,
+	// uncompressed copies: the ripped audio as it is, with tags in an ID3v2 chunk
+	FORMAT_WAV,
 	FORMAT_COUNT
 };
 

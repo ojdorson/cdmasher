@@ -140,6 +140,8 @@ enum {
 	kMsgQuery = 'qury',
 	kMsgApplyLayout = 'lyAp',
 	kMsgModelChosen = 'lyMd',
+	kMsgSetupOneFolder = 'stOf',
+	kMsgOneFolderChosen = 'stOc',
 	kMsgTargetChosen = 'lyTg',
 	kMsgPreviousMatch = 'mPrv',
 	kMsgNextMatch = 'mNxt',
@@ -263,7 +265,7 @@ Qualities(Format format, int32& count)
 
 // rough output rates in bytes per second, for the free space check
 static const off_t kRates[FORMAT_COUNT] = { 40000, 125000, 125000, 34000, 34000, 26000,
-	125000 };
+	125000, 176400 };
 
 // the pause before a newly inserted disc rips itself
 static const int32 kAutoRipSeconds = 10;
@@ -1394,6 +1396,11 @@ DiscPanel::_BuildLayout()
 		fEnabled[row]->SetValue(fSettings.formats[_RowFormat(row)].enabled);
 	}
 
+	fWav = new BCheckBox("wav", B_TRANSLATE("WAV"), new BMessage(kMsgOutputChanged));
+	fWav->SetValue(fSettings.formats[FORMAT_WAV].enabled);
+	fWav->SetToolTip(B_TRANSLATE("Also saves each track as an uncompressed WAV file, in the "
+		"WAV folder set in Preferences.\nTags go in the file; the audio is checked and a "
+		"checksum of it is kept in an attribute."));
 	fImage = new BCheckBox("image", B_TRANSLATE("Save whole-disc image"),
 		new BMessage(kMsgOutputChanged));
 	fImage->SetFont(be_bold_font);
@@ -1445,6 +1452,9 @@ DiscPanel::_BuildLayout()
 	formatRow->GroupLayout()->AddView(fEnabled[0]);
 	formatRow->GroupLayout()->AddView(fFormat[0]);
 	formatRow->GroupLayout()->AddView(fQuality);
+	formatRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateHorizontalStrut(
+		be_plain_font->Size()));
+	formatRow->GroupLayout()->AddView(fWav);
 	formatRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	fSummary = new SummaryView();
 
@@ -1875,6 +1885,23 @@ DiscPanel::MessageReceived(BMessage* message)
 				_ShowPreferences();
 			}
 			break;
+
+		case kMsgSetupOneFolder:
+			_ChooseLayoutFolder(kMsgOneFolderChosen, B_TRANSLATE("Use this folder"));
+			break;
+
+		case kMsgOneFolderChosen:
+		{
+			// every format saves into it; albums are told apart by their names and extensions
+			entry_ref ref;
+			if (message->FindRef("refs", &ref) == B_OK) {
+				for (int32 format = 0; format < FORMAT_COUNT; format++) {
+					if (format != FORMAT_IMAGE && format != FORMAT_WAV)
+						_SetFolder(format, ref);
+				}
+			}
+			break;
+		}
 
 		case kMsgPrefsChooseModel:
 			_ChooseLayoutFolder(kMsgModelChosen, B_TRANSLATE("Copy layout"));
@@ -5538,6 +5565,8 @@ DiscPanel::_UpdateSummary()
 		}
 		add(part);
 	}
+	if (fWav->Value() == B_CONTROL_ON)
+		add("WAV");
 	if (fImage->Value() == B_CONTROL_ON)
 		add(B_TRANSLATE("whole-disc image"));
 	if (text.IsEmpty())
@@ -5623,11 +5652,12 @@ DiscPanel::_UpdateControls()
 	bool formats = false;
 	for (BCheckBox* box : fEnabled)
 		formats = formats || box->Value() == B_CONTROL_ON;
-	formats = formats || fImage->Value() == B_CONTROL_ON;
+	formats = formats || fImage->Value() == B_CONTROL_ON || fWav->Value() == B_CONTROL_ON;
 	// the image holds the whole disc, so with nothing else on, no track needs to be ticked
 	tracks = tracks || (fImage->Value() == B_CONTROL_ON && fEnabled[0]->Value() != B_CONTROL_ON
 		&& fEnabled[1]->Value() != B_CONTROL_ON);
 	fImage->SetEnabled(!ripping);
+	fWav->SetEnabled(!ripping);
 	_UpdateSummary();
 
 	fSourceMenu->SetEnabled(!ripping && disc);
@@ -6384,6 +6414,13 @@ DiscPanel::_StartRip()
 			int32 chosen = fSettings.quality[output.format];
 			output.quality = qualities[chosen >= 0 && chosen < count ? chosen : 0].argument;
 		}
+		job.outputs.push_back(output);
+	}
+	if (fWav->Value() == B_CONTROL_ON) {
+		Output output;
+		output.format = FORMAT_WAV;
+		output.folder = fSettings.formats[FORMAT_WAV].folder;
+		output.names = fSettings.names;
 		job.outputs.push_back(output);
 	}
 	// a redo of some tracks, or a retry, has no use for the whole disc
@@ -7575,6 +7612,7 @@ DiscPanel::_SaveSettings()
 	for (int32 row = 0; row < kRows; row++)
 		fSettings.formats[_RowFormat(row)].enabled = fEnabled[row]->Value() == B_CONTROL_ON;
 	fSettings.formats[FORMAT_IMAGE].enabled = fImage->Value() == B_CONTROL_ON;
+	fSettings.formats[FORMAT_WAV].enabled = fWav->Value() == B_CONTROL_ON;
 	BMenuItem* marked = fQuality->Menu()->FindMarked();
 	if (marked != NULL)
 		fSettings.quality[fSettings.lossyFormat] = fQuality->Menu()->IndexOf(marked);
