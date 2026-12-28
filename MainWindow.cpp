@@ -1,3 +1,5 @@
+#include "BackupPrompt.h"
+#include "OfferApp.h"
 #include "GenreChoice.h"
 #include "MainWindow.h"
 #include "ClearRows.h"
@@ -123,6 +125,7 @@ enum {
 	kMsgReleaseLoaded = 'rlLd',
 	kMsgLibrary = 'lbry',
 	kMsgOpenPantry = 'opPn',
+	kMsgOpenDumbwaiter = 'opDw',
 	kMsgPreferences = 'stup',
 	kMsgDeskbar = 'dskb',
 	kMsgDesktop = 'dskT',
@@ -1789,12 +1792,11 @@ DiscPanel::MessageReceived(BMessage* message)
 		}
 
 		case kMsgOpenPantry:
-			// Pantry manages the library; without it, its web page explains
-			if (be_roster->Launch("application/x-vnd.OJDorson-Pantry") != B_OK)
-			{
-				char* url = (char*)"https://github.com/ojdorson/pantry";
-				be_roster->Launch("application/x-vnd.Be.URL.https", 1, &url);
-			}
+			OpenOrInstallApp(kPantryApp);
+			break;
+
+		case kMsgOpenDumbwaiter:
+			OpenOrInstallApp(kDumbwaiterApp);
 			break;
 
 		case kMsgLibrary:
@@ -6726,6 +6728,8 @@ DiscPanel::_RipFinished(BMessage* message)
 	fLastRipDisc = fDisc.id;
 	fOutcomeCurrent = true;
 	fRipSession = true;
+	if (succeeded)
+		OfferBackup("CD Masher");
 	fLastRipAlbum = fAlbum.title;
 	fLastRip.SetToFormat("%s saved=%d failed=%d skipped=%d uncertain=%d accuraterip=%d/%d "
 		"ctdb=%d/%d repaired=%d seconds=%d retryable=%d image=%s", canceled ? "stopped" : failed > 0 || uncertain > 0 ? "problems" : "done",
@@ -7958,7 +7962,7 @@ MainWindow::_BuildMenus()
 	BLayoutBuilder::Menu<>(menuBar)
 		.AddMenu(B_TRANSLATE("App"))
 			.AddItem(B_TRANSLATE("About CD Masher"), B_ABOUT_REQUESTED)
-			.AddItem(B_TRANSLATE("User Guide"), kMsgUserGuide)
+			.AddItem(B_TRANSLATE("User Guide"), kMsgUserGuide, 'H')
 			.AddItem(B_TRANSLATE("Check for updates" B_UTF8_ELLIPSIS), kMsgUpdateNow)
 			.AddItem(B_TRANSLATE("Preferences" B_UTF8_ELLIPSIS), kMsgPreferences, ',')
 			.AddItem(B_TRANSLATE("Setup assistant" B_UTF8_ELLIPSIS), kMsgSetup)
@@ -7987,6 +7991,7 @@ MainWindow::_BuildMenus()
 				kMsgApplyLayout)
 			.AddSeparator()
 			.AddItem(B_TRANSLATE("Open Pantry"), kMsgOpenPantry)
+			.AddItem(B_TRANSLATE("Open Dumbwaiter"), kMsgOpenDumbwaiter)
 		.End();
 
 	BLayoutBuilder::Menu<>(menuBar)
