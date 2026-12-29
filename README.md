@@ -91,7 +91,8 @@ Settings for each drive, including how it reads:
 
 This is only needed to build from source. Installing the .hpkg doesn't need it.
 
-    pkgman install lame flac_tools ffmpeg8_tools curl taglib2 taglib2_devel
+    pkgman install lame flac_tools ffmpeg8_tools curl taglib2 taglib2_devel libcdio_devel \
+        libcdio_paranoia_devel
     make
 
 To make a package, run `packaging/make-package.sh` on Haiku.
