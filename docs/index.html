@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CD Masher user guide</title>
+<style>
+body { font-family: sans-serif; line-height: 1.5; margin: 0; color: #222; }
+main { max-width: 46em; margin: 0 auto; padding: 1em 1.5em 3em; }
+h1 { border-bottom: 3px solid #ff8a1f; padding-bottom: .2em; }
+h2 { border-bottom: 2px solid #ff8a1f; padding-bottom: .1em; margin-top: 2em; }
+h3 { color: #008e97; margin-top: 1.5em; }
+a { color: #008e97; }
+code, pre { font-family: monospace; background: #f2f2f2; }
+code { padding: 0 .25em; }
+pre { padding: .6em .8em; overflow-x: auto; }
+blockquote { margin: 1em 0; padding: .1em 1em; border-left: 4px solid #008e97;
+	background: #f2f8f8; }
+img { max-width: 100%; height: auto; border: 1px solid #ccc; }
+.pic { text-align: center; }
+nav { background: #f2f2f2; border: 1px solid #ccc; padding: .5em 1.2em; margin: 1em 0; }
+nav ul { margin: .3em 0; padding-left: 1.2em; columns: 2; }
+</style>
+</head>
+<body>
+<main>
+<h1>CD Masher user guide</h1>
+<p>CD Masher rips audio CDs into tagged music files, with covers, Haiku file attributes and a record of how each file was read.</p>
+<p class="pic"><img src="screenshots/main-window.png" alt="CD Masher&#x27;s main window, with a tab for each of seven drives"></p>
+<blockquote><p><strong>Have more than one optical drive?</strong> CD Masher reads from all of them at the same time, with a tab for each drive, a monitor that shows every drive at once, and help for the discs Haiku fails to mount. Start with <a href="#several-drives-at-once">Several drives at once</a>.</p></blockquote>
+
+<nav>
+<strong>Contents</strong>
+<ul>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#disc-details">Disc details</a></li>
+<li><a href="#formats">Formats</a></li>
+<li><a href="#ripping">Ripping</a></li>
+<li><a href="#several-drives-at-once">Several drives at once</a></li>
+<li><a href="#the-strip">The strip</a></li>
+<li><a href="#the-rip-monitor-the-deskbar-item-and-the-desktop-widget">The Rip monitor, the Deskbar item and the desktop widget</a></li>
+<li><a href="#rip-when-inserted">Rip when inserted</a></li>
+<li><a href="#getting-a-good-rip">Getting a good rip</a></li>
+<li><a href="#rip-logs-and-cue-sheets">Rip logs and cue sheets</a></li>
+<li><a href="#your-library">Your library</a></li>
+<li><a href="#scripting-for-developers">Scripting (for developers)</a></li>
+<li><a href="#the-menus">The menus</a></li>
+<li><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#updating-and-removing">Updating and removing</a></li>
+<li><a href="#reporting-a-bug">Reporting a bug</a></li>
+</ul>
+</nav>
+<h2 id="quick-start">Quick start</h2>
+<ol><li>
+Insert an audio CD. CD Masher looks it up.
+</li><li>
+Check the album details and cover.
+</li><li>
+At the bottom of the window, tick the lossless format, the lossy format or both, and choose each one's format (and the lossy quality) from the menus beside the boxes.
+</li><li>
+Click <strong>Rip</strong>. If a format has no folder yet, you're asked for one.
+</li><li>
+With several drives, put a disc in each one, and click <strong>Rip</strong> on each drive's tab. They all rip at once (<a href="#several-drives-at-once">Several drives at once</a>).
+</li></ol>
+<p>Under the album details a coloured strip tells you what's known about the disc and what to do next (see <a href="#the-strip">The strip</a>). A disc CD Masher has never seen gets none.</p>
+<blockquote><p>The setup assistant opens by itself the first time you run CD Masher, and is always under <strong>App &gt; Setup assistant</strong>. It lists what needs setting up (tools, folders, attributes, indexes, verification, your drive's offset and where disc details come from), says what is recommended, and either applies it for you or opens the place where you can choose for yourself. Preferences changes take effect right away.</p></blockquote>
+<h2 id="disc-details">Disc details</h2>
+<p>CD Masher shows the likeliest release first. When there are several, the arrows beside the details step through them, and the <strong>Source</strong> menu switches between them:</p>
+<p>The menu lists the sources best first. A source you turn off in <strong>Preferences &gt; Lookup</strong> isn't asked and isn't in the menu; turned on again, it is asked at the next disc, or with <strong>Disc &gt; Look up Album again</strong>. The <strong>Preferred source</strong> is shown first when it has a match.</p>
+<ul><li>
+<strong>MusicBrainz:</strong> releases, covers, composers and original years.
+</li><li>
+<strong>Discogs:</strong> genre, label, catalog numbers and track titles, found by the disc's barcode or by the album's names. It needs a free token from your own Discogs account: in <strong>Preferences &gt; Lookup</strong> choose <strong>Get a token on Discogs</strong>, sign in, choose <strong>Generate new token</strong>, and paste it into the token field. The token stays on your computer. Without one, Discogs is simply skipped. Discogs censors some titles, so MusicBrainz is usually better for names.
+</li><li>
+<strong>gnudb:</strong> a large community database of titles. It's off until you turn it on in Preferences and enter your own email address, which gnudb asks for with every lookup. Your address is sent only to gnudb, and only while it's on. It doesn't change Haiku's own lookup when a disc mounts.
+</li><li>
+<strong>Haiku (CD-Text or gnudb):</strong> the names Haiku itself shows for the disc. The match line calls them "What Haiku shows for the disc".
+</li><li>
+<strong>CD-Text (read when chosen):</strong> titles stored on some discs. The match line calls them "Text stored on the disc". Works offline. It is read only when you choose it from the Source menu, because some drives spend five to ten seconds over it, and the other drives on the same controller would wait.
+</li></ul>
+<p><strong>Search by name…</strong> is the last item of the Source menu, and opens the <strong>Search by name or ID</strong> window, for a disc nothing matched, or a single or promo that matched only on its length. Type the artist and the album or a track name, or paste a MusicBrainz or Discogs release ID or web address into the <strong>Release ID</strong> box, and pick the release the disc belongs to. For a disc of one to three tracks the search looks at recordings, and each row shows its release's own artist and the length of the matching track: only the releases whose track is within three seconds of the disc's track in that place are listed, with a box to also show the rest. For a longer disc it searches releases by track count. Discogs is searched as well once its token is set. Whatever you choose is remembered for that disc.</p>
+<p class="pic"><img src="screenshots/source-menu.png" alt="The Source menu"></p>
+<p class="pic"><img src="screenshots/name-search.png" alt="Search by name"></p>
+<p><strong>Preferences &gt; Lookup</strong> has a checkbox for each source. A source that is turned off isn't asked and isn't in the Source menu.</p>
+<p class="pic"><img src="screenshots/preferences-lookup.png" alt="Choosing where disc details come from"></p>
+<p>Every field can be edited. The check column picks which tracks to rip, and the fields under the list edit the selected track. Right-click the column titles to show or hide <strong>Composer</strong> and <strong>ISRC</strong>. Check <strong>Compilation</strong> for an album by various artists.</p>
+<p><strong>Year</strong> is the album's first release. <strong>This release</strong> is the date of your pressing, and is kept separately.</p>
+<p>Looked-up names get ordinary keyboard punctuation, such as straight quotes, so you can type them when searching. Accented letters and other scripts are kept.</p>
+<h3 id="cd-masher-remembers-each-disc">CD Masher remembers each disc</h3>
+<p>When you rip a disc, CD Masher saves what you decided about it: the release you picked, or your own edits to it, and the cover you chose. The next time that disc goes in, those details are on screen at once, before any lookup has answered, and even without a network. The lookups still run in the background.</p>
+<ul><li>
+A match you picked without editing is shown under its own source. If you edited anything, the <strong>Source</strong> menu shows <strong>Your edits (from previous rip)</strong>, and your edits stay on top of whatever the lookup says, so a fixed database entry still reaches the fields you left alone.
+</li><li>
+If the lookups now offer releases that weren't on offer when you saved, the match line says <strong>N new matches since you saved this</strong> and the new ones are marked <strong>new</strong>. CD Masher never switches to them by itself.
+</li><li>
+<strong>Disc &gt; Forget saved details for this disc</strong> starts over for the disc in front of you. <strong>Disc &gt; Look up Album again</strong> (Alt+R) ignores the saved details once and looks again.
+</li><li>
+The saved details of a disc are small files in the CD Masher settings folder, one per disc, kept until you forget them.
+</li></ul>
+<h3 id="covers">Covers</h3>
+<p class="pic"><img src="screenshots/preferences-artwork.png" alt="Artwork preferences"></p>
+<p>The arrows beside the cover step through the covers of all the matching releases, square ones and the largest first. Click the cover to see it full size, where you can zoom and pan. To use your own, drag an image file from Tracker onto it.</p>
+<p>Covers come from the Cover Art Archive (through MusicBrainz), iTunes, Deezer, Discogs and a picture already in the album folder. Turn each on in <strong>Preferences &gt; Artwork</strong>; the cover viewer says where the picture shown came from.</p>
+<p>Lossy and lossless files each have their own cover size: the original, 1200, 1000 or 600 pixels, or none. Choose them in <strong>Preferences &gt; Artwork</strong>, where <strong>Also save the original cover in the album folder</strong> keeps the full picture beside the music.</p>
+<p>To change one track's title, artist or composer, double-click it. A small window stays open beside the main one, with <strong>Previous</strong> and <strong>Next</strong> (or Alt+[ and Alt+]) to step through the tracks; each track shows its own details as you go.</p>
+<h2 id="formats">Formats</h2>
+<p>One lossless and one lossy format can be made from a single read of the disc. Choose them in the row at the bottom of the main window: a box and a format for the lossless files (FLAC or ALAC), a box and a format for the lossy files, and the lossy quality. Preferences &gt; Ripping shows the same choices.</p>
+<p class="pic"><img src="screenshots/preferences-ripping.png" alt="Ripping preferences"></p>
+<ul><li>
+<strong>Lossless:</strong> FLAC or Apple Lossless (ALAC). Nothing is lost, so there's no quality setting.
+</li><li>
+<strong>WAV:</strong> an uncompressed copy of each track, for editors, DJ software and anything that wants plain audio. It has its own box (<strong>WAV</strong>) at the end of the format row and its own folder in <strong>Preferences &gt; Library</strong>. The tags are written in the file (an ID3v2 chunk, with the cover) and as Haiku attributes. WAV has no checksum of its own, so CD Masher also stores one of the audio in the file's <strong>Rip:AudioHash</strong> attribute: Pantry's <strong>Verify rips</strong> uses it to tell if a WAV has changed since the rip. A multi-disc album's file names carry the disc and track number, like the other formats.
+</li><li>
+<strong>MP3:</strong> V0 (the default, about 245 kbps), 320, V2 or V4.
+</li><li>
+<strong>AAC:</strong> 256, 192 or 128 kbps.
+</li><li>
+<strong>Ogg Vorbis:</strong> q8, q6 or q5, about 256 to 160 kbps.
+</li><li>
+<strong>Opus:</strong> 192, 160, 128 or 96 kbps.
+</li></ul>
+<p>MP3 files get ID3v2.3 tags. You can add ID3v1 for very old players, but it cuts text at 30 characters (<strong>Preferences &gt; Ripping</strong>).</p>
+<p class="pic"><img src="screenshots/preferences-library.png" alt="Folder preferences"></p>
+<p>Each format has its own folder, set in <strong>Preferences &gt; Library</strong>. As standard, albums are arranged like this:</p>
+<pre>Album Artist/Album/01 - Title
+Album Artist/Album/1-01 - Title            (more than one disc)
+Album Artist/Album/01-01 - Title           (ten discs or more)
+Compilations/Album/01 - Artist - Title</pre>
+<h3 id="your-own-file-names">Your own file names</h3>
+<p><strong>Preferences &gt; File names</strong> has a pattern for albums and one for compilations, each with an example under it. Type in a field, or click a tag to put it where the cursor is. A slash starts a folder. The tags are:</p>
+<ul><li>
+<strong>The album:</strong> <code>{album artist}</code>, <code>{album}</code>, <code>{year}</code> (first release), <code>{genre}</code>, <code>{disc}</code>
+</li><li>
+<strong>The track:</strong> <code>{track}</code>, <code>{title}</code>, <code>{artist}</code>, <code>{composer}</code>, <code>{length}</code>, <code>{isrc}</code>
+</li><li>
+<strong>This release:</strong> <code>{label}</code>, <code>{release date}</code>, <code>{release year}</code>, <code>{catalog}</code>, <code>{country}</code>, <code>{barcode}</code>
+</li></ul>
+<p>A tag with nothing to show is left out, along with brackets it leaves empty. To keep pressings of an album apart, try <code>{album artist}/{album} ({release year}, {catalog})/{track} - {title}</code>.</p>
+<p>A pattern needs at least one folder, and <code>{track}</code> in the file name. On multiple-disc sets <code>{track}</code> reads like 1-01, unless the pattern has <code>{disc}</code>. In sets of ten discs or more, disc numbers get two digits (01-01) so they sort in order. <strong>Default</strong> brings back the standard patterns. Files already saved aren't renamed.</p>
+<p class="pic"><img src="screenshots/preferences-names.png" alt="File names preferences"></p>
+<p>If files already exist, you can replace them or skip them.</p>
+<h2 id="ripping">Ripping</h2>
+<p>Click <strong>Rip</strong>. The disc beside the status lines fills as it's read. While tracks wait their turn the <strong>Status</strong> column says what they're waiting for: <strong>Waiting: read</strong>, <strong>Waiting: careful read</strong>, <strong>Waiting: Recover</strong>, <strong>Waiting: encode</strong> (read, waiting for an encoder) or <strong>Waiting: repair check</strong>. Each file is encoded and then checked: it has to decode to the right length, and lossless files have to match the audio that was read.</p>
+<p class="pic"><img src="screenshots/rip-progress.png" alt="A rip in progress, with tracks waiting their turn"></p>
+<p>When a rip ends, a small drawing of the album's folder lists the files it saved. Click it to open the folder in Tracker. It is the lossless format's folder if there is one, and it appears after every rip that wasn't stopped, also when some tracks are in doubt or the files were already there.</p>
+<p>A track's final status is one of:</p>
+<ul><li>
+<strong>AccurateRip ✔</strong>, <strong>CTDB ✔</strong>, <strong>Repaired ✔</strong> or <strong>Drives agree:</strong> a database, or several drives, vouch for it.
+</li><li>
+<strong>AccurateRip: mismatch:</strong> AccurateRip has entries for the track and the audio matches none of them.
+</li><li>
+<strong>Read cleanly:</strong> the drive read it without trouble, but nothing could verify it.
+</li><li>
+<strong>Read with trouble:</strong> the drive retried or paused, and nothing verified it.
+</li><li>
+<strong>Uncertain:</strong> careful reading's own reads disagreed.
+</li><li>
+<strong>Failed</strong>, <strong>Skipped</strong> (the files were already there) or <strong>Silent</strong>.
+</li></ul>
+<p>When a rip finishes, <strong>one notification</strong> says which drive it was, how many tracks verified, and what's left to look at. It is red only when a file didn't save. Click it to go to that drive's tab. A disc that goes straight on to a careful read or to Recover isn't finished yet, so it gets its notification at the end of the whole sequence, and a banner says what is happening in the meantime. If a rip ends with a dialog instead, its <strong>OK</strong> takes you to that drive's tab.</p>
+<p class="pic"><img src="screenshots/notification.png" alt="The notification when a rip finishes"></p>
+<ul><li>
+<strong>Files that already exist:</strong> when you rip a disc whose files are already there, a prompt asks. <strong>Skip them</strong> rips only the missing files, and if every file is already there it says <strong>Nothing to rip: every file already exists</strong> and starts nothing. <strong>Replace</strong> rips them all again.
+</li><li>
+<strong>Eject disc when done:</strong> ejects after a rip with no failures.
+</li><li>
+<strong>Stop:</strong> ends the rip. Unfinished files are removed.
+</li><li>
+<strong>Eject:</strong> at the bottom left, or <strong>Disc &gt; Eject disc</strong>. Quitting during a rip asks first, and <strong>Keep ripping</strong> is the default answer.
+</li></ul>
+<p>Each track's <strong>Status</strong> stays until the disc is taken out, so a redo of one or two tracks leaves the others' results in place, and the <strong>Last rip</strong> figures stay on a drive's tab until its next rip finishes. A disc put back in starts fresh.</p>
+<p>Hidden audio before track 1 is offered as track 0, and isn't saved if it's only silence.</p>
+<h3 id="choosing-tracks">Choosing tracks</h3>
+<p>At first every track is ticked, and <strong>Rip</strong> rips them all. Once you click a track's box, only the ticked tracks are ripped: click a box to rip only that track; Command or Control click adds or removes one; Shift click selects a range. A grey check means the track comes along because you chose something around it. Right-click a track for <strong>Only this track</strong>, <strong>All except this track</strong>, <strong>Select all tracks</strong>, <strong>Recover this track</strong> and <strong>Use another release's copy</strong>. <strong>Disc &gt; Select all tracks</strong> ticks them all again.</p>
+<h2 id="several-drives-at-once">Several drives at once</h2>
+<p>CD Masher was built for machines with more than one optical drive. Every drive gets its own tab, every drive can rip at the same moment, and everything that can go wrong in a stack of discs, such as a disc that won't mount, a drive that struggles or a track that won't verify, is handled for each drive on its own, without holding up the others. It has been tested with seven drives, loaded with seven discs at the same time and ripping together.</p>
+<p class="pic"><img src="screenshots/rip-progress.png" alt="Seven drives ripping at once: the tabs show each drive&#x27;s progress"></p>
+<h3 id="ripping-a-stack-of-discs">Ripping a stack of discs</h3>
+<ol><li>
+<strong>Put a disc in every drive.</strong> CD Masher mounts each one and looks it up. If a disc isn't noticed, see <a href="#when-haiku-doesnt-notice-a-disc">When Haiku doesn't notice a disc</a>.
+</li><li>
+<strong>Look over each tab.</strong> The tab in front is the drive you're working with. Alt+1 to Alt+9 jump to the first nine tabs.
+</li><li>
+<strong>Click Rip on each tab.</strong> Ripping starts at once; a tab's label shows its progress, such as "Mingus 41%". You can keep editing a disc's details on one tab while another rips.
+</li><li>
+<strong>Watch them all</strong> in the Rip monitor, the Deskbar item or the desktop widgets (see <a href="#the-rip-monitor-the-deskbar-item-and-the-desktop-widget">The Rip monitor, the Deskbar item and the desktop widget</a>).
+</li><li>
+<strong>Take each disc out when its notification says it is done.</strong> Each finished rip gets one notification that names the drive, the album and how many tracks verified. Click it to go to that drive's tab. With <strong>Eject disc when done</strong> ticked, a disc comes out by itself after a clean rip, and you can put the next one in.
+</li></ol>
+<p><strong>Rip when inserted</strong> is for one drive only. With several, a disc put in one drive could start ripping while you are busy with another, so the menu item is greyed out.</p>
+<h3 id="the-tabs">The tabs</h3>
+<p>Each tab is named for the album in that drive. While it rips, it adds its progress. A set's discs say which they are, such as "Spiders (disc 2)". An empty drive says "No disc". When the tabs don't all fit, only the longest labels are cut, and the <strong>Drives</strong> menu always lists every drive with its whole album name.</p>
+<p>Hover a tab for the drive's make and model and your own nickname for it. Give each drive a nickname in <strong>Preferences &gt; Drive</strong>, where its offset, read speed and warm-up are also set: they belong to the drive, not to the disc, so each drive keeps its own.</p>
+<h3 id="the-drives-menu">The Drives menu</h3>
+<p class="pic"><img src="screenshots/drives-menu.png" alt="The Drives menu with seven drives"></p>
+<p>The menu is called <strong>Drive</strong> when you have one drive and <strong>Drives</strong> when you have several. It lists every drive (the check mark is the tab in front; Alt+1 to Alt+9 are the shortcuts), then holds the tray commands and <strong>Drive preferences…</strong>, which opens Preferences on the drive you are looking at.</p>
+<ul><li>
+<strong>Open all trays</strong> (with one drive, <strong>Open tray</strong>) opens the tray of every drive that isn't busy. A drive in the middle of a rip is left alone: a tray can't be opened under a rip.
+</li><li>
+<strong>Close all trays</strong> (<strong>Close tray</strong>) closes every open tray it can. A drive that refuses to close its tray by command is remembered and skipped from then on; push its tray in by hand.
+</li><li>
+Each tab also has its own <strong>Eject</strong> button, and <strong>Load</strong> brings that drive's tray back in.
+</li></ul>
+<h3 id="how-fast-several-rips-go">How fast several rips go</h3>
+<p>The drives read at the same time, but how fast that is depends on your hardware. Haiku's AHCI driver gives a controller one command at a time, so drives that share a controller card can wait for each other. If a drive shares a controller with the disk your music is saved to, CD Masher lets those rips take turns instead of letting the disk stall: the Rip monitor shows an hourglass on a drive that is waiting its turn. Encoding runs on every processor thread, so it rarely holds a rip up.</p>
+<h3 id="when-haiku-doesn-t-notice-a-disc">When Haiku doesn't notice a disc</h3>
+<p>With several drives, Haiku's disk system can miss a disc being put in, so the disc sits in its drive without being mounted. This was seen when seven discs went in at once: Haiku mounted three of them. CD Masher deals with it for you:</p>
+<ol><li>
+A tab whose drive has a disc that Haiku hasn't mounted says "Haiku hasn't noticed the disc in this drive. CD Masher is asking it to look, and will move the tray if that doesn't help."
+</li><li>
+CD Masher asks Haiku to look again, several times.
+</li><li>
+If that doesn't work, and the drive can close its own tray, it moves the tray out and back in, up to three times, resting a little longer each time, until Haiku sees the disc.
+</li></ol>
+<p>It only does this for audio discs, never in a drive that is in use, and never in a drive that has refused to close its tray by command (that drive's tray is left alone, and you push it in by hand). <strong>Mount</strong> and <strong>Load</strong> on a tab do the same at once, when you don't want to wait.</p>
+<h3 id="a-drive-that-struggles">A drive that struggles</h3>
+<p>If a drive is reading below 0.3× for 45 seconds, a strip appears in its tab: <strong>Stop and try another drive…</strong> lists the drives that haven't read the disc, and when you choose one it stops the rip, ejects the disc, opens that drive's tray and brings its tab forward. <strong>Just stop and eject</strong> only ejects. <strong>Keep trying</strong> hides the strip. When the tab isn't in front, or the window isn't, a notification says which drive is struggling, and clicking it brings that tab forward. A disc a drive can't read takes ten to fifteen seconds to give up and eject, which is the drive's own error recovery.</p>
+<p>More drives also mean better rips. A track that won't verify can be tried in another drive, and <strong>Recover</strong> combines the readings of every drive that has read the disc. See <a href="#when-a-track-wont-verify">When a track won't verify</a>.</p>
+<h3 id="tips">Tips</h3>
+<ul><li>
+<strong>Put the drives to work early.</strong> Load all your discs first, then start the rips one after another; the first ones are already moving while you start the last.
+</li><li>
+<strong>Use the nicknames.</strong> On the Rip monitor and in notifications, "Dell Internal" or "Left drive" is easier to follow than a model number.
+</li><li>
+<strong>A tab that still shows a disc that's gone:</strong> some drives never tell Haiku that a disc was taken out, so Haiku keeps listing it. When you look at a tab, CD Masher asks the drive whether it still has a disc and clears the tab if it doesn't.
+</li><li>
+<strong>Scripting</strong> with <code>hey</code> addresses the tab in front, so choose a tab (Alt+1 to Alt+9) before you script it.
+</li></ul>
+<h2 id="the-strip">The strip</h2>
+<p class="pic"><img src="screenshots/strip-struggling.png" alt="A drive that struggles with a track: the strip offers another drive"></p>
+<p class="pic"><img src="screenshots/strip-done-what-it-can.png" alt="When a drive has done what it can"></p>
+<p>Under the tabs a strip says what is known about the disc in that drive and offers what can still help. There is one strip at a time. A disc CD Masher has never seen gets none, and a disc that verified completely gets none after a rip.</p>
+<p><strong>When a disc goes in</strong>, from your library and from what earlier tries found:</p>
+<ul><li>
+<strong>Already in your library, and verified.</strong> Shows what each format holds. <strong>Show folder</strong> opens it.
+</li><li>
+<strong>In your library and verified, but not yet as MP3.</strong> <strong>Rip as MP3</strong> rips the disc for the format that isn't there.
+</li><li>
+<strong>Already in your library: 12 of 16 tracks</strong>, or <strong>4 tracks in your library aren't verified.</strong> <strong>Rip the N missing or unverified</strong> reads only those.
+</li><li>
+<strong>3 tracks didn't verify last time. Try them in this drive?</strong> For a drive that hasn't read the disc yet. <strong>Try in this drive</strong> reads those tracks plainly, and goes on by itself if they still don't verify (see <a href="#when-a-track-wont-verify">When a track won't verify</a>).
+</li><li>
+<strong>N tracks still didn't verify</strong>, for a drive that has read the disc. If it only read it plainly, <strong>Try careful reading here</strong>. If it has done what it can: <strong>This drive has done what it can with this disc</strong>, with <strong>Another drive…</strong>, or <strong>Recover</strong> when it's your only drive left.
+</li><li>
+<strong>This is the best we could do.</strong> Every drive has tried. It says how audible the doubtful spots are likely to be.
+</li><li>
+<strong>An earlier try left notes for N tracks, but their files aren't in the library.</strong> <strong>Rip the whole disc</strong>.
+</li></ul>
+<p><strong>More…</strong> on a strip that has notes offers <strong>a different copy of the disc</strong>, for a replacement or a second pressing, and <strong>forget what was learned</strong>.</p>
+<p><strong>When a rip ends</strong>, from what it found:</p>
+<ul><li>
+<strong>N tracks didn't verify, though the rest of the disc did.</strong> <strong>Redo problem tracks</strong> (a careful read) and <strong>Another drive…</strong>.
+</li><li>
+<strong>N tracks couldn't be confirmed: the two reads disagreed.</strong> The best copy is saved; listen to it before you keep it.
+</li><li>
+<strong>None of the tracks match a database…</strong> or <strong>No database knows this disc.</strong> The drive reported no errors, and <strong>Check by careful reading</strong> reads the whole disc twice to check it. After a careful read that agrees: <strong>Read without errors.</strong>
+</li><li>
+<strong>Recover (N)</strong>, when it's your only drive.
+</li><li>
+<strong>N files didn't save.</strong> <strong>Retry failed encodes</strong> encodes them again from the kept audio.
+</li></ul>
+<p><strong>While a rip runs</strong>, a banner explains each automatic step (for example "The plain read matched 12 of 14 tracks; 2 still in doubt. Recovering by rereading…"), and a <strong>struggling drive</strong> gets its own strip: <strong>This drive is having a hard time with this disc.</strong> <strong>Stop and try another drive…</strong> stops the rip, ejects the disc, opens the tray of the drive you choose and brings its tab forward. <strong>Keep trying</strong> hides it.</p>
+<h2 id="the-rip-monitor-the-deskbar-item-and-the-desktop-widget">The Rip monitor, the Deskbar item and the desktop widget</h2>
+<p>With several drives ripping (see <a href="#several-drives-at-once">Several drives at once</a>), the <strong>Rip monitor</strong> shows all of them at once. Open it from <strong>Window &gt; Rip monitor</strong> (Alt+M). Each drive has a disc that fills as it rips, with the percentage in its middle, the drive's nickname, the album, and the reading and encoding speeds. At the bottom, under a rule, are the totals: how many are ripping, the combined speed and how many tracks are done.</p>
+<p class="pic"><img src="screenshots/rip-monitor-column.png" alt="The Rip monitor"></p>
+<ul><li>
+<strong>A mark on the disc</strong> says where it stands: a check for done, an exclamation mark for done with problems, a question mark for not responding, an hourglass for waiting its turn behind another drive on its controller, an eject symbol for an open tray, a square for stopped, and two circular arrows while a track is being recovered.
+</li><li>
+<strong>Hover a disc</strong> for the drive, the album, the time left and how many tracks are done. <strong>Click a drive</strong> in the window to bring its tab forward.
+</li><li>
+<strong>Right-click</strong> for the layout (<strong>Column</strong>, or <strong>Blocks</strong> with the disc above its text), <strong>Drive and album names</strong> (turn it off for just the discs and their speeds) and <strong>Colour of this drive's disc</strong>: twelve colours, or <strong>Other...</strong> for the colour chooser. The colour is remembered for that drive model.
+</li></ul>
+<p>The same view can sit on the desktop. <strong>Window &gt; Desktop drive replicants…</strong> opens a window with it; drag the small handle at its lower right onto the desktop. Each widget remembers its own layout and look: right-click for <strong>Show CD Masher</strong>, the layout and names choices, <strong>Light text</strong>, <strong>Dark text</strong> or <strong>Panel background</strong> (pick whichever reads best on your wallpaper), <strong>Show or hide drag handle</strong> and <strong>Remove from the desktop</strong>. A widget shows its drives as empty once CD Masher is quit.</p>
+<p class="pic"><img src="screenshots/replicant.png" alt="The desktop drive replicants window"></p>
+<p><strong>Window &gt; Show in Deskbar</strong> adds a small disc to the tray. It's grey with no disc, silver with one, and its rim fills in blue as a rip goes, then turns green when it's done or orange if something needs a look. Click it to bring CD Masher forward (it's started if it isn't running); right-click for <strong>Rip</strong>, <strong>Eject</strong> and <strong>Remove from Deskbar</strong>.</p>
+<p class="pic"><img src="screenshots/deskbar-item.png" alt="The Deskbar item"></p>
+<p>The Deskbar item and the widget load their code from the installed CD Masher, so they need it installed (not just run from a build folder).</p>
+<h2 id="rip-when-inserted">Rip when inserted</h2>
+<p>Check <strong>Rip when inserted</strong> to work through a stack of discs. When you insert one, CD Masher looks it up, waits 10 seconds once your preferred source has answered, then rips it with your current settings. With <strong>Eject disc when done</strong> also checked, just feed it the next disc.</p>
+<blockquote><p>Click or press a key in the window to pause the countdown and look around. Click Rip when you're ready.</p></blockquote>
+<p>It won't start by itself if there's no match, or for a disc that was already in the drive when you opened CD Masher. It still stops for questions, such as a missing folder or files that already exist.</p>
+<h2 id="getting-a-good-rip">Getting a good rip</h2>
+<h3 id="drive-offset">Drive offset</h3>
+<p>Each drive starts reading a little early or late. The offset corrects that. On the <strong>Drive</strong> tab of Preferences, <strong>Look up &amp; apply</strong> fetches AccurateRip's public drive list and applies your drive's entry, or you can type your own.</p>
+<p class="pic"><img src="screenshots/preferences-drive.png" alt="Drive"></p>
+<p>An offset only makes tracks begin where they should. An offset doesn't repair read errors, and it doesn't show that a rip was accurate. The few samples that fall outside the disc's audio are saved as silence.</p>
+<h3 id="drive-report">Drive report</h3>
+<p><strong>Drive report…</strong> at the bottom of the <strong>Drive</strong> menu, and at the bottom of <strong>Preferences &gt; Drive</strong> (<strong>Report on all drives…</strong> when you have several), shows what CD Masher knows about your drive or drives: its make, model and firmware, how it is connected, its offset and where it came from, the read speed and what calibration found, and a summary of the rips you made with it (how many tracks AccurateRip and CTDB verified, and how fast it read). It has no names, folders or disc titles. <strong>Copy</strong> puts it on the clipboard, and <strong>Open an issue on GitHub…</strong> opens a new issue with the report filled in, for you to read and send yourself. Nothing is sent unless you do. Reports from many drives show which ones work well.</p>
+<h3 id="read-speed">Read speed</h3>
+<p>A drive left to its own default can swing between speeds and stall. On the <strong>Drive</strong> tab of Preferences, choose one of the speeds the drive supports, or choose <strong>Calibrate this drive…</strong> (with an audio CD in it) to have CD Masher read part of the disc at a series of speeds and pick the fastest that runs cleanly without changing the audio. It takes about a minute. The speed is set before each rip and put back after. <strong>See calibration…</strong> shows what the test found: the date, the speed chosen and what the drive achieved, its own default, any stalls, how long the first read took after the disc settled, whether it caches reads, and whether it can read to the end of the disc.</p>
+<h3 id="warm-up">Warm-up</h3>
+<p>Some drives pause if they've been idle. <strong>Warm up the drive before ripping</strong> gets those pauses out of the way first. It's set for each drive.</p>
+<h3 id="careful-reading">Careful reading</h3>
+<p>Use <strong>Careful reading</strong> for the discs you care most about, or worn ones. It reads through paranoia, confirms where each track starts and ends, then reads the track again and compares. It takes much longer. A track it can't confirm is saved, marked <strong>Uncertain</strong>, and the disc isn't ejected. Listen to it before keeping it.</p>
+<p>If ordinary reading has trouble, such as a failure, retries or long pauses, CD Masher reads those tracks again with Careful reading on its own, unless a database already vouched for them. That replaces their files. A track the drive stopped answering on is left out, since another careful read would only stall it again.</p>
+<blockquote><p>Careful reading shows that separate reads agree. It can't catch a drive that returns the same wrong audio every time. That is what the databases are for: after each rip, CD Masher compares every track with AccurateRip and with the CUETools Database (CTDB), when they know the disc (both can be turned off in Preferences &gt; Verification). A track that matches either is known to be accurate. Both databases leave out a little audio at the very start of the first track and the very end of the last (AccurateRip about 0.07 seconds, CTDB about 0.13), because drives disagree there, so a match vouches for everything else. Only the disc's table of contents is sent.</p></blockquote>
+<p class="pic"><img src="screenshots/preferences-verification.png" alt="Verification preferences"></p>
+<h3 id="repairing-a-damaged-track">Repairing a damaged track</h3>
+<p>If a track matches neither AccurateRip nor CTDB, and CTDB knows the disc, CD Masher downloads its recovery data and tries to correct the track (damage up to about 40 sectors in a row). It only keeps a repair that then matches the database, and a repaired track is checked against AccurateRip again, so it can count as verified by both. It says so in the status, the rip log and the file's <code>Rip:Repaired</code> attribute. This needs the whole disc ripped in one go. Turn it off in <strong>Preferences &gt; Verification</strong>.</p>
+<h3 id="several-drives">Several drives</h3>
+<p>More drives give CD Masher more to work with: each drive has its own offset and settings, a track one drive can't read cleanly may read cleanly in another, and <strong>Recover</strong> combines the readings of every drive that has read a disc. Tabs, trays, mounting and what to do about a struggling drive are in <a href="#several-drives-at-once">Several drives at once</a>.</p>
+<h3 id="when-a-track-won-t-verify">When a track won't verify</h3>
+<p>CD Masher doesn't leave you with a question. After a plain read it works down this list on its own, and tells you each step in the banner:</p>
+<ol><li>
+<strong>A database vouches for it.</strong> Done.
+</li><li>
+<strong>The drive had trouble reading it</strong> (retries, pauses, a failure), and no database vouches for it: it is read again carefully, whatever the number of tracks.
+</li><li>
+<strong>Nothing vouches for it, and the read was clean.</strong> It is saved as <strong>Read cleanly</strong>. If other drives found it doubtful, or you're trying it in a new drive, the steps below carry on.
+</li><li>
+<strong>Another drive.</strong> The strip offers the drives that haven't read the disc. In a new drive, <strong>Try in this drive</strong> reads the tracks plainly first. If they still don't verify, and a database can judge this disc, <strong>Recover</strong> starts by itself, combining the readings other drives saved with this drive's. If no database can judge the disc, a careful read follows, and that is the end.
+</li><li>
+<strong>A drive that has already read the disc</strong> stops after a careful read: it would read the same sectors the same way. The strip offers another drive, or <strong>Recover</strong> when it's your only one.
+</li><li>
+<strong>The best we could do.</strong> When every drive has tried, the strip says so, with how audible the doubtful spots are likely to be.
+</li></ol>
+<p>A few things make this work:</p>
+<ul><li>
+<strong>A database that can't judge.</strong> A disc whose only database entry is another pressing (most tracks match nothing) says nothing about a misread, so its entry is ignored for these decisions. The database has to vouch for at least half of the disc.
+</li><li>
+<strong>A replacement or polished disc.</strong> When a drive that has read the disc is told to rip it again, the question has <strong>Rip only those tracks</strong>, which reads just the tracks that didn't verify, plainly first, and verifies them against the databases.
+</li><li>
+<strong>Read cleanly isn't verified.</strong> A plain read can't see a drive returning slightly wrong audio without an error. Two reads agreeing is evidence, so <strong>Read without errors</strong> after a careful read is worth more.
+</li><li>
+<strong>Recover</strong> reads a track three times in full and rereads each doubtful sector up to twelve rounds, keeps every competing reading and tries combinations against AccurateRip and CTDB (including CTDB's checksum of the whole track). Put the disc in more drives to add their reads; the readings other drives saved are used. When three or more drives of different makes read every sector alike, the track is marked <strong>Drives agree</strong>, which is evidence of its own, but only when no database has other people's rips of that track. If CTDB has rips of it and none match, drives that agree are probably all misreading the same damaged spot, and ripping the whole disc in one go may repair it from CTDB's recovery data.
+</li><li>
+<strong>Use another release's copy</strong> (right-click a track) finds the same recording on another album you have ripped and verified (lossless first), and replaces the track after you confirm. The new file gets this album's tags and is marked Substituted. It may be a different master than the disc's own.
+</li><li>
+<strong>The report</strong> says how likely the doubtful sectors are to be heard: a click or gap, a faint tick, or unlikely to be audible.
+</li></ul>
+<p>If it still doesn't verify, the best copy is kept and its trouble spots are saved in a small record (Library &gt; Tracks that didn't verify). The strip brings the notes back when the disc returns. Once a week CD Masher also looks the track up again from the saved sector checksums, without the disc, in case someone has since submitted a matching rip; this can be turned off in Preferences &gt; Verification. Records older than a year, or beyond 200 MB, are offered for removal.</p>
+<p>If no track of a disc matches a database, CD Masher notes it quietly: the disc is probably a pressing the database lacks. If most tracks match one pressing and a few don't, it rips those again silently when that pressing is well confirmed, and asks first when it isn't. A drive that isn't in AccurateRip's list can find its own offset: <strong>Preferences &gt; Drive &gt; Detect from a disc</strong>.</p>
+<h3 id="replaygain">ReplayGain</h3>
+<p>With <strong>Include ReplayGain tags</strong> on (Preferences &gt; Ripping, on by default), every file gets track ReplayGain tags and, when all of an album's tracks were ripped together, album tags too, in every format (Opus also gets the R128 tags players expect). The audio itself is never changed.</p>
+<h3 id="the-whole-disc-as-one-file">The whole disc as one file</h3>
+<p>Tick <strong>Save whole-disc image</strong> under the format rows in the main window to also save the disc as a single FLAC file with a matching <code>.cue</code> sheet, the form archivists and audiophiles use. It keeps the audio exactly as pressed, including a hidden track before track 1, and the cue sheet marks where each track starts. Choose its folder in <strong>Preferences &gt; Library</strong>. Every track is read for the image, whichever are ticked, and it is checked after encoding like the other files.</p>
+<h3 id="if-an-encode-fails">If an encode fails</h3>
+<p>When reading worked but an encoder failed (a missing tool, a full disk), CD Masher keeps that track's audio for the rest of the session. The failure message offers <strong>Retry failed encodes</strong> (also in the <strong>Disc</strong> menu). Fix the problem, then retry: only the failed files are encoded, from the kept audio, without reading the disc again. The kept audio is deleted when you start another rip or quit.</p>
+<h2 id="rip-logs-and-cue-sheets">Rip logs and cue sheets</h2>
+<p>Every rip is logged in full in CD Masher's cache folder: how each track was read, a CRC-32 of the audio, any pauses or retries, and how long reading waited for the encoders. <strong>Library &gt; Show Rip Logs</strong> opens the folder. Logs of clean rips are cleared after 30 days, and logs that mention trouble are kept for a year.</p>
+<p>Each log starts with the drive, the offset, and the disc's table of contents, then lists every track (both reads' CRCs when Careful reading was on, and what AccurateRip and CTDB said), and ends with a summary and a plain "No errors occurred" or a note that there were doubts. The last line is a SHA-256 of everything above it, so a changed log can be noticed: run <code>sha256sum</code> on the log without its last two lines and compare.</p>
+<p><strong>Preferences &gt; Ripping</strong> can also save a cue sheet, and a short rip log with each track's checksum, in every album folder. A cue sheet can't number a hidden track before track 1, so it only mentions it.</p>
+<h2 id="your-library">Your library</h2>
+<p>CD Masher saves details both as tags inside the files and as Haiku file attributes. The names, types and the reasons behind them are listed in the <a href="https://github.com/ojdorson/haiku-music-attributes">attribute reference</a>, shared with my other music apps.</p>
+<h3 id="attributes-and-searching">Attributes and searching</h3>
+<p><strong>Library &gt; Indexes and attributes</strong> adds the music attributes to Haiku, so Tracker can show them as columns, and adds indexes to your drives, so Find and queries can search them. Music that was on a drive before an index was added needs re-indexing, which the same window does.</p>
+<p class="pic"><img src="screenshots/library.png" alt="Indexes and attributes"></p>
+<h3 id="how-each-file-was-ripped">How each file was ripped</h3>
+<p>Attributes beginning with <code>Rip:</code> record how each file was read, such as whether a second read agreed. The <strong>Library &gt; Queries</strong> menu searches them:</p>
+<ul><li>
+Uncertain rips
+</li><li>
+Tracks read only once, or where a second read agreed
+</li><li>
+Tracks AccurateRip or CTDB verified, that didn't match them, or that are suspect
+</li><li>
+Tracks read carefully, directly from the drive, or without offset correction
+</li><li>
+Rips from the last 7 or 30 days
+</li><li>
+Which drive read them
+</li></ul>
+<p>Every file gets a verdict from each database, in <code>Rip:AccurateRip</code> and <code>Rip:CTDB</code>:</p>
+<ul><li>
+<strong>Verified:</strong> an entry matches.
+</li><li>
+<strong>Mismatch:</strong> the database has entries and none match, but the track was read cleanly. Often your disc is a pressing nobody has submitted.
+</li><li>
+<strong>Suspect:</strong> none match and there is a reason to doubt the track: another track of the disc did match, the read had trouble, or a second read disagreed.
+</li><li>
+<strong>Not in database:</strong> the database has nothing for this track or disc.
+</li><li>
+<strong>Not checked:</strong> the check was off, or the database couldn't be reached.
+</li></ul>
+<p>A query only finds files on drives that have the indexes.</p>
+<h3 id="updating-tags-from-attributes">Updating tags from attributes</h3>
+<p>Changes you make to attributes in Tracker don't reach the tags inside the files. That's the job of <strong>Pantry</strong>, CD Masher's companion for managing the library (<strong>Library &gt; Open Pantry</strong>, or github.com/ojdorson/pantry).</p>
+<h3 id="tracker-columns">Tracker columns</h3>
+<p>Arrange one album folder the way you like, close it, and copy its layout in <strong>Preferences &gt; Library</strong>. New album folders get it, and <strong>Library &gt; Apply music column layout</strong> gives it to existing ones. Only album folders are changed: folders of audio files that belong together. An artist's folder, or one of loose tracks from different albums, is left alone.</p>
+<h3 id="what-cd-masher-keeps-on-disk">What CD Masher keeps on disk</h3>
+<p>Beyond your music, CD Masher keeps a little, and cleans up after itself each time it starts. What it keeps is what can't be fetched again.</p>
+<ul><li>
+<strong>Records of tracks that didn't verify</strong> (the readings Recover works from, in your settings folder): a year, then you're asked. These are the one thing that can't be made again.
+</li><li>
+<strong>Rip logs</strong> (the cache): 30 days, or a year for logs that mention trouble.
+</li><li>
+<strong>The drive log</strong> (your settings folder, a history of each drive's rips): a year.
+</li><li>
+<strong>Cover pictures</strong> (the cache): 30 days, and at most 200 MB. They're fetched again.
+</li><li>
+<strong>Answers from the web</strong> (the cache): two days.
+</li><li>
+<strong>Kept audio of a failed encode</strong>: 30 days.
+</li><li>
+<strong>Working files</strong>, in a hidden folder at the top of the music drive and in the cache: removed at launch, since nothing can be using them then.
+</li></ul>
+<p>CD Masher writes your settings and its records to a temporary file and moves it into place, so a crash or a full disk while it saves can't lose them. It also creates a file's attributes one thread at a time, which keeps several rips from stressing the filesystem together.</p>
+<h2 id="scripting-for-developers">Scripting (for developers)</h2>
+<p>CD Masher can be driven with <code>hey</code>, which is handy for testing without clicking. Address the main window:</p>
+<pre>A=application/x-vnd.OJDorson-CDMasher
+hey $A GET State of Window 0          # starting, ready, ripping, done
+hey $A GET Tracks of Window 0         # one line per track: checked state, title, status
+hey $A GET Last of Window 0           # summary of the last rip: saved, failed, skipped, AccurateRip
+hey $A SET Selection to &quot;1-3,5&quot; of Window 0   # also: all, none, 6
+hey $A DO Rip of Window 0             # rip the checked tracks (never prompts)
+hey $A DO Stop of Window 0
+hey $A DO Eject of Window 0
+hey $A DO Retry of Window 0           # retry failed encodes from the kept audio</pre>
+<p>Other readable and settable properties include PreferredSource (musicbrainz, gnudb, cdtext, haiku or discogs), DiscogsToken (reading says only whether one is set), CoverList and CTDBRepair. Other readable properties: Disc, Status, Stats, Progress and the settings Lossy, Lossless, LossyFolder, LosslessFolder, Careful, EjectWhenDone and Replace (the last three plus the folders and format switches can be set). Errors such as "no disc" or "rip in progress" come back as the <code>hey</code> error text.</p>
+<p><code>tools/hey-test-rip.sh [track] [careful]</code> (run it on the Haiku machine) rips one track to a scratch folder, checks the result, prints the AccurateRip attributes, restores your settings and deletes the output.</p>
+<h2 id="the-menus">The menus</h2>
+<ul><li>
+<strong>App:</strong> Preferences, Setup assistant, User Guide, Check for updates, About, Quit.
+</li><li>
+<strong>Disc</strong> (the disc in the tab in front): Look up Album again, Select all tracks, Eject disc, Rip when inserted (one drive only), Retry failed encodes, Forget saved details for this disc.
+</li><li>
+<strong>Library:</strong> Indexes and attributes, Tracks that didn't verify, Look again at unverified tracks, Apply music column layout, Open Pantry, Queries, Show Rip Logs.
+</li><li>
+<strong>Drives</strong> (<strong>Drive</strong> with one drive): every drive, with its album, then Open tray and Close tray (Open all trays and Close all trays with several drives), then Drive preferences, then Drive report (Report on all drives with several).
+</li><li>
+<strong>Window:</strong> Rip monitor, Show in Deskbar, Desktop drive replicants.
+</li></ul>
+<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
+<ul><li>
+<strong>Alt+R:</strong> look up the album again
+</li><li>
+<strong>Alt+E:</strong> eject the disc
+</li><li>
+<strong>Alt+1 to Alt+9:</strong> go to the tab of the first nine drives (the <strong>Drive</strong> or <strong>Drives</strong> menu lists every drive, with its album)
+</li><li>
+<strong>Alt+M:</strong> the Rip monitor
+</li><li>
+<strong>Alt+,:</strong> Preferences
+</li><li>
+<strong>Alt+Q:</strong> quit
+</li></ul>
+<p>These use your Command key, which is Alt unless you've changed it.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul><li>
+<strong>No match:</strong> try another source, or type the details in. Rip when inserted waits for you.
+</li><li>
+<strong>A disc is in the drive but isn't mounted:</strong> wait a moment, because CD Masher retries and, if the drive can close its tray, cycles it to make Haiku look (see <a href="#when-haiku-doesnt-notice-a-disc">When Haiku doesn't notice a disc</a>). You can click <strong>Mount</strong> to do it at once. If it still doesn't mount, open the tray and close it again by hand. When you put in many discs at once, Haiku can take a few minutes to mount them.
+</li><li>
+<strong>The strip says a disc's notes have no files:</strong> an earlier try of this disc left notes, but its files aren't in your library folders (you moved or deleted them, or the folder changed). Nothing is wrong with the disc; <strong>Rip whole disc</strong> rips it again.
+</li><li>
+<strong>A drive's tray won't close when asked:</strong> some drives can't close their tray by command. Push it in by hand. CD Masher never moves the tray of such a drive just to make Haiku notice a disc.
+</li><li>
+<strong>A tab still shows a disc that's gone:</strong> it clears itself when the drive says its tray is empty or when the rip ends. Click the tab to look again at once.
+</li><li>
+<strong>A track says "Read cleanly" and not "AccurateRip ✔":</strong> the drive read it without trouble, but no database could vouch for it. That's normal for a disc the databases don't have. <strong>Check by careful reading</strong> (on the strip) reads it twice and compares.
+</li><li>
+<strong>A drive is very slow on one disc:</strong> the strip in its tab offers to eject the disc for another drive. A disc that is slow in every drive wants cleaning, from the centre outwards.
+</li><li>
+<strong>A tool is missing:</strong> <strong>App &gt; Setup assistant</strong> shows what's needed and can install it.
+</li><li>
+<strong>A USB drive doesn't show the disc:</strong> Haiku may not mount audio CDs over USB.
+</li><li>
+<strong>MediaPlayer shows a black video area:</strong> that's how Haiku shows files with an embedded cover. The files are fine.
+</li><li>
+<strong>The drive pauses at the start of a disc:</strong> turn on the warm-up.
+</li></ul>
+<h2 id="updating-and-removing">Updating and removing</h2>
+<p>CD Masher doesn't install updates itself. About once a day it asks GitHub whether there is a newer release and, if so, shows a notification once; click it to open the download page. <strong>App &gt; Check for updates</strong> asks right away, and <strong>Preferences &gt; Lookup</strong> turns the daily check off. GitHub sees your address and the version of CD Masher, nothing else. New versions are on the <a href="https://github.com/ojdorson/cdmasher/releases">releases page</a>. Install one in Terminal with <code>pkgman install /path/to/the-downloaded.hpkg</code>. To remove CD Masher, run <code>pkgman uninstall cdmasher</code>.</p>
+<h2 id="reporting-a-bug">Reporting a bug</h2>
+<p>Send bug reports and feature requests to <a href="mailto:development@thedorsons.com">development@thedorsons.com</a>, or open one on the <a href="https://github.com/ojdorson/cdmasher/issues">issues page</a>. A good report has:</p>
+<ul><li>
+<strong>What happened:</strong> what you did, step by step, what you expected and what you got instead. Say whether it happens every time.
+</li><li>
+<strong>CD Masher's version:</strong> from <strong>App &gt; About CD Masher</strong>, plus the package file name from <code>ls /boot/system/packages | grep cdmasher</code> in Terminal.
+</li><li>
+<strong>Haiku's version:</strong> the output of <code>uname -a</code>.
+</li><li>
+<strong>Your drive:</strong> vendor, model, firmware and offset, from <strong>Preferences &gt; Drive</strong>. Say how it's connected, such as SATA, IDE or USB.
+</li><li>
+<strong>The rip log:</strong> <strong>Library &gt; Show Rip Logs</strong> opens the folder. Attach the log of the rip that went wrong.
+</li><li>
+<strong>The disc:</strong> artist, album, and the catalog number or barcode on the case.
+</li><li>
+<strong>A screenshot:</strong> press Print Screen with the problem showing.
+</li></ul>
+<p>If CD Masher crashes, choose to save a report in the window Haiku shows, and attach the file it puts on your Desktop. If a disc isn't seen or reading fails outright, also attach <code>/boot/system/var/log/syslog</code>.</p>
+<blockquote><p>Look through anything you attach first. Logs and screenshots can show your folder and drive names, and the system log holds details about your computer. An issues page is public, so use email for anything you'd rather keep private.</p></blockquote>
+</main>
+</body>
+</html>

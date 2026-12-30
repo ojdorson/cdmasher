@@ -7,7 +7,7 @@ SRCS = DriveReport.cpp SavedDisc.cpp Cleanup.cpp Update.cpp DiscAdvice.cpp Libra
 CORE = shared
 SRCS += $(CORE)/tags/Process.cpp $(CORE)/tags/Payload.cpp $(CORE)/verify/AccurateRip.cpp $(CORE)/verify/CTDB.cpp \
 	$(CORE)/suite/Suite.cpp $(CORE)/genres/Genres.cpp $(CORE)/genres/DefaultGenres.cpp \
-	$(CORE)/ui/GenreEditor.cpp $(CORE)/ui/GuideView.cpp $(CORE)/ui/UserGuideWindow.cpp GenreChoice.cpp \
+	$(CORE)/ui/GenreEditor.cpp GenreChoice.cpp \
 	$(CORE)/ui/BackupPrompt.cpp $(CORE)/ui/OfferApp.cpp $(CORE)/suite/Install.cpp
 LOCAL_INCLUDE_PATHS = $(CORE)/tags $(CORE)/verify $(CORE)/suite $(CORE)/genres $(CORE)/ui
 RDEFS = CDMasher.rdef

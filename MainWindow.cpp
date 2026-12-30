@@ -83,7 +83,7 @@
 #include "RipAnimation.h"
 #include "RipLog.h"
 #include "GuideLink.h"
-#include "UserGuideWindow.h"
+#include "OpenGuide.h"
 #include "WrappedText.h"
 #include "DriveInfo.h"
 #include "DriveReport.h"
@@ -1825,16 +1825,9 @@ DiscPanel::MessageReceived(BMessage* message)
 
 		case kMsgUserGuide:
 		case kMsgGuideSection:
-			if (!fShared.guide.IsValid()) {
-				UserGuideWindow* window = new UserGuideWindow("CD Masher", "cdmasher");
-				fShared.guide = BMessenger(window);
-				window->Show();
-			}
-			{
-				BMessage show(kMsgGuideShow);
-				if (message->HasString("section"))
-					show.AddString("section", message->GetString("section", ""));
-				fShared.guide.SendMessage(&show);
+			if (!OpenGuide("cdmasher", message->GetString("section", NULL))) {
+				(new BAlert("guide", B_TRANSLATE("The user guide is installed with the "
+					"package, and isn't here."), B_TRANSLATE("OK")))->Go();
 			}
 			break;
 

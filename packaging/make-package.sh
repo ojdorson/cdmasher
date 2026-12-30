@@ -17,7 +17,7 @@ strip "$stage/apps/CDMasher"
 xres -o "$stage/apps/CDMasher" objects.*/CDMasher.rsrc
 mimeset -f "$stage/apps/CDMasher"
 ln -s ../../../../apps/CDMasher "$stage/data/deskbar/menu/Applications/CD Masher"
-cp README.md LICENSE docs/user-guide.md docs/release-notes.md \
+cp README.md LICENSE docs/user-guide.md docs/index.html docs/release-notes.md \
 	"$stage/documentation/packages/cdmasher/"
 cp -r docs/screenshots "$stage/documentation/packages/cdmasher/"
 cp "/boot/system/data/licenses/GNU GPL v3" "$stage/documentation/packages/cdmasher/COPYING-GPL"

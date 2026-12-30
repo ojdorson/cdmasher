@@ -69,7 +69,6 @@ struct PanelShared {
 	BMessenger	preferences;
 	BMessenger	library;
 	BMessenger	setup;
-	BMessenger	guide;
 	bool		preferencesBuilding = false;	// on its own thread
 	bool		preferencesWanted = false;		// to open when built
 	int32		driveCount = 0;					// optical drives found; each has a tab

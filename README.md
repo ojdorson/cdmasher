@@ -95,7 +95,10 @@ This is only needed to build from source. Installing the .hpkg doesn't need it.
         libcdio_paranoia_devel
     make
 
-To make a package, run `packaging/make-package.sh` on Haiku.
+To make a package, run `packaging/make-package.sh` on Haiku. The user guide page,
+`docs/index.html`, is made from `docs/user-guide.md` with
+[haiku-userguide](https://github.com/ojdorson/haiku-userguide)'s `md2html.py` whenever the
+guide changes.
 
 ### Discogs
 

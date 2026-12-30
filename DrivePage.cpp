@@ -2,7 +2,6 @@
 
 #include <Alert.h>
 #include "GuideLink.h"
-#include "UserGuideWindow.h"
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
